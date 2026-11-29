@@ -563,8 +563,17 @@ func TestDiameterElection(t *testing.T) {
 		Transport: settings.TransportTCP, Applications: []settings.Application{settings.ApplicationCx},
 	})
 	cfg.Diameter.Port = unusedPort(t)
+	cfg.seed(t)
 
-	srv := startIMS(t, cfg)
+	srv := &Server{
+		Config: cfg.Config, Logger: slog.New(slog.DiscardHandler), IPsec: ipsectest.NewKernel(), BcryptCost: bcrypt.MinCost,
+		DiameterHandshakeTimeout: time.Second,
+	}
+	if err := srv.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	t.Cleanup(func() { srv.Shutdown(context.Background()) })
 
 	initiated := hss.accept()
 	initiated.recvCE()
