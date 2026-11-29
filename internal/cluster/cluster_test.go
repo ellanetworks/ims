@@ -11,7 +11,6 @@ import (
 
 	"github.com/ellanetworks/ims/internal/cluster/pki"
 	"github.com/ellanetworks/ims/internal/db"
-	"github.com/hashicorp/raft"
 )
 
 func freeAddress(t testing.TB) string {
@@ -282,23 +281,19 @@ func waitVoters(t testing.TB, c *testCluster, want int) {
 	t.Helper()
 
 	eventually(t, fmt.Sprintf("%d voters", want), func() error {
-		r, _ := c.leader().node.current()
-
-		future := r.GetConfiguration()
-		if err := future.Error(); err != nil {
-			return err
-		}
-
-		voters := 0
-
-		for _, s := range future.Configuration().Servers {
-			if s.Suffrage == raft.Voter {
-				voters++
+		for _, e := range c.nodes {
+			if e == nil {
+				continue
 			}
-		}
 
-		if voters != want {
-			return fmt.Errorf("%d voters", voters)
+			r, _ := e.node.current()
+			if r == nil {
+				return fmt.Errorf("no raft on %s", e.node.ID())
+			}
+
+			if got := configuredVoters(r); got != want {
+				return fmt.Errorf("%d voters on %s", got, e.node.ID())
+			}
 		}
 
 		return nil
