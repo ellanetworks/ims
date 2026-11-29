@@ -29,6 +29,29 @@ Choose one of the installation methods below.
 
     Ella IMS's UI and API are at `http://<host-ip>:5020`.
 
+=== "Binary"
+
+    Download and extract Ella IMS (replace `amd64` with `arm64` on arm64 hosts):
+
+    ```shell
+    curl -L https://github.com/ellanetworks/ims/releases/latest/download/ella-ims-linux-amd64.tar.gz | tar xz
+    cd ella-ims-linux-amd64
+    ```
+
+    Configure Ella IMS:
+
+    ```shell
+    vim ims.yaml
+    ```
+
+    Start Ella IMS:
+
+    ```shell
+    sudo ./ims --config ims.yaml
+    ```
+
+    Ella IMS's UI and API are at `http://<host-ip>:5020`.
+
 === "Source"
 
     Install the required dependencies:
