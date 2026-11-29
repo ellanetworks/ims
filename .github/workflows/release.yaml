@@ -22,6 +22,9 @@ jobs:
             echo "::error::tag ${GITHUB_REF_NAME} does not match version/VERSION (${version})"
             exit 1
           fi
+  chart-lint:
+    needs: [check-version]
+    uses: ./.github/workflows/chart-lint.yaml
   image-build:
     needs: [check-version]
     uses: ./.github/workflows/image-build.yaml
@@ -49,9 +52,27 @@ jobs:
       release: true
       artifact: ellaims-ubi-image
       tag-suffix: -ubi
-  chart-publish:
+  image-scan:
     needs: [image-publish]
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/image-scan.yaml
+  chart-publish:
+    needs: [chart-lint, image-publish]
     permissions:
       contents: read
       packages: write
     uses: ./.github/workflows/chart-publish.yaml
+  binary-build:
+    needs: [check-version]
+    uses: ./.github/workflows/binary-build.yaml
+  binary-publish:
+    needs: [binary-build]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/binary-publish.yaml
+    with:
+      tag: ${{ github.ref_name }}
