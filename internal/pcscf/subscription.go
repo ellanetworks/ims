@@ -674,7 +674,9 @@ func sameFlow(r *db.PCSCFRegistration, c reginfo.Contact) bool {
 		params = append(params, sip.Param{Name: strings.ToLower(p.Name), Value: p.Value})
 	}
 
-	return contactFlow(params) == flowID{r.Instance, r.RegID}
+	f := contactFlow(params)
+
+	return f.instance == r.Instance && f.regID == r.RegID
 }
 
 func contactAt(contact string, ue netip.Addr) bool {

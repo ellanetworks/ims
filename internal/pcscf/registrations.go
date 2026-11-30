@@ -32,9 +32,19 @@ type RegistrationStore interface {
 }
 
 // RFC 5626 section 4.2
+// TS 24.229 clause 5.1.6.2
 type flowID struct {
-	instance string
-	regID    int64
+	instance  string
+	regID     int64
+	emergency bool
+}
+
+func (f flowID) outbound() bool {
+	return f.regID != 0
+}
+
+func flowIDOf(r *db.PCSCFRegistration) flowID {
+	return flowID{r.Instance, r.RegID, r.Emergency}
 }
 
 // TS 24.229 clause 5.2.2.1
@@ -53,7 +63,7 @@ func (rs *registrations) cause(k regKey) trace.SpanContext {
 }
 
 func regKeyOf(r *db.PCSCFRegistration) regKey {
-	return regKey{r.IMPI, r.UEAddress.Addr().Unmap(), flowID{r.Instance, r.RegID}}
+	return regKey{r.IMPI, r.UEAddress.Addr().Unmap(), flowIDOf(r)}
 }
 
 type flow struct {
@@ -554,6 +564,7 @@ func (rs *registrations) fromSourceLocked(src netip.AddrPort) *db.PCSCFRegistrat
 	return nil
 }
 
+// TS 24.229 clause 5.2.10.1
 func (rs *registrations) forIMPI(impi string) (db.PCSCFRegistration, bool) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
@@ -561,7 +572,7 @@ func (rs *registrations) forIMPI(impi string) (db.PCSCFRegistration, bool) {
 	var best *db.PCSCFRegistration
 
 	for r := range rs.byIMPI[impi] {
-		if r.ExpiresAt.After(rs.clock.Now()) && (best == nil || r.ExpiresAt.After(best.ExpiresAt)) {
+		if !r.Emergency && r.ExpiresAt.After(rs.clock.Now()) && (best == nil || r.ExpiresAt.After(best.ExpiresAt)) {
 			best = r
 		}
 	}
@@ -600,7 +611,7 @@ func (f flow) key() regKey {
 
 func flowOf(r *db.PCSCFRegistration) flow {
 	return flow{
-		impi: r.IMPI, id: flowID{r.Instance, r.RegID}, transport: sip.Transport(r.Transport), protected: r.Protected,
+		impi: r.IMPI, id: flowIDOf(r), transport: sip.Transport(r.Transport), protected: r.Protected,
 		ue: r.UEAddress, local: r.PCSCFAddress,
 	}
 }

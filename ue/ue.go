@@ -53,6 +53,9 @@ var (
 	ErrSynchronisation = errors.New("ue: AKA synchronisation failure")
 
 	ErrClosed = errors.New("ue: closed")
+
+	// TS 24.229 clause 5.1.6.6
+	ErrEmergencyDeregistration = errors.New("ue: an emergency registration is never deregistered")
 )
 
 type ResponseError struct {
@@ -89,6 +92,8 @@ type Config struct {
 	Expires time.Duration
 
 	NoRegEvent bool
+
+	Emergency bool
 
 	Services []Service
 

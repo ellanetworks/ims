@@ -74,9 +74,9 @@ func (d *DB) SavePCSCFRegistration(ctx context.Context, r PCSCFRegistration) (_ 
 		return PCSCFRegistration{}, fmt.Errorf("save P-CSCF registration: %w", err)
 	}
 
-	conflict := `ON CONFLICT (impi, ue_address) WHERE reg_id IS NULL`
+	conflict := `ON CONFLICT (impi, ue_address, emergency) WHERE reg_id IS NULL`
 	if r.RegID != 0 {
-		conflict = `ON CONFLICT (impi, ue_address, instance_id, reg_id) WHERE reg_id IS NOT NULL`
+		conflict = `ON CONFLICT (impi, ue_address, emergency, instance_id, reg_id) WHERE reg_id IS NOT NULL`
 	}
 
 	saved, err := scanPCSCFRegistration(d.local.QueryRowContext(ctx,
@@ -90,7 +90,7 @@ func (d *DB) SavePCSCFRegistration(ctx context.Context, r PCSCFRegistration) (_ 
 			associated_uris = excluded.associated_uris, sets = excluded.sets, service_route = excluded.service_route,
 			expires_at = excluded.expires_at, policy_endpoint = excluded.policy_endpoint,
 			policy_session_id = excluded.policy_session_id, policy_ref = excluded.policy_ref,
-			signalling_lost = excluded.signalling_lost, emergency = excluded.emergency
+			signalling_lost = excluded.signalling_lost
 		RETURNING `+pcscfRegistrationColumns,
 		r.IMPI, nullableString(r.Instance), nullableInt(r.RegID), r.FlowToken, r.Transport, r.Protected, r.UEAddress.Addr().String(), r.UEAddress.Port(), r.PCSCFAddress.String(),
 		contacts, associated, sets, route, r.ExpiresAt.UTC().UnixNano(), nullableString(r.Policy.Endpoint),

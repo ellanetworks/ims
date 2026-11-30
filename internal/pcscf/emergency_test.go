@@ -251,11 +251,7 @@ func (s *ipsecScene) registerEmergencyOverIPsec(u *ue) string {
 	answerRegister(s.icscf, s.scscf.Addr(), req, f, 600)
 	wantStatus(s.t, first(u.us.RecvResponse()), 200)
 
-	if got, ok := s.icscf.RecvWithin(quiet); ok {
-		if sub, isRequest := got.Msg.(*sip.Request); isRequest && sub.Method == "SUBSCRIBE" {
-			answerSubscribe(s.icscf, s.scscf, sub, got.Flow, 600000)
-		}
-	}
+	s.icscf.RecvNone(quiet)
 
 	return path.User
 }
@@ -340,5 +336,93 @@ func TestDrainingKeepsAcceptingEmergencyRegistrations(t *testing.T) {
 
 	if req, _, _ := s.forwarded(); !strings.Contains(req.Header.Get("Contact"), ";sos") {
 		t.Fatalf("forwarded Contact %q, want the emergency REGISTER", req.Header.Get("Contact"))
+	}
+}
+
+// TS 24.229 clause 5.1.6.2
+// TS 24.229 clause 5.2.10.1
+func TestEmergencyAndNormalRegistrationsFromOneAddress(t *testing.T) {
+	e := newEmergencySettings(func(e *settings.Emergency) { e.Enabled = true })
+	s, u := newIPsecRegScene(t, withEmergency(e))
+	normalToken, _ := s.registerOverIPsec(u)
+
+	eu := newUEAt(t, ueAddr, 25700)
+	emergencyToken := s.registerEmergencyOverIPsec(eu)
+
+	if normalToken == emergencyToken {
+		t.Fatalf("both registrations got the flow token %s", normalToken)
+	}
+
+	regs, err := s.store.ListPCSCFRegistrations(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(regs) != 2 || regs[0].Emergency == regs[1].Emergency {
+		t.Fatalf("registrations %+v, want one normal and one emergency", regs)
+	}
+
+	for _, r := range regs {
+		if !r.Emergency && len(r.ServiceRoute) == 0 {
+			t.Errorf("normal registration %+v lost its Service-Route", r)
+		}
+	}
+
+	established := 0
+
+	for _, sa := range s.stored() {
+		if sa.State == db.SecurityAssociationEstablished {
+			established++
+		}
+	}
+
+	if established != 2 {
+		t.Fatalf("security associations %+v, want both registrations' established", s.stored())
+	}
+
+	u.uc.Send(sip.UDP, s.ps, s.ueInvite(u, nil))
+
+	if req, _ := s.scscf.RecvRequest(); req.Method != "INVITE" {
+		t.Fatalf("S-CSCF got %s, want the normal registration's INVITE", req.Method)
+	}
+
+	eu.uc.Send(sip.UDP, s.ps, s.ueInvite(eu, nil))
+
+	if res := lastResponse(t, eu); res.StatusCode != 403 {
+		t.Fatalf("INVITE over the emergency registration = %q, want 403", res.StartLine())
+	}
+}
+
+// TS 24.229 clause 5.1.6.2
+func TestEmergencyRegistrationKeepsTheOtherSecurityAssociations(t *testing.T) {
+	e := newEmergencySettings(func(e *settings.Emergency) { e.Enabled = true })
+	s, u := newIPsecRegScene(t, withEmergency(e))
+	s.registerOverIPsec(u)
+
+	before := s.stored()
+
+	eu := newUEAt(t, ueAddr, 25700)
+	s.registerEmergencyOverIPsec(eu)
+
+	for _, sa := range s.stored() {
+		for _, b := range before {
+			if sa.ID == b.ID && !sa.ExpiresAt.Equal(b.ExpiresAt) {
+				t.Fatalf("security association %d expires at %s, want %s unchanged", sa.ID, sa.ExpiresAt, b.ExpiresAt)
+			}
+		}
+	}
+}
+
+// TS 24.229 clause 5.2.10.1
+func TestEmergencyRegistrationLeavesTheRegEventSubscription(t *testing.T) {
+	e := newEmergencySettings(func(e *settings.Emergency) { e.Enabled = true })
+	s, u := newIPsecRegScene(t, withEmergency(e))
+	s.registerOverIPsec(u)
+
+	eu := newUEAt(t, ueAddr, 25700)
+	s.registerEmergencyOverIPsec(eu)
+
+	if !s.p.subs.has(testIMPI) {
+		t.Fatal("the reg event subscription was dropped by the emergency registration")
 	}
 }

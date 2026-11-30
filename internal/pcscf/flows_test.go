@@ -169,7 +169,7 @@ func TestSecurityAssociationsPerFlow(t *testing.T) {
 		}
 	}
 
-	one, two := flowID{testInstance, 1}, flowID{testInstance, 2}
+	one, two := flowID{instance: testInstance, regID: 1}, flowID{instance: testInstance, regID: 2}
 	first, second, plain := set(5101, one, established), set(5102, two, temporary), set(5103, flowID{}, temporary)
 
 	a.mu.Lock()
@@ -296,7 +296,7 @@ func TestNewFlowKeepsOtherFlowsAssociations(t *testing.T) {
 
 	newSet := func(regID int64, portC uint16, spi uint32) *saSet {
 		return &saSet{
-			impi: testIMPI, flow: flowID{testInstance, regID}, state: established, inUse: true, expires: time.Now().Add(time.Hour),
+			impi: testIMPI, flow: flowID{instance: testInstance, regID: regID}, state: established, inUse: true, expires: time.Now().Add(time.Hour),
 			set: ipsec.Set{
 				Local:  ipsec.Endpoint{Addr: loopback, PortC: portC, PortS: 5100, SPIC: spi, SPIS: spi + 1},
 				Remote: ipsec.Endpoint{Addr: ueAddr, PortC: 6000 + uint16(regID), PortS: 6001, SPIC: spi + 10, SPIS: spi + 11},
@@ -306,7 +306,7 @@ func TestNewFlowKeepsOtherFlowsAssociations(t *testing.T) {
 
 	challengeFlow := func(regID int64) (*saSet, error) {
 		_, err := a.challenged(context.Background(), challenge{
-			impi: testIMPI, flow: flowID{testInstance, regID}, local: loopback, ue: ueAddr,
+			impi: testIMPI, flow: flowID{instance: testInstance, regID: regID}, local: loopback, ue: ueAddr,
 			offer: ipsec.Offer{
 				Endpoint:  ipsec.Endpoint{PortC: 6100 + uint16(regID), PortS: 6001, SPIC: uint32(100 + 2*regID), SPIS: uint32(101 + 2*regID)},
 				Integrity: "hmac-sha-1-96", Encryption: "null",
@@ -348,7 +348,7 @@ func TestOneTemporarySetPerUE(t *testing.T) {
 
 	for i := range 20 {
 		_, err := a.challenged(context.Background(), challenge{
-			impi: testIMPI, flow: flowID{testInstance, int64(i + 1)}, local: loopback, ue: ueAddr,
+			impi: testIMPI, flow: flowID{instance: testInstance, regID: int64(i + 1)}, local: loopback, ue: ueAddr,
 			offer: ipsec.Offer{
 				Endpoint:  ipsec.Endpoint{PortC: uint16(7000 + 2*i), PortS: uint16(7001 + 2*i), SPIC: uint32(100 + 2*i), SPIS: uint32(101 + 2*i)},
 				Integrity: "hmac-sha-1-96", Encryption: "null",
@@ -380,7 +380,7 @@ func TestChallengeKeepsAnotherAddressesTemporarySet(t *testing.T) {
 		t.Helper()
 
 		if _, err := a.challenged(context.Background(), challenge{
-			impi: testIMPI, flow: flowID{testInstance, regID}, local: loopback, ue: ue,
+			impi: testIMPI, flow: flowID{instance: testInstance, regID: regID}, local: loopback, ue: ue,
 			offer: ipsec.Offer{
 				Endpoint:  ipsec.Endpoint{PortC: 6100, PortS: 6101, SPIC: spi, SPIS: spi + 1},
 				Integrity: "hmac-sha-1-96", Encryption: "null",
@@ -423,12 +423,14 @@ func TestChallengeKeepsAnotherAddressesTemporarySet(t *testing.T) {
 // RFC 5626 section 11.1
 func TestContactFlow(t *testing.T) {
 	for contact, want := range map[string]flowID{
-		`<sip:ue@127.0.0.2>;+sip.instance="<urn:x>";reg-id=1`:  {"urn:x", 1},
-		`<sip:ue@127.0.0.2>;+sip.instance="<urn:x>";reg-id=+1`: {"urn:x", 1},
-		`<sip:ue@127.0.0.2>;+sip.instance="";reg-id=1`:         {},
-		`<sip:ue@127.0.0.2>;+sip.instance;reg-id=1`:            {},
-		`<sip:ue@127.0.0.2>;+sip.instance="<urn:x>";reg-id=0`:  {},
-		`<sip:ue@127.0.0.2>;reg-id=1`:                          {},
+		`<sip:ue@127.0.0.2>;+sip.instance="<urn:x>";reg-id=1`:     {instance: "urn:x", regID: 1},
+		`<sip:ue@127.0.0.2>;+sip.instance="<urn:x>";reg-id=+1`:    {instance: "urn:x", regID: 1},
+		`<sip:ue@127.0.0.2>;+sip.instance="";reg-id=1`:            {},
+		`<sip:ue@127.0.0.2>;+sip.instance;reg-id=1`:               {},
+		`<sip:ue@127.0.0.2>;+sip.instance="<urn:x>";reg-id=0`:     {},
+		`<sip:ue@127.0.0.2>;reg-id=1`:                             {},
+		`<sip:ue@127.0.0.2;sos>`:                                  {emergency: true},
+		`<sip:ue@127.0.0.2;sos>;+sip.instance="<urn:x>";reg-id=1`: {instance: "urn:x", regID: 1, emergency: true},
 	} {
 		r := sip.NewRequest("REGISTER", sip.URI{Scheme: "sip", Host: "example.com"})
 		r.Header.Set("Contact", contact)

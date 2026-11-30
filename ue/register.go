@@ -54,7 +54,7 @@ func (u *UE) Register(ctx context.Context) error {
 			continue
 		}
 
-		if err == nil && !u.cfg.NoRegEvent {
+		if err == nil && !u.cfg.NoRegEvent && !u.cfg.Emergency {
 			if err := u.subscribe(ctx); err != nil {
 				u.event(Event{Err: err})
 			}
@@ -76,7 +76,12 @@ func (u *UE) Reregister(ctx context.Context) error {
 	return err
 }
 
+// TS 24.229 clause 5.1.6.6
 func (u *UE) Deregister(ctx context.Context) error {
+	if u.cfg.Emergency {
+		return ErrEmergencyDeregistration
+	}
+
 	u.op.Lock()
 	defer u.op.Unlock()
 
@@ -159,9 +164,13 @@ func (u *UE) port(protected bool) uint16 {
 }
 
 // TS 24.229 clause 5.1.1.2.1
+// TS 24.229 clause 5.1.6.2
 // RFC 5626 section 4.2
 func (u *UE) contact(port uint16) string {
 	uri := sip.URI{Scheme: "sip", User: u.user, Host: sip.FormatHost(u.cfg.Local), Port: port}
+	if u.cfg.Emergency {
+		uri.Params.Set("sos", "")
+	}
 
 	params := sip.Params{{Name: "+sip.instance", Value: sip.Quote("<" + u.cfg.InstanceID + ">")}}
 

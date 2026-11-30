@@ -870,7 +870,8 @@ func TestRxNoSessionForEmergencyRegistrations(t *testing.T) {
 
 	pcrf.none()
 
-	if r, ok := s.record(); !ok || r.Policy.ID != "" {
+	r, ok := s.p.regs.get(regKey{impi: testIMPI, ue: ueAddr, flow: flowID{emergency: true}})
+	if !ok || r.Policy.ID != "" || !r.Emergency {
 		t.Fatalf("record = %+v, %v; want an emergency registration without an Rx session", r, ok)
 	}
 }

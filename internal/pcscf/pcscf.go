@@ -471,19 +471,23 @@ func (r *registration) key() regKey {
 	return regKey{r.impi, r.ue, r.flow}
 }
 
+// TS 24.229 clause 5.1.6.2
 func registrationFlow(req *sip.Request) flowID {
+	f := flowID{emergency: emergency.IsRegistration(req)}
+
 	contacts, err := req.Header.Contacts()
 	if err != nil {
-		return flowID{}
+		return f
 	}
 
 	for _, c := range contacts {
-		if f := contactFlow(c.Params); f != (flowID{}) {
-			return f
+		if cf := contactFlow(c.Params); cf.outbound() {
+			cf.emergency = f.emergency
+			return cf
 		}
 	}
 
-	return flowID{}
+	return f
 }
 
 // RFC 5626 section 4.2
@@ -788,11 +792,11 @@ func (p *PCSCF) registered(ctx context.Context, req *sip.Request, res *sip.Respo
 
 	p.regs.save(ctx, reg)
 
-	if len(associated) == 0 || p.cfg.Layer == nil {
+	if len(associated) == 0 || p.cfg.Layer == nil || reg.Emergency {
 		return false
 	}
 
-	if !known && (r.flow == flowID{} || !others) {
+	if !known && (!r.flow.outbound() || !others) {
 		p.subs.stop(ctx, r.impi)
 	}
 
