@@ -264,7 +264,9 @@ func (r *Registrar) parse(req *sip.Request) (*registerRequest, *sip.Response) {
 		}
 	}
 
-	if rr.creds, err = parseAuthorization(req.Header, r.cfg.Home); err != nil {
+	if rr.creds, err = parseAuthorization(req.Header, r.cfg.Home); errors.Is(err, errIdentities) {
+		return nil, sip.NewResponse(req, 403, "")
+	} else if err != nil {
 		return nil, sip.NewResponse(req, 400, "Bad Authorization")
 	}
 

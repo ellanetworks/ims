@@ -245,14 +245,26 @@ func (p *PCSCF) toUEFlow(ctx context.Context, tx *transaction.ServerTransaction,
 
 	recordRouteRefresh(out, removed)
 
-	p.forwardInDialog(ctx, tx, req, out, to, d, p.fromNetwork(d, req), func(ctx context.Context, rep proxy.Reply) proxy.Verdict {
+	p.forwardInDialog(ctx, tx, req, out, to, d, p.fromNetwork(d, req), proxy.Options{OnReply: func(ctx context.Context, rep proxy.Reply) proxy.Verdict {
+		if rep.Response != nil {
+			p.events.completed(ctx, keyToUE(req), req, rep.Response, true)
+		}
+
 		if rep.Response != nil && rep.Err == nil {
 			fromUEResponse(rep.Response)
 			p.respondCharging(req, rep.Response)
 		}
 
 		return p.mediaReply(ctx, tx, d, rep, false, false)
-	})
+	}, Untrusted: true, OnReplaced: p.replacedFromUE(req, flowToken(removed))})
+}
+
+func (p *PCSCF) replacedFromUE(req *sip.Request, token string) func(context.Context, string) {
+	return func(ctx context.Context, name string) {
+		f, _ := p.regs.flow(token)
+		p.log.WarnContext(ctx, "forged header in a response from a UE replaced", slog.String("header", name),
+			slog.String("impi", f.impi), slog.String("ue", f.ue.String()), slog.String("call-id", req.Header.CallID()))
+	}
 }
 
 func (p *PCSCF) ueTarget(ctx context.Context, req, out *sip.Request, removed []sip.URI) (proxy.Target, *sip.Response) {
@@ -307,24 +319,27 @@ func (p *PCSCF) toCore(ctx context.Context, tx *transaction.ServerTransaction, r
 		return
 	}
 
-	p.forwardInDialog(ctx, tx, req, out, to, d, false, func(ctx context.Context, rep proxy.Reply) proxy.Verdict {
+	p.forwardInDialog(ctx, tx, req, out, to, d, false, proxy.Options{OnReply: func(ctx context.Context, rep proxy.Reply) proxy.Verdict {
 		priority := false
 
 		if rep.Response != nil {
+			p.events.completed(ctx, keyFromUE(req), req, rep.Response, false)
+
 			priority = rep.Err == nil && p.fromNetwork(d, rep.Response)
 
 			toUEResponse(rep.Response)
 		}
 
 		return p.mediaReply(ctx, tx, d, rep, false, priority)
-	})
+	}})
 }
 
 // TS 29.214 clause A.1
 func (p *PCSCF) forwardInDialog(ctx context.Context, tx *transaction.ServerTransaction, req, out *sip.Request, to proxy.Target, d *proxy.Dialog,
-	priority bool, onReply func(context.Context, proxy.Reply) proxy.Verdict,
+	priority bool, opts proxy.Options,
 ) {
-	forward := func() { p.forward(ctx, tx, req, out, to, proxy.Options{Dialog: d, OnReply: onReply}, nil) }
+	opts.Dialog = d
+	forward := func() { p.forward(ctx, tx, req, out, to, opts, nil) }
 	reject := func() { p.respond(ctx, tx, sip.NewResponse(req, 500, "")) }
 
 	if !p.mediaRequest(ctx, d, out, priority, forward, reject) {
@@ -335,26 +350,29 @@ func (p *PCSCF) forwardInDialog(ctx context.Context, tx *transaction.ServerTrans
 // TS 24.229 clause 5.2.6.3.5
 // TS 24.229 clause 5.2.6.3.9
 func (p *PCSCF) coreTarget(ctx context.Context, req, out *sip.Request, removed []sip.URI, d *proxy.Dialog) (proxy.Target, *sip.Response) {
-	if !p.ownFlow(req, flowToken(removed)) {
+	token := flowToken(removed)
+
+	if !p.ownFlow(req, token) {
 		p.log.DebugContext(ctx, "in-dialog request on another UE's flow", slog.String("source", req.Flow.Remote.String()))
 		return proxy.Target{}, sip.NewResponse(req, 403, "")
 	}
 
-	if res := p.fromUEInDialog(ctx, req, out, d); res != nil {
+	path, res := p.fromUEInDialog(ctx, req, out, d, token)
+	if res != nil {
 		return proxy.Target{}, res
 	}
 
 	fromUE(out)
-	p.inDialogCharging(req, d).set(out)
+	p.inDialogCharging(req, d, path.icid).set(out)
 	recordRouteRefresh(out, removed)
 
-	u := out.URI
-	if route, err := out.Header.TopRoute(); err == nil {
-		u = route.URI
+	u := path.target
+	if len(path.route) > 0 {
+		u = path.route[0].URI
 	}
 
 	to, ok := p.target(u, req.Flow.Local.Addr())
-	if !ok {
+	if u.Host == "" || !ok {
 		return proxy.Target{}, sip.NewResponse(req, 404, "No Route")
 	}
 

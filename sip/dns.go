@@ -3,11 +3,11 @@ package sip
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net"
 	"net/netip"
 	"os"
@@ -420,8 +420,12 @@ func exchange(ctx context.Context, server netip.AddrPort, q dnsmessage.Question,
 	return res, err
 }
 
+// RFC 5452 section 9.2
 func exchangeOnce(ctx context.Context, server netip.AddrPort, q dnsmessage.Question, tcp, edns bool) (dnsResult, error) {
-	id := uint16(rand.Uint32())
+	var b [2]byte
+
+	_, _ = rand.Read(b[:])
+	id := binary.BigEndian.Uint16(b[:])
 
 	query, err := dnsQuery(id, q, edns)
 	if err != nil {

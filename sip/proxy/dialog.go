@@ -257,6 +257,7 @@ type Dialog struct {
 	caller    party
 	callee    party
 	early     map[string]*party
+	forked    map[string]*party
 	answerTag string
 	answerKey any
 	code      int
@@ -281,6 +282,7 @@ func (p *Proxy) NewDialog(cfg DialogConfig) *Dialog {
 		id:      rand.Text()[:16],
 		cfg:     cfg,
 		early:   make(map[string]*party),
+		forked:  make(map[string]*party),
 		invites: make(map[Side]uint32),
 		refresh: make(map[txKey]sip.URI),
 		closing: make(map[string]*closingLeg),
@@ -463,14 +465,54 @@ func (d *Dialog) RouteSet(req *sip.Request) ([]sip.Address, bool) {
 
 	side, leg, err := d.sender(req)
 	if err != nil {
+		if pt := d.forkedLeg(req); pt != nil {
+			return calleeRoute(pt.route, d.own), true
+		}
+
 		return nil, false
 	}
 
 	if side == Caller {
-		return calleeRoute(leg.route, d.own), len(leg.route) > 0
+		return calleeRoute(leg.route, d.own), true
 	}
 
 	return cloneAddresses(d.routes(Caller)), true
+}
+
+// RFC 3261 section 12.2.1.1
+func (d *Dialog) RemoteTarget(req *sip.Request) (sip.URI, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	side, leg, err := d.sender(req)
+
+	switch {
+	case err == nil && side == Caller:
+		return leg.contact, leg.contact.Host != ""
+	case err == nil:
+		return d.caller.contact, d.caller.contact.Host != ""
+	}
+
+	if pt := d.forkedLeg(req); pt != nil {
+		return pt.contact, pt.contact.Host != ""
+	}
+
+	return sip.URI{}, false
+}
+
+// RFC 3261 section 13.2.2.4
+func (d *Dialog) forkedLeg(req *sip.Request) *party {
+	from, err := req.Header.From()
+	if err != nil || from.Tag() != d.caller.addr.Tag() {
+		return nil
+	}
+
+	to, err := req.Header.To()
+	if err != nil {
+		return nil
+	}
+
+	return d.forked[to.Tag()]
 }
 
 func (d *Dialog) CallerTag() string {
@@ -962,6 +1004,13 @@ func (d *Dialog) inviteResponse(ctx context.Context, b *branch, res *sip.Respons
 			d.closeCallee(d.inviteTrace(), leg, fresh)
 
 			return
+		}
+
+		if d.answerTag != "" && tag != "" && tag != d.answerTag {
+			pt := &party{addr: to}
+			pt.route, _ = res.Header.RecordRoutes()
+			pt.contact, _ = firstContact(res.Header)
+			d.forked[tag] = pt
 		}
 
 		if d.ended || d.answerTag != "" {

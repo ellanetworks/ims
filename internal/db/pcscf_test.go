@@ -196,3 +196,62 @@ func TestSecurityAssociationFlow(t *testing.T) {
 		t.Fatalf("security associations %+v, %v", got, err)
 	}
 }
+
+func TestPCSCFDialogLifecycle(t *testing.T) {
+	ctx := context.Background()
+	d := openTestDB(t)
+
+	dl := PCSCFDialog{
+		IMPI: testIMPI, FlowToken: "f1", CallID: "c1", UETag: "ue", RemoteTag: "as",
+		Route: []string{"sip:mo@scscf." + testDomain + ";lr"}, RemoteTarget: "sip:as." + testDomain, ICID: "icid",
+		Usages:    map[string]time.Time{"reg": testNow.Add(time.Hour), "refer;id=2": testNow.Add(time.Minute)},
+		ExpiresAt: testNow.Add(time.Hour),
+	}
+
+	first, err := d.SavePCSCFDialog(ctx, dl)
+	if err != nil {
+		t.Fatalf("SavePCSCFDialog: %v", err)
+	}
+
+	dl.ExpiresAt = testNow.Add(2 * time.Hour)
+	dl.RemoteTarget = "sip:as2." + testDomain
+
+	second, err := d.SavePCSCFDialog(ctx, dl)
+	if err != nil || second.ID != first.ID || !second.ExpiresAt.Equal(dl.ExpiresAt) || second.RemoteTarget != dl.RemoteTarget {
+		t.Fatalf("SavePCSCFDialog again = %+v, %v; want the same row with the new expiry", second, err)
+	}
+
+	other := dl
+	other.RemoteTag, other.Route = "fork", nil
+
+	forked, err := d.SavePCSCFDialog(ctx, other)
+	if err != nil || forked.ID == first.ID || forked.Route == nil || len(forked.Route) != 0 {
+		t.Fatalf("SavePCSCFDialog for a forked dialog = %+v, %v; want a new row with no route", forked, err)
+	}
+
+	dialogs, err := d.ListPCSCFDialogs(ctx)
+	if err != nil || len(dialogs) != 2 || !reflect.DeepEqual(dialogs[0], second) || !reflect.DeepEqual(dialogs[1], forked) {
+		t.Fatalf("ListPCSCFDialogs = %+v, %v", dialogs, err)
+	}
+
+	if err := d.DeletePCSCFDialog(ctx, first.ID); err != nil {
+		t.Fatalf("DeletePCSCFDialog: %v", err)
+	}
+
+	if err := d.DeletePCSCFDialog(ctx, first.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("DeletePCSCFDialog again err = %v, want ErrNotFound", err)
+	}
+
+	if _, err := d.local.ExecContext(ctx, `UPDATE pcscf_dialogs SET route = 'not json' WHERE id = ?`, forked.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if dialogs, err := d.ListPCSCFDialogs(ctx); err != nil || len(dialogs) != 0 {
+		t.Fatalf("ListPCSCFDialogs with a bad row = %+v, %v; want it dropped", dialogs, err)
+	}
+
+	var n int
+	if err := d.local.QueryRowContext(ctx, `SELECT COUNT(*) FROM pcscf_dialogs`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("rows left = %d, %v; want the bad row deleted", n, err)
+	}
+}

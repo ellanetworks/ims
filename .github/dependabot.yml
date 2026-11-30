@@ -36,3 +36,39 @@ updates:
         patterns:
           - "*"
 
+
+  - package-ecosystem: "gradle"
+    directory: "/android/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore: "
+    groups:
+      gradle_dependencies:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "docker"
+    directories:
+      - "/"
+      - "/e2e/ims"
+      - "/e2e/open5gs"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore: "
+    groups:
+      docker_dependencies:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore: "
+    groups:
+      pip_dependencies:
+        patterns:
+          - "*"

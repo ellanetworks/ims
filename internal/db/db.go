@@ -586,6 +586,21 @@ var localMigrations = []string{
 		hss_host TEXT NOT NULL,
 		hss_realm TEXT NOT NULL
 	);`,
+	`CREATE TABLE pcscf_dialogs (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		impi TEXT NOT NULL,
+		flow_token TEXT NOT NULL,
+		call_id TEXT NOT NULL,
+		ue_tag TEXT NOT NULL,
+		remote_tag TEXT NOT NULL,
+		route TEXT NOT NULL,
+		remote_target TEXT NOT NULL,
+		usages TEXT NOT NULL,
+		icid TEXT NOT NULL,
+		expires_at INTEGER NOT NULL,
+		UNIQUE (call_id, ue_tag, remote_tag)
+	);
+	CREATE INDEX pcscf_dialogs_flow_token ON pcscf_dialogs (flow_token);`,
 }
 
 type Option func(*DB)

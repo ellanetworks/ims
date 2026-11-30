@@ -700,6 +700,25 @@ func TestDeregistration(t *testing.T) {
 	}
 }
 
+func TestProtectedRegisterWithAnotherPrivateIdentity(t *testing.T) {
+	h := newHarness(t)
+	u := h.newUE()
+
+	u.register(registerOptions{})
+	h.hss.nextSAR(t)
+
+	attacker := `Digest username="001010000000002@` + homeDomain + `", realm="visited.example.org", uri="sip:visited.example.org", ` +
+		`nonce="", response="", integrity-protected="yes"`
+
+	req := u.request(registerOptions{auth: attacker, contact: "*", expires: "0"})
+	req.Header.Add("Authorization", u.protected(testNonce(), testVector.XRES))
+	u.sock.Send(sip.UDP, h.scscf, req)
+
+	wantStatus(t, u.recv(), 403)
+	h.hss.noCx(t)
+	h.registration(testIMPU)
+}
+
 func TestPartialDeregistration(t *testing.T) {
 	h := newHarness(t)
 	u := h.newUE()

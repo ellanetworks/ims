@@ -15,6 +15,7 @@ import (
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/proxy"
 	"github.com/ellanetworks/ims/sip/transaction"
+	"github.com/ellanetworks/ims/sip/transport"
 )
 
 const (
@@ -29,6 +30,8 @@ const (
 )
 
 const BreakoutParam = "breakout"
+
+const MaxConnectionsPerSource = 64
 
 type Diameter interface {
 	Identity() diameter.Identity
@@ -151,6 +154,14 @@ func unresponsive(r proxy.Reply, invite bool) bool {
 	default:
 		return true
 	}
+}
+
+func (i *ICSCF) Admission(_, remote netip.AddrPort) transport.Admission {
+	if i.cfg.Trust.Trusted(remote.Addr()) {
+		return transport.Admission{}
+	}
+
+	return transport.Admission{PerSource: MaxConnectionsPerSource, Untrusted: true}
 }
 
 func (i *ICSCF) trusted(req *sip.Request) bool {

@@ -87,8 +87,10 @@ func (s *solo) config(tc transaction.Config, cfg Config) transaction.Config {
 		return transport.TLSOptions{}, transport.ErrNoTLSConfig
 	}
 
-	if tc.Transport.MaxConnectionsPerAddress == nil {
-		tc.Transport.MaxConnectionsPerAddress = func(netip.AddrPort) int { return MaxConnectionsPerSource }
+	if tc.Transport.Admission == nil {
+		tc.Transport.Admission = func(_, _ netip.AddrPort) transport.Admission {
+			return transport.Admission{PerSource: MaxConnectionsPerSource}
+		}
 	}
 
 	if len(cfg.Advertised) > 0 && tc.Aliases == nil {

@@ -22,7 +22,7 @@ type role struct {
 	filter       func(m sip.Message) error
 	responseFlow func(req *sip.Request, res *sip.Response) (sip.Flow, bool, error)
 	accept       func(local, remote netip.AddrPort) bool
-	connections  int
+	admission    func(local, remote netip.AddrPort) transport.Admission
 	tlsClient    func(f sip.Flow) (transport.TLSOptions, error)
 
 	traceContext   func(f sip.Flow) bool
@@ -86,7 +86,7 @@ func (d *dispatcher) config(c transaction.Config) transaction.Config {
 	c.Untraced = d.untraced
 	c.OnServerDone = d.serverDone
 	c.Transport.Accept = d.accept
-	c.Transport.MaxConnectionsPerAddress = d.connections
+	c.Transport.Admission = d.admission
 	c.Transport.TLSClientOptions = d.tlsClient
 
 	return c
@@ -121,12 +121,12 @@ func (d *dispatcher) accept(local, remote netip.AddrPort) bool {
 	return r.accept(local, remote)
 }
 
-func (d *dispatcher) connections(local netip.AddrPort) int {
-	if r := d.at(local); r != nil {
-		return r.connections
+func (d *dispatcher) admission(local, remote netip.AddrPort) transport.Admission {
+	if r := d.at(local); r != nil && r.admission != nil {
+		return r.admission(local, remote)
 	}
 
-	return 0
+	return transport.Admission{}
 }
 
 func (d *dispatcher) tlsClient(f sip.Flow) (transport.TLSOptions, error) {

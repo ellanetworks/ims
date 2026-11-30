@@ -526,6 +526,26 @@ func TestIMSIOf(t *testing.T) {
 	}
 }
 
+func TestUserFromTheDigestAuthorization(t *testing.T) {
+	reg := "REGISTER sip:" + home + " SIP/2.0\r\n" +
+		"Via: SIP/2.0/UDP 127.0.0.1:5060;branch=z9hG4bKue\r\n" +
+		"To: <sip:001010000000001@" + home + ">\r\n" +
+		"From: <sip:001010000000001@" + home + ">;tag=ue\r\n" +
+		"Call-ID: ue\r\n" +
+		"CSeq: 1 REGISTER\r\n" +
+		"Authorization: Other username=\"001010000000002@" + home + "\"\r\n" +
+		"Authorization: Digest username=\"001010000000001@" + home + "\", realm=\"" + home + "\", uri=\"sip:" + home +
+		"\", nonce=\"\", response=\"\"\r\n" +
+		"Content-Length: 0\r\n\r\n"
+
+	req := siptest.NewRequest("REGISTER", "sip:ipsmgw."+home, sip.UDP, netip.MustParseAddrPort("127.0.0.1:5060"))
+	req.SetBody("message/sip", []byte(reg))
+
+	if _, imsi := user(req); imsi != "001010000000001" {
+		t.Fatalf("IMSI = %q, want the one of the Digest username", imsi)
+	}
+}
+
 func TestSubscribed(t *testing.T) {
 	tel := mustURI(t, "tel:+15551230001")
 	sipURI := mustURI(t, "sip:alice@"+home)

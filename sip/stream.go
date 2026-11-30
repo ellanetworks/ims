@@ -44,6 +44,8 @@ type StreamReader struct {
 	head    []byte
 
 	crlfs int
+
+	start func()
 }
 
 func NewStreamReader(r io.Reader, maxSize int) *StreamReader {
@@ -52,6 +54,10 @@ func NewStreamReader(r io.Reader, maxSize int) *StreamReader {
 	}
 
 	return &StreamReader{r: bufio.NewReader(r), maxSize: maxSize}
+}
+
+func (s *StreamReader) OnStart(fn func()) {
+	s.start = fn
 }
 
 func (s *StreamReader) Next() (Message, Keepalive, error) {
@@ -71,6 +77,10 @@ func (s *StreamReader) Next() (Message, Keepalive, error) {
 	}
 
 	s.crlfs = 0
+
+	if s.start != nil {
+		s.start()
+	}
 
 	head, err := s.readHead()
 	if err != nil {
@@ -116,16 +126,21 @@ func (s *StreamReader) skipCRLF() (int, error) {
 	n := 0
 
 	for n == 0 || s.r.Buffered() >= 2 {
-		p, err := s.r.Peek(2)
-		if len(p) < 2 {
-			if len(p) == 0 && errors.Is(err, io.EOF) {
-				return 0, io.EOF
-			}
+		p, err := s.r.Peek(1)
+		if len(p) == 0 {
+			return 0, err
+		}
 
+		if p[0] != '\r' {
+			break
+		}
+
+		p, err = s.r.Peek(2)
+		if len(p) < 2 {
 			return 0, unexpectedEOF(err)
 		}
 
-		if p[0] != '\r' || p[1] != '\n' {
+		if p[1] != '\n' {
 			break
 		}
 

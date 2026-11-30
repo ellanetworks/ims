@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/internal/listen"
@@ -470,11 +471,11 @@ func (t *Transport) ClientTLS(ctx context.Context, local netip.AddrPort) (netip.
 	return local, nil
 }
 
-func (t *Transport) startHandshake(l *listener, f sip.Flow, nc *net.TCPConn) bool {
+func (t *Transport) startHandshake(l *listener, f sip.Flow, nc *net.TCPConn, s *slot, first time.Time) bool {
 	t.mu.Lock()
 
 	if t.closed {
-		t.releaseLocked(f.Remote.Addr())
+		t.releaseLocked(s)
 		t.mu.Unlock()
 
 		_ = nc.Close()
@@ -483,7 +484,7 @@ func (t *Transport) startHandshake(l *listener, f sip.Flow, nc *net.TCPConn) boo
 	}
 
 	if len(t.conns)+int(t.handshaking.Load()) >= t.maxConns {
-		t.releaseLocked(f.Remote.Addr())
+		t.releaseLocked(s)
 		t.mu.Unlock()
 		t.log.Warn("SIP connection refused: too many connections", slog.String("flow", f.String()), slog.Int("limit", t.maxConns))
 
@@ -497,17 +498,17 @@ func (t *Transport) startHandshake(l *listener, f sip.Flow, nc *net.TCPConn) boo
 	t.wg.Add(1)
 	t.mu.Unlock()
 
-	go t.serverHandshake(l, f, nc)
+	go t.serverHandshake(l, f, nc, s, first)
 
 	return true
 }
 
-func (t *Transport) serverHandshake(l *listener, f sip.Flow, nc *net.TCPConn) {
+func (t *Transport) serverHandshake(l *listener, f sip.Flow, nc *net.TCPConn, s *slot, first time.Time) {
 	defer t.wg.Done()
 
 	tc := tls.Server(nc, l.tls)
 
-	ctx, cancel := context.WithTimeout(t.ctx, min(t.firstTimeout, t.idleTimeout))
+	ctx, cancel := context.WithDeadline(t.ctx, first)
 	err := tc.HandshakeContext(ctx)
 
 	cancel()
@@ -516,14 +517,14 @@ func (t *Transport) serverHandshake(l *listener, f sip.Flow, nc *net.TCPConn) {
 	if err != nil {
 		t.log.Debug("SIP TLS handshake failed", slog.String("flow", f.String()), slog.Any("error", err))
 
-		t.release(f.Remote.Addr())
+		t.release(s)
 
 		_ = nc.Close()
 
 		return
 	}
 
-	t.register(f, nc, tc, tc.ConnectionState().PeerCertificates)
+	t.register(f, nc, tc, tc.ConnectionState().PeerCertificates, s, first)
 }
 
 func (t *Transport) clientHandshake(nc net.Conn, f sip.Flow) (net.Conn, error) {

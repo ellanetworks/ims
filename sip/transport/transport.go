@@ -68,7 +68,7 @@ type Config struct {
 
 	MaxConnections int
 
-	MaxConnectionsPerAddress func(local netip.AddrPort) int
+	Admission func(local, remote netip.AddrPort) Admission
 
 	Accept func(local, remote netip.AddrPort) bool
 
@@ -89,6 +89,12 @@ type Config struct {
 	TLSClientOptions func(f sip.Flow) (TLSOptions, error)
 }
 
+type Admission struct {
+	PerSource   int
+	Untrusted   bool
+	IdleTimeout time.Duration
+}
+
 type Transport struct {
 	handler      Handler
 	log          *slog.Logger
@@ -96,7 +102,7 @@ type Transport struct {
 	control      func(network, address string, c syscall.RawConn) error
 	maxSize      int
 	maxConns     int
-	maxPerAddr   func(local netip.AddrPort) int
+	admission    func(local, remote netip.AddrPort) Admission
 	acceptFunc   func(local, remote netip.AddrPort) bool
 	idleTimeout  time.Duration
 	firstTimeout time.Duration
@@ -118,7 +124,8 @@ type Transport struct {
 	secure    map[netip.AddrPort]*listener
 	conns     map[sip.Flow]*conn
 	peers     map[peerKey][]*conn
-	inbound   map[netip.Addr]int
+	inbound   map[source]int
+	untrusted int
 	wg        sync.WaitGroup
 
 	handshaking atomic.Int64
@@ -147,7 +154,7 @@ func New(cfg Config) *Transport {
 		control:      cfg.Control,
 		maxSize:      cfg.MaxMessageSize,
 		maxConns:     cfg.MaxConnections,
-		maxPerAddr:   cfg.MaxConnectionsPerAddress,
+		admission:    cfg.Admission,
 		acceptFunc:   cfg.Accept,
 		idleTimeout:  cfg.IdleTimeout,
 		firstTimeout: cfg.FirstMessageTimeout,
@@ -163,7 +170,7 @@ func New(cfg Config) *Transport {
 		secure:       make(map[netip.AddrPort]*listener),
 		conns:        make(map[sip.Flow]*conn),
 		peers:        make(map[peerKey][]*conn),
-		inbound:      make(map[netip.Addr]int),
+		inbound:      make(map[source]int),
 		pongs:        newPongs(),
 	}
 

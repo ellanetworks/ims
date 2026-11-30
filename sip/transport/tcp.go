@@ -38,12 +38,12 @@ type conn struct {
 	tcp     *net.TCPConn
 	err     error
 	inbound bool
-	slot    bool
+	slot    *slot
 	peers   []*x509.Certificate
+	first   time.Time
 
 	wmu    sync.Mutex
 	active atomic.Int64
-	limit  atomic.Int64
 	closed atomic.Bool
 	ponged atomic.Bool
 }
@@ -274,7 +274,6 @@ func (t *Transport) dial(c *conn) {
 		c.peers = tc.ConnectionState().PeerCertificates
 	}
 
-	c.limit.Store(int64(t.idleTimeout))
 	c.touch()
 	t.index(c)
 	t.wg.Add(1)
@@ -327,93 +326,147 @@ func (t *Transport) accept(l *listener) {
 
 		f := sip.Flow{Transport: sip.TCP, Local: l.local, Remote: unmap(nc.RemoteAddr().(*net.TCPAddr).AddrPort())}
 
-		if !t.admit(f, nc) {
+		s, ok := t.admit(f, nc)
+		if !ok {
 			continue
 		}
 
+		first := time.Now().Add(t.messageTimeout(t.idleOf(s)))
+
 		if l.tls != nil {
 			f.Transport = sip.TLS
-			if !t.startHandshake(l, f, nc) {
+			if !t.startHandshake(l, f, nc, s, first) {
 				return
 			}
 
 			continue
 		}
 
-		if !t.register(f, nc, nc, nil) {
+		if !t.register(f, nc, nc, nil, s, first) {
 			return
 		}
 	}
 }
 
-func (t *Transport) admit(f sip.Flow, nc *net.TCPConn) bool {
-	if t.acceptFunc != nil && !t.acceptFunc(f.Local, f.Remote) {
-		t.log.Debug("SIP connection refused: source not allowed", slog.String("flow", f.String()))
+type source struct {
+	local  netip.AddrPort
+	prefix netip.Prefix
+}
 
-		_ = nc.SetLinger(0)
-		_ = nc.Close()
+type slot struct {
+	source    source
+	untrusted bool
+	idle      time.Duration
+}
 
-		return false
+func sourceOf(f sip.Flow) source {
+	a := f.Remote.Addr().Unmap().WithZone("")
+
+	bits := 32
+	if a.Is6() {
+		bits = 64
 	}
 
-	a := f.Remote.Addr()
+	p, _ := a.Prefix(bits)
+
+	return source{local: f.Local, prefix: p}
+}
+
+func refuse(nc *net.TCPConn) {
+	_ = nc.SetLinger(0)
+	_ = nc.Close()
+}
+
+func (t *Transport) admit(f sip.Flow, nc *net.TCPConn) (*slot, bool) {
+	if t.acceptFunc != nil && !t.acceptFunc(f.Local, f.Remote) {
+		t.log.Debug("SIP connection refused: source not allowed", slog.String("flow", f.String()))
+		refuse(nc)
+
+		return nil, false
+	}
+
+	var a Admission
+	if t.admission != nil {
+		a = t.admission(f.Local, f.Remote)
+	}
+
+	s := &slot{source: sourceOf(f), untrusted: a.Untrusted, idle: a.IdleTimeout}
 
 	t.mu.Lock()
 
-	if limit := t.limitAt(f.Local); limit > 0 && t.inbound[a] >= limit {
+	switch {
+	case a.PerSource > 0 && t.inbound[s.source] >= a.PerSource:
 		t.mu.Unlock()
-		t.log.Warn("SIP connection refused: too many connections from the address", slog.String("flow", f.String()),
-			slog.Int("limit", limit))
+		t.log.Warn("SIP connection refused: too many connections from the source", slog.String("flow", f.String()),
+			slog.String("source", s.source.prefix.String()), slog.Int("limit", a.PerSource))
+		refuse(nc)
 
-		_ = nc.SetLinger(0)
-		_ = nc.Close()
+		return nil, false
+	case a.Untrusted && t.untrusted >= t.maxUntrusted():
+		t.mu.Unlock()
+		t.log.Warn("SIP connection refused: too many connections from untrusted sources", slog.String("flow", f.String()),
+			slog.Int("limit", t.maxUntrusted()))
+		refuse(nc)
 
-		return false
+		return nil, false
 	}
 
-	t.inbound[a]++
+	t.inbound[s.source]++
+
+	if s.untrusted {
+		t.untrusted++
+	}
+
 	t.mu.Unlock()
 
-	return true
+	return s, true
 }
 
-func (t *Transport) limitAt(local netip.AddrPort) int {
-	if t.maxPerAddr == nil {
-		return 0
+func (t *Transport) maxUntrusted() int {
+	return max(t.maxConns/4, 1)
+}
+
+func (t *Transport) idleOf(s *slot) time.Duration {
+	if s != nil && s.idle > 0 {
+		return s.idle
 	}
 
-	return t.maxPerAddr(local)
+	return t.idleTimeout
 }
 
-func (t *Transport) release(a netip.Addr) {
+func (t *Transport) release(s *slot) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	t.releaseLocked(a)
+	t.releaseLocked(s)
 }
 
-func (t *Transport) releaseLocked(a netip.Addr) {
-	if n := t.inbound[a]; n > 1 {
-		t.inbound[a] = n - 1
+func (t *Transport) releaseLocked(s *slot) {
+	if n := t.inbound[s.source]; n > 1 {
+		t.inbound[s.source] = n - 1
 	} else {
-		delete(t.inbound, a)
+		delete(t.inbound, s.source)
+	}
+
+	if s.untrusted {
+		t.untrusted--
 	}
 }
 
-func (t *Transport) register(f sip.Flow, raw *net.TCPConn, nc net.Conn, peers []*x509.Certificate) bool {
+func (t *Transport) register(f sip.Flow, raw *net.TCPConn, nc net.Conn, peers []*x509.Certificate, s *slot, first time.Time) bool {
 	c := newConn(f)
 	c.nc = nc
 	c.tcp = raw
 	c.inbound = true
 	c.peers = peers
-	c.limit.Store(int64(min(t.firstTimeout, t.idleTimeout)))
+	c.first = first
 	c.touch()
 	close(c.ready)
 
 	t.mu.Lock()
 
 	if t.closed {
-		t.releaseLocked(f.Remote.Addr())
+		t.releaseLocked(s)
 		t.mu.Unlock()
 
 		_ = raw.Close()
@@ -423,7 +476,7 @@ func (t *Transport) register(f sip.Flow, raw *net.TCPConn, nc net.Conn, peers []
 
 	if old := t.conns[f]; old != nil && old.nc == nil && !old.closed.Load() {
 		if f.Transport == sip.TLS {
-			t.releaseLocked(f.Remote.Addr())
+			t.releaseLocked(s)
 			t.mu.Unlock()
 			t.log.Debug("SIP TLS connection refused: a dial on the flow is pending", slog.String("flow", f.String()))
 			c.abort()
@@ -431,7 +484,7 @@ func (t *Transport) register(f sip.Flow, raw *net.TCPConn, nc net.Conn, peers []
 			return true
 		}
 
-		old.slot = true
+		old.slot = s
 		t.adopt(old, raw, nc)
 		t.mu.Unlock()
 
@@ -439,7 +492,7 @@ func (t *Transport) register(f sip.Flow, raw *net.TCPConn, nc net.Conn, peers []
 	}
 
 	if len(t.conns)+int(t.handshaking.Load()) >= t.maxConns {
-		t.releaseLocked(f.Remote.Addr())
+		t.releaseLocked(s)
 		t.mu.Unlock()
 		t.log.Warn("SIP connection refused: too many connections", slog.String("flow", f.String()), slog.Int("limit", t.maxConns))
 		c.abort()
@@ -451,7 +504,7 @@ func (t *Transport) register(f sip.Flow, raw *net.TCPConn, nc net.Conn, peers []
 		old.close()
 	}
 
-	c.slot = true
+	c.slot = s
 	t.conns[f] = c
 
 	if len(peers) > 0 {
@@ -472,7 +525,6 @@ func (t *Transport) register(f sip.Flow, raw *net.TCPConn, nc net.Conn, peers []
 func (t *Transport) adopt(c *conn, raw *net.TCPConn, nc net.Conn) {
 	c.nc = nc
 	c.tcp = raw
-	c.limit.Store(int64(t.idleTimeout))
 	c.touch()
 	close(c.ready)
 	t.wg.Add(1)
@@ -489,10 +541,15 @@ func (t *Transport) readTCP(c *conn) {
 
 	defer func() { t.forget(c, cause) }()
 
-	sr := sip.NewStreamReader(idleReader{c: c}, t.maxSize)
+	idle := t.idleOf(c.slot)
+	r := &idleReader{c: c, first: c.first, idle: idle, window: t.messageTimeout(idle)}
+	sr := sip.NewStreamReader(r, t.maxSize)
+	sr.OnStart(r.started)
 
 	for {
 		m, ka, err := sr.Next()
+
+		r.start = time.Time{}
 
 		var (
 			perr *sip.ParseError
@@ -501,7 +558,8 @@ func (t *Transport) readTCP(c *conn) {
 
 		switch {
 		case err == nil && m != nil:
-			c.limit.Store(int64(t.idleTimeout))
+			r.first = time.Time{}
+
 			t.deliver(m, c.flow)
 		case err == nil:
 			switch ka {
@@ -520,7 +578,6 @@ func (t *Transport) readTCP(c *conn) {
 
 			return
 		case errors.As(err, &perr):
-			c.limit.Store(int64(t.idleTimeout))
 			t.malformed(err, c.flow)
 		case errors.Is(err, os.ErrDeadlineExceeded):
 			t.log.Debug("closing idle SIP connection", slog.String("flow", c.flow.String()))
@@ -613,9 +670,9 @@ func (t *Transport) forget(c *conn, cause error) {
 
 	t.unindex(c)
 
-	if c.slot {
-		c.slot = false
-		t.releaseLocked(c.flow.Remote.Addr())
+	if c.slot != nil {
+		t.releaseLocked(c.slot)
+		c.slot = nil
 	}
 
 	close(c.done)
@@ -631,13 +688,46 @@ func (t *Transport) forget(c *conn, cause error) {
 }
 
 type idleReader struct {
-	c *conn
+	c      *conn
+	first  time.Time
+	start  time.Time
+	idle   time.Duration
+	window time.Duration
 }
 
-func (r idleReader) Read(p []byte) (int, error) {
+func (t *Transport) messageTimeout(idle time.Duration) time.Duration {
+	return min(t.firstTimeout, idle)
+}
+
+func (r *idleReader) started() {
+	r.start = time.Now()
+}
+
+func (r *idleReader) deadline() time.Time {
+	if !r.first.IsZero() {
+		return r.first
+	}
+
+	d := r.c.lastActive().Add(r.idle)
+
+	if !r.start.IsZero() {
+		d = minTime(d, r.start.Add(r.window))
+	}
+
+	return d
+}
+
+func minTime(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+
+	return a
+}
+
+func (r *idleReader) Read(p []byte) (int, error) {
 	for {
-		idle := time.Duration(r.c.limit.Load())
-		_ = r.c.nc.SetReadDeadline(r.c.lastActive().Add(idle))
+		_ = r.c.nc.SetReadDeadline(r.deadline())
 
 		n, err := r.c.nc.Read(p)
 		if n > 0 {
@@ -646,7 +736,7 @@ func (r idleReader) Read(p []byte) (int, error) {
 			return n, nil
 		}
 
-		if errors.Is(err, os.ErrDeadlineExceeded) && time.Since(r.c.lastActive()) < idle {
+		if errors.Is(err, os.ErrDeadlineExceeded) && time.Now().Before(r.deadline()) {
 			continue
 		}
 

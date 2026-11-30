@@ -32,6 +32,7 @@ import (
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/proxy"
 	"github.com/ellanetworks/ims/sip/transaction"
+	"github.com/ellanetworks/ims/sip/transport"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -258,6 +259,8 @@ func startSIP(ctx context.Context, cfg config.Config, st settings.Settings, live
 		handler:      pc,
 		filter:       pc.Filter,
 		responseFlow: pc.ResponseFlow,
+		accept:       pc.Accept,
+		admission:    pc.Admission,
 		traceContext: func(f sip.Flow) bool { return pcscfDomain.Trusted(f.Remote.Addr()) },
 		done: func(_ context.Context, req *sip.Request, res *sip.Response, elapsed time.Duration) {
 			if !pcscfDomain.Trusted(req.Flow.Remote.Addr()) {
@@ -289,11 +292,13 @@ func startSIP(ctx context.Context, cfg config.Config, st settings.Settings, live
 		Logger:               logger,
 	})
 
-	roles.set(&role{name: roleICSCF, traceContext: trusted, handler: ic})
+	roles.set(&role{name: roleICSCF, traceContext: trusted, admission: ic.Admission, handler: ic})
 
 	scscfProxy := proxy.New(proxy.Config{Layer: layer, Logger: logger, Listeners: s.bound(roleSCSCF)})
 
-	roles.set(&role{name: roleSCSCF, traceContext: trusted, handler: &scscfHandler{
+	roles.set(&role{name: roleSCSCF, traceContext: trusted, accept: func(_, remote netip.AddrPort) bool {
+		return domain.Trusted(remote.Addr())
+	}, handler: &scscfHandler{
 		log:       logger,
 		layer:     layer,
 		proxy:     scscfProxy,
@@ -390,7 +395,7 @@ func (s *sipServer) startIBCF(ctx context.Context, cfg config.Config, tm timers,
 		handler:        b.Handler(),
 		filter:         b.Filter,
 		accept:         b.Accept,
-		connections:    ibcf.MaxConnectionsPerSource,
+		admission:      ibcfAdmission,
 		tlsClient:      b.TLSClientOptions,
 		traceContext:   b.TraceContext,
 		spanAttributes: b.SpanAttributes,
@@ -398,6 +403,10 @@ func (s *sipServer) startIBCF(ctx context.Context, cfg config.Config, tm timers,
 	})
 
 	return nil
+}
+
+func ibcfAdmission(_, _ netip.AddrPort) transport.Admission {
+	return transport.Admission{PerSource: ibcf.MaxConnectionsPerSource}
 }
 
 func sipAliases(cfg config.Config, op settings.Operator) map[netip.Addr][]string {

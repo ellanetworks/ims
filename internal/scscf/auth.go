@@ -38,8 +38,11 @@ func (c *credentials) answers(ch *challenge) bool {
 	return c != nil && ch != nil && c.nonce != "" && c.nonce == ch.nonce && strings.EqualFold(c.realm, ch.realm)
 }
 
+var errIdentities = errors.New("different private user identities in the Authorization header fields")
+
+// TS 24.229 clause 5.4.1.2.2
 func parseAuthorization(h sip.Header, realms homedomain.Domains) (*credentials, error) {
-	var first *credentials
+	var first, home *credentials
 
 	for _, v := range h.Values("Authorization") {
 		c, err := parseCredentials(v)
@@ -51,13 +54,19 @@ func parseAuthorization(h sip.Header, realms homedomain.Domains) (*credentials, 
 			continue
 		}
 
-		if realms.Has(c.realm) {
-			return c, nil
-		}
-
 		if first == nil {
 			first = c
+		} else if c.username != first.username {
+			return nil, errIdentities
 		}
+
+		if home == nil && realms.Has(c.realm) {
+			home = c
+		}
+	}
+
+	if home != nil {
+		return home, nil
 	}
 
 	return first, nil
