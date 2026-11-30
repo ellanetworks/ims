@@ -77,8 +77,6 @@ type Config struct {
 	MinExpires time.Duration
 	MaxExpires time.Duration
 
-	EmergencyExpires func() time.Duration
-
 	ReauthInterval time.Duration
 	ReauthExpires  time.Duration
 
@@ -655,17 +653,6 @@ func (r *Registrar) removeBindings(ctx context.Context, st *state, reg db.Regist
 	rm.ended = true
 
 	return rm, true, nil
-}
-
-// TS 24.229 clause 5.4.8.2
-func (r *Registrar) emergencyExpires() time.Duration {
-	if r.cfg.EmergencyExpires != nil {
-		if d := r.cfg.EmergencyExpires(); d > 0 {
-			return d
-		}
-	}
-
-	return r.cfg.MaxExpires
 }
 
 // TS 29.228 annex G

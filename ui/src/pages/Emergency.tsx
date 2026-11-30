@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Box, Button, IconButton, Skeleton } from "@mui/material";
+import { Box, Button, IconButton, Skeleton } from "@mui/material";
 import { Delete as DeleteIcon, Edit as EditIcon } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -159,11 +159,6 @@ export default function Emergency() {
         first
       />
       <QueryAlert query={emergency} subject="Emergency settings" />
-      {e && !e.enabled && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          Emergency calls are off: phones are asked to call another way.
-        </Alert>
-      )}
       <SettingsTable
         label="Emergency settings"
         loading={emergency.isPending}
@@ -179,12 +174,6 @@ export default function Emergency() {
             help: "Shown to the phone in the 380 (Alternative Service) answer.",
             value: e?.reason,
             onEdit: edit("reason"),
-          },
-          {
-            label: "Registration Lifetime",
-            help: "The longest an emergency registration lasts.",
-            value: e && `${e.registration_expires} s`,
-            onEdit: edit("registration_expires"),
           },
         ]}
       />

@@ -17,8 +17,8 @@ func emergencySettings(ctx context.Context, q querier, schema int) (settings.Eme
 
 	var e settings.Emergency
 
-	if err := q.QueryRowContext(ctx, `SELECT enabled, reason, registration_expires FROM emergency WHERE id = 1`).Scan(
-		&e.Enabled, &e.Reason, &e.RegistrationExpires); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT enabled, reason FROM emergency WHERE id = 1`).Scan(
+		&e.Enabled, &e.Reason); err != nil {
 		return settings.Emergency{}, fmt.Errorf("get emergency settings: %w", err)
 	}
 
@@ -72,8 +72,8 @@ func applyUpdateEmergency(a *applyCtx, e settings.Emergency) (struct{}, error) {
 }
 
 func putEmergency(ctx context.Context, tx *sql.Tx, e settings.Emergency) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE emergency SET enabled = ?, reason = ?, registration_expires = ?
-		WHERE id = 1`, e.Enabled, e.Reason, e.RegistrationExpires); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE emergency SET enabled = ?, reason = ? WHERE id = 1`,
+		e.Enabled, e.Reason); err != nil {
 		return err
 	}
 

@@ -22,7 +22,7 @@ func (s *scene) enableEmergency() {
 	e := settings.DefaultEmergency()
 
 	body := api.Emergency{
-		Enabled: true, Reason: e.Reason, RegistrationExpires: e.RegistrationExpires, ServiceURNs: e.ServiceURNs,
+		Enabled: true, Reason: e.Reason, ServiceURNs: e.ServiceURNs,
 	}
 
 	for _, n := range e.Numbers {

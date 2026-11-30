@@ -9,7 +9,7 @@ import (
 	"github.com/ellanetworks/ims/internal/settings"
 )
 
-const emergencyUK = `{"enabled": true, "reason": "Use a mobile network", "registration_expires": 7200,
+const emergencyUK = `{"enabled": true, "reason": "Use a mobile network",
 	"service_urns": ["urn:service:sos", "urn:service:sos.police"],
 	"numbers": [{"number": "999", "service_urn": "urn:service:sos", "action": "accept"},
 		{"number": "112", "service_urn": "urn:service:sos", "action": "accept"},
@@ -26,7 +26,7 @@ func TestEmergency(t *testing.T) {
 
 	code, body = serve(t, cfg, http.MethodPut, "/api/v1/emergency", emergencyUK)
 	want := settings.Emergency{
-		Enabled: true, Reason: "Use a mobile network", RegistrationExpires: 7200,
+		Enabled: true, Reason: "Use a mobile network",
 		ServiceURNs: []string{settings.SOSURN, settings.SOSURN + ".police"},
 		Numbers: []settings.EmergencyNumber{
 			{Number: "999", ServiceURN: settings.SOSURN, Action: settings.EmergencyAccept},
@@ -40,7 +40,7 @@ func TestEmergency(t *testing.T) {
 		t.Fatalf("PUT = %d %s, want %+v", code, body, want)
 	}
 
-	code, body = serve(t, cfg, http.MethodPut, "/api/v1/emergency", `{"enabled": false, "reason": "No", "registration_expires": 300,
+	code, body = serve(t, cfg, http.MethodPut, "/api/v1/emergency", `{"enabled": false, "reason": "No",
 		"service_urns": ["urn:service:sos"], "numbers": []}`)
 	if got := decodeResult[Emergency](t, body); code != http.StatusOK || got.Numbers == nil || len(got.Numbers) != 0 {
 		t.Fatalf("PUT without numbers = %d %s, want an empty list", code, body)
@@ -51,14 +51,13 @@ func TestEmergencyInvalid(t *testing.T) {
 	cfg := Config{Settings: newFakeSettings()}
 
 	for body, want := range map[string]string{
-		`{"reason": "", "registration_expires": 3600, "service_urns": ["urn:service:sos"]}`: "emergency.reason must be 1 to 200 characters",
-		`{"reason": "x", "registration_expires": 60, "service_urns": ["urn:service:sos"]}`:  "emergency.registration_expires must be 300 to 86400 seconds",
-		`{"reason": "x", "registration_expires": 3600, "service_urns": []}`:                 "emergency.service_urns must list urn:service:sos",
-		`{"reason": "x", "registration_expires": 3600, "service_urns": ["urn:service:sos"],
+		`{"reason": "", "service_urns": ["urn:service:sos"]}`: "emergency.reason must be 1 to 200 characters",
+		`{"reason": "x", "service_urns": []}`:                 "emergency.service_urns must list urn:service:sos",
+		`{"reason": "x", "service_urns": ["urn:service:sos"],
 			"numbers": [{"number": "999", "service_urn": "urn:service:sos.fire", "action": "accept"}]}`: `emergency number 999 maps to "urn:service:sos.fire", which emergency.service_urns does not list`,
-		`{"reason": "x", "registration_expires": 3600, "service_urns": ["urn:service:sos"],
+		`{"reason": "x", "service_urns": ["urn:service:sos"],
 			"numbers": [{"number": "999", "service_urn": "urn:service:sos", "action": "reject"}]}`: "emergency number 999 must have the action accept or alternative_service",
-		`{"reason": "x", "registration_expires": 3600, "service_urns": ["urn:service:sos"], "presets": "uk"}`: "Invalid request data",
+		`{"reason": "x", "service_urns": ["urn:service:sos"], "presets": "uk"}`: "Invalid request data",
 	} {
 		if code, resp := serve(t, cfg, http.MethodPut, "/api/v1/emergency", body); code != http.StatusBadRequest ||
 			decodeError(t, resp) != want {

@@ -7,7 +7,6 @@ import { json, readOnlyAuth, renderWithClient, stubApi } from "@/test/render";
 const defaults: EmergencySettings = {
   enabled: false,
   reason: "Emergency calls are not supported on this network",
-  registration_expires: 3600,
   service_urns: [
     "urn:service:sos",
     "urn:service:sos.fire",
@@ -69,13 +68,7 @@ describe("Emergency", () => {
     expect(settingRows()).toEqual([
       ["Emergency Calls", "Off"],
       ["Reason", defaults.reason],
-      ["Registration Lifetime", "3600 s"],
     ]);
-    expect(
-      screen.getByText(
-        "Emergency calls are off: phones are asked to call another way.",
-      ),
-    ).toBeInTheDocument();
     expect(await row("urn:service:sos.police")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", {
@@ -112,7 +105,10 @@ describe("Emergency", () => {
     const dialog = screen.getByRole("dialog");
     const number = within(dialog).getByRole("textbox", { name: "Number" });
 
+    expect(number).not.toHaveAttribute("aria-invalid", "true");
+
     fireEvent.change(number, { target: { value: "911" } });
+    fireEvent.blur(number);
     expect(
       within(dialog).getByText("Already an emergency number"),
     ).toBeInTheDocument();

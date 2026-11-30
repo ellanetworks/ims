@@ -13,17 +13,16 @@ type EmergencyNumber struct {
 }
 
 type Emergency struct {
-	Enabled             bool              `json:"enabled"`
-	Reason              string            `json:"reason"`
-	RegistrationExpires int               `json:"registration_expires"`
-	ServiceURNs         []string          `json:"service_urns"`
-	Numbers             []EmergencyNumber `json:"numbers"`
+	Enabled     bool              `json:"enabled"`
+	Reason      string            `json:"reason"`
+	ServiceURNs []string          `json:"service_urns"`
+	Numbers     []EmergencyNumber `json:"numbers"`
 }
 
 func emergencyResponse(e settings.Emergency) Emergency {
 	resp := Emergency{
-		Enabled: e.Enabled, Reason: e.Reason, RegistrationExpires: e.RegistrationExpires,
-		ServiceURNs: append([]string{}, e.ServiceURNs...), Numbers: make([]EmergencyNumber, 0, len(e.Numbers)),
+		Enabled: e.Enabled, Reason: e.Reason, ServiceURNs: append([]string{}, e.ServiceURNs...),
+		Numbers: make([]EmergencyNumber, 0, len(e.Numbers)),
 	}
 
 	for _, n := range e.Numbers {
@@ -35,7 +34,7 @@ func emergencyResponse(e settings.Emergency) Emergency {
 
 func (p Emergency) settings() settings.Emergency {
 	e := settings.Emergency{
-		Enabled: p.Enabled, Reason: p.Reason, RegistrationExpires: p.RegistrationExpires, ServiceURNs: p.ServiceURNs,
+		Enabled: p.Enabled, Reason: p.Reason, ServiceURNs: p.ServiceURNs,
 	}
 
 	for _, n := range p.Numbers {

@@ -236,11 +236,6 @@ func (r *Registrar) parse(req *sip.Request) (*registerRequest, *sip.Response) {
 		emergency: emergency.IsRegistration(req),
 	}
 
-	maxExpires := r.cfg.MaxExpires
-	if rr.emergency {
-		maxExpires = r.emergencyExpires()
-	}
-
 	star := false
 	for _, c := range contacts {
 		star = star || c.Star
@@ -279,7 +274,7 @@ func (r *Registrar) parse(req *sip.Request) (*registerRequest, *sip.Response) {
 			granted := contactExpires(c, expires)
 
 			cr := contactRequest{
-				addr: c, expires: min(time.Duration(granted)*time.Second, maxExpires), emergency: rr.emergency,
+				addr: c, expires: min(time.Duration(granted)*time.Second, r.cfg.MaxExpires), emergency: rr.emergency,
 			}
 			if res := cr.flow(req, rr.path); res != nil {
 				return nil, res

@@ -52,10 +52,9 @@ func TestUpdateEmergency(t *testing.T) {
 	d := openTestDB(t)
 
 	e := settings.Emergency{
-		Enabled:             true,
-		Reason:              "Call 999 from a mobile network",
-		RegistrationExpires: 7200,
-		ServiceURNs:         []string{settings.SOSURN + ".police", settings.SOSURN, settings.SOSURN + ".fire"},
+		Enabled:     true,
+		Reason:      "Call 999 from a mobile network",
+		ServiceURNs: []string{settings.SOSURN + ".police", settings.SOSURN, settings.SOSURN + ".fire"},
 		Numbers: []settings.EmergencyNumber{
 			{Number: "999", ServiceURN: settings.SOSURN, Action: settings.EmergencyAccept},
 			{Number: "112", ServiceURN: settings.SOSURN, Action: settings.EmergencyAccept},

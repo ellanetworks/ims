@@ -18,8 +18,6 @@ func TestEmergencyValidate(t *testing.T) {
 		"long reason":             func(e *Emergency) { e.Reason = strings.Repeat("a", 201) },
 		"control in reason":       func(e *Emergency) { e.Reason = "a\nb" },
 		"invalid UTF-8 reason":    func(e *Emergency) { e.Reason = "\xff" },
-		"short registration":      func(e *Emergency) { e.RegistrationExpires = 299 },
-		"long registration":       func(e *Emergency) { e.RegistrationExpires = 86401 },
 		"no sos":                  func(e *Emergency) { e.ServiceURNs = e.ServiceURNs[1:] },
 		"other service":           func(e *Emergency) { e.ServiceURNs = append(e.ServiceURNs, "urn:service:counseling") },
 		"uppercase URN":           func(e *Emergency) { e.ServiceURNs = append(e.ServiceURNs, "urn:service:sos.Fire2") },
@@ -57,7 +55,6 @@ func TestEmergencyValidateAccepts(t *testing.T) {
 			e.Numbers = append(e.Numbers, EmergencyNumber{Number: "999", ServiceURN: SOSURN + ".police", Action: EmergencyAccept})
 		},
 		"nested sub-service": func(e *Emergency) { e.ServiceURNs = append(e.ServiceURNs, SOSURN+".ecall.manual") },
-		"bounds":             func(e *Emergency) { e.RegistrationExpires = MinEmergencyRegistrationExpires },
 		"unicode reason":     func(e *Emergency) { e.Reason = strings.Repeat("é", 200) },
 	}
 

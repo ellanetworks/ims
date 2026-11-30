@@ -17,11 +17,7 @@ const (
 const (
 	SOSURN = "urn:service:sos"
 
-	DefaultEmergencyReason              = "Emergency calls are not supported on this network"
-	DefaultEmergencyRegistrationExpires = 3600
-
-	MinEmergencyRegistrationExpires = 300
-	MaxEmergencyRegistrationExpires = 86400
+	DefaultEmergencyReason = "Emergency calls are not supported on this network"
 
 	maxEmergencyReasonLength = 200
 	minEmergencyNumberDigits = 2
@@ -31,13 +27,11 @@ const (
 
 // TS 24.229 clause 5.2.10.1
 // TS 24.229 clause 5.2.10.5
-// TS 24.229 clause 5.4.8.2
 type Emergency struct {
-	Enabled             bool
-	Reason              string
-	RegistrationExpires int
-	ServiceURNs         []string
-	Numbers             []EmergencyNumber
+	Enabled     bool
+	Reason      string
+	ServiceURNs []string
+	Numbers     []EmergencyNumber
 }
 
 // TS 24.229 clause 5.2.10.1
@@ -50,8 +44,7 @@ type EmergencyNumber struct {
 // RFC 5031 section 4.2
 func DefaultEmergency() Emergency {
 	return Emergency{
-		Reason:              DefaultEmergencyReason,
-		RegistrationExpires: DefaultEmergencyRegistrationExpires,
+		Reason: DefaultEmergencyReason,
 		ServiceURNs: []string{
 			SOSURN,
 			SOSURN + ".ambulance",
@@ -74,11 +67,6 @@ func DefaultEmergency() Emergency {
 func (e Emergency) Validate() error {
 	if err := validEmergencyReason(e.Reason); err != nil {
 		return err
-	}
-
-	if e.RegistrationExpires < MinEmergencyRegistrationExpires || e.RegistrationExpires > MaxEmergencyRegistrationExpires {
-		return invalidf("emergency.registration_expires must be %d to %d seconds", MinEmergencyRegistrationExpires,
-			MaxEmergencyRegistrationExpires)
 	}
 
 	if err := e.validateServiceURNs(); err != nil {

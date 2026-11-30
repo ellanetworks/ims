@@ -218,12 +218,10 @@ func TestEmergencyExpiryLeavesTheNormalOne(t *testing.T) {
 }
 
 // TS 24.229 clause 5.4.8.2
-func TestEmergencyRegistrationExpiresFromTheSettings(t *testing.T) {
+func TestEmergencyRegistrationExpiresLikeANormalOne(t *testing.T) {
 	h := newHarness(t)
-	h.cfg.EmergencyExpires = func() time.Duration { return 900 * time.Second }
-	h.restart()
-
 	e := h.newEmergencyUE()
+
 	res := e.register(e.emergencyOptions(registerOptions{expires: "86400"}))
 
 	c, err := sip.ParseAddress(res.Header.Get("Contact"))
@@ -231,8 +229,8 @@ func TestEmergencyRegistrationExpiresFromTheSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, _ := c.Params.Get("expires"); got != "900" {
-		t.Fatalf("expires = %s, want 900", got)
+	if got, _ := c.Params.Get("expires"); got != "3600" {
+		t.Fatalf("expires = %s, want the S-CSCF's maximum of 3600", got)
 	}
 }
 

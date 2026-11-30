@@ -11,7 +11,6 @@ export interface EmergencyNumber {
 export interface Emergency {
   enabled: boolean;
   reason: string;
-  registration_expires: number;
   service_urns: string[];
   numbers: EmergencyNumber[];
 }

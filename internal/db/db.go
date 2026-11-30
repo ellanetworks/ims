@@ -407,10 +407,9 @@ var migrations = []string{
 	`CREATE TABLE emergency (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
-		reason TEXT NOT NULL CHECK (reason != ''),
-		registration_expires INTEGER NOT NULL CHECK (registration_expires > 0)
+		reason TEXT NOT NULL CHECK (reason != '')
 	);
-	INSERT INTO emergency VALUES (1, 0, 'Emergency calls are not supported on this network', 3600);
+	INSERT INTO emergency VALUES (1, 0, 'Emergency calls are not supported on this network');
 	CREATE TABLE emergency_service_urns (
 		urn TEXT PRIMARY KEY CHECK (urn = 'urn:service:sos' OR urn LIKE 'urn:service:sos.%'),
 		position INTEGER NOT NULL UNIQUE CHECK (position > 0)

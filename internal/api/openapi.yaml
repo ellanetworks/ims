@@ -4202,7 +4202,7 @@ components:
 
     Emergency:
       type: object
-      required: [enabled, reason, registration_expires, service_urns, numbers]
+      required: [enabled, reason, service_urns, numbers]
       properties:
         enabled:
           type: boolean
@@ -4213,12 +4213,6 @@ components:
           maxLength: 200
           description: The reason text of the 380 (Alternative Service) responses to emergency requests.
           examples: ["Emergency calls are not supported on this network"]
-        registration_expires:
-          type: integer
-          minimum: 300
-          maximum: 86400
-          description: The longest emergency registration, in seconds.
-          examples: [3600]
         service_urns:
           type: array
           description: The emergency service URNs recognised. It must list urn:service:sos.

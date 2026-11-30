@@ -13,8 +13,6 @@ import {
 
 const NUMBER = /^\d{2,15}$/;
 const URN = /^urn:service:sos(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
-const MIN_LIFETIME = 300;
-const MAX_LIFETIME = 86400;
 const MAX_REASON = 200;
 
 function useEmergencyUpdate(success: string, onClose: () => void) {
@@ -31,12 +29,11 @@ function useEmergencyUpdate(success: string, onClose: () => void) {
   });
 }
 
-export type EmergencySetting = "enabled" | "reason" | "registration_expires";
+export type EmergencySetting = "enabled" | "reason";
 
 const settingTitles: Record<EmergencySetting, string> = {
   enabled: "Edit Emergency Calls",
   reason: "Edit Reason",
-  registration_expires: "Edit Registration Lifetime",
 };
 
 export function EmergencySettingDialog({
@@ -54,24 +51,11 @@ export function EmergencySettingDialog({
   );
   const [enabled, setEnabled] = useState(emergency.enabled);
   const [reason, setReason] = useState(emergency.reason);
-  const [lifetime, setLifetime] = useState(
-    String(emergency.registration_expires),
-  );
-
-  const seconds = Number(lifetime);
   const reasonError =
     reason.trim() === "" || reason.length > MAX_REASON
       ? `1 to ${MAX_REASON} characters`
       : undefined;
-  const lifetimeError =
-    Number.isInteger(seconds) &&
-    seconds >= MIN_LIFETIME &&
-    seconds <= MAX_LIFETIME
-      ? undefined
-      : `${MIN_LIFETIME} to ${MAX_LIFETIME} seconds`;
-  const valid =
-    (setting !== "reason" || reasonError === undefined) &&
-    (setting !== "registration_expires" || lifetimeError === undefined);
+  const valid = setting !== "reason" || reasonError === undefined;
 
   return (
     <EditDialog
@@ -84,7 +68,6 @@ export function EmergencySettingDialog({
           ...emergency,
           enabled,
           reason: reason.trim(),
-          registration_expires: seconds,
         })
       }
       onClose={onClose}
@@ -112,15 +95,6 @@ export function EmergencySettingDialog({
           }
         />
       )}
-      {setting === "registration_expires" && (
-        <TextField
-          label="Registration Lifetime"
-          value={lifetime}
-          onChange={(e) => setLifetime(e.target.value.trim())}
-          error={lifetimeError !== undefined}
-          helperText={lifetimeError ?? "In seconds."}
-        />
-      )}
     </EditDialog>
   );
 }
@@ -139,6 +113,7 @@ export function EmergencyNumberDialog({
     onClose,
   );
   const [digits, setDigits] = useState(number?.number ?? "");
+  const [touched, setTouched] = useState(number !== undefined);
   const [urn, setURN] = useState(
     number?.service_urn ?? emergency.service_urns[0],
   );
@@ -178,9 +153,13 @@ export function EmergencyNumberDialog({
         label="Number"
         value={digits}
         onChange={(e) => setDigits(e.target.value.trim())}
+        onBlur={() => setTouched(true)}
         placeholder="911"
-        error={numberError !== undefined}
-        helperText={numberError ?? "Matched against the whole dialled number."}
+        error={touched && numberError !== undefined}
+        helperText={
+          (touched && numberError) ||
+          "Matched against the whole dialled number."
+        }
       />
       <TextField
         select
@@ -228,6 +207,7 @@ export function EmergencyURNDialog({
     onClose,
   );
   const [urn, setURN] = useState("urn:service:sos.");
+  const [touched, setTouched] = useState(false);
 
   const error = !URN.test(urn)
     ? "urn:service:sos followed by lowercase sub-services"
@@ -256,8 +236,11 @@ export function EmergencyURNDialog({
         label="Service URN"
         value={urn}
         onChange={(e) => setURN(e.target.value.trim())}
-        error={error !== undefined}
-        helperText={error ?? "For example urn:service:sos.ecall.manual."}
+        onBlur={() => setTouched(true)}
+        error={touched && error !== undefined}
+        helperText={
+          (touched && error) || "For example urn:service:sos.ecall.manual."
+        }
       />
     </EditDialog>
   );
