@@ -29,6 +29,7 @@ tags:
   - name: Registrations
   - name: Call records
   - name: IP-SM-GW
+  - name: Emergency
   - name: Cluster
   - name: Backup
   - name: MCPTT service configuration
@@ -984,6 +985,50 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "500":
           $ref: "#/components/responses/InternalError"
+
+  /api/v1/emergency:
+    get:
+      tags: [Emergency]
+      operationId: getEmergency
+      summary: Get the emergency settings
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "200":
+          description: The emergency settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyResult"
+    put:
+      tags: [Emergency]
+      operationId: updateEmergency
+      summary: Replace the emergency settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Emergency"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "200":
+          description: The emergency settings, as stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/ip-sm-gw/routes:
     get:
@@ -4128,6 +4173,66 @@ components:
       properties:
         result:
           $ref: "#/components/schemas/IPSMGW"
+
+    EmergencyNumber:
+      type: object
+      required: [number, service_urn, action]
+      properties:
+        number:
+          type: string
+          pattern: "^[0-9]{2,15}$"
+          description: An emergency number, digits only, matched against the dialled number as a whole.
+          examples: ["911"]
+        service_urn:
+          type: string
+          description: The emergency service URN the number maps to. It must be one of service_urns.
+          examples: ["urn:service:sos"]
+        action:
+          type: string
+          enum: [accept, alternative_service]
+          description: >-
+            accept routes a request to the number as an emergency request. alternative_service answers it with a
+            380 (Alternative Service) that asks the phone to make an emergency call.
+      unevaluatedProperties: false
+
+    Emergency:
+      type: object
+      required: [enabled, reason, registration_expires, service_urns, numbers]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether emergency calls are served. When false, every emergency request gets a 380 (Alternative Service).
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The reason text of the 380 (Alternative Service) responses to emergency requests.
+          examples: ["Emergency calls are not supported on this network"]
+        registration_expires:
+          type: integer
+          minimum: 300
+          maximum: 86400
+          description: The longest emergency registration, in seconds.
+          examples: [3600]
+        service_urns:
+          type: array
+          description: The emergency service URNs recognised. It must list urn:service:sos.
+          items:
+            type: string
+            pattern: "^urn:service:sos(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"
+          examples: [["urn:service:sos", "urn:service:sos.police"]]
+        numbers:
+          type: array
+          description: The emergency numbers recognised, each mapped to a service URN.
+          items:
+            $ref: "#/components/schemas/EmergencyNumber"
+      unevaluatedProperties: false
+
+    EmergencyResult:
+      type: object
+      properties:
+        result:
+          $ref: "#/components/schemas/Emergency"
 
     SMSRouteParams:
       type: object

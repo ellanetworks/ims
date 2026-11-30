@@ -79,6 +79,8 @@ func TestRoles(t *testing.T) {
 		"GET /api/v1/ip-sm-gw/routes/{id}":                          all,
 		"PUT /api/v1/ip-sm-gw/routes/{id}":                          operator,
 		"DELETE /api/v1/ip-sm-gw/routes/{id}":                       operator,
+		"GET /api/v1/emergency":                                     all,
+		"PUT /api/v1/emergency":                                     operator,
 		"GET /api/v1/backup":                                        admin,
 		"POST /api/v1/restore":                                      admin,
 		"GET /api/v1/cluster":                                       all,

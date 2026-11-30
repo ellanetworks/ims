@@ -162,7 +162,7 @@ func checkLabel(a *applyCtx, m Member) error {
 		return err
 	}
 
-	s, err := getSettings(a.ctx, a.tx)
+	s, err := getSettings(a.ctx, a.tx, a.schema)
 	if err != nil {
 		return err
 	}

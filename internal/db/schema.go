@@ -12,6 +12,7 @@ const ssoLinkSchema = 3
 
 var minSchema = map[CommandType]int{
 	cmdLinkOIDCIdentity: ssoLinkSchema,
+	cmdUpdateEmergency:  emergencySchema,
 }
 
 func commandSchema(t CommandType) int {

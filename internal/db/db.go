@@ -404,6 +404,30 @@ var migrations = []string{
 	);`,
 	`ALTER TABLE call_records ADD COLUMN codecs TEXT;`,
 	`ALTER TABLE users DROP COLUMN role_pinned;`,
+	`CREATE TABLE emergency (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+		reason TEXT NOT NULL CHECK (reason != ''),
+		registration_expires INTEGER NOT NULL CHECK (registration_expires > 0)
+	);
+	INSERT INTO emergency VALUES (1, 0, 'Emergency calls are not supported on this network', 3600);
+	CREATE TABLE emergency_service_urns (
+		urn TEXT PRIMARY KEY CHECK (urn = 'urn:service:sos' OR urn LIKE 'urn:service:sos.%'),
+		position INTEGER NOT NULL UNIQUE CHECK (position > 0)
+	) WITHOUT ROWID;
+	INSERT INTO emergency_service_urns VALUES ('urn:service:sos', 1), ('urn:service:sos.ambulance', 2),
+		('urn:service:sos.animal-control', 3), ('urn:service:sos.fire', 4), ('urn:service:sos.gas', 5),
+		('urn:service:sos.marine', 6), ('urn:service:sos.mountain', 7), ('urn:service:sos.physician', 8),
+		('urn:service:sos.poison', 9), ('urn:service:sos.police', 10);
+	CREATE TABLE emergency_numbers (
+		number TEXT PRIMARY KEY CHECK (number != '' AND number NOT GLOB '*[^0-9]*'),
+		urn TEXT NOT NULL REFERENCES emergency_service_urns (urn),
+		action TEXT NOT NULL CHECK (action IN ('accept', 'alternative_service')),
+		position INTEGER NOT NULL UNIQUE CHECK (position > 0)
+	) WITHOUT ROWID;
+	CREATE INDEX emergency_numbers_urn ON emergency_numbers (urn);
+	INSERT INTO emergency_numbers VALUES ('112', 'urn:service:sos', 'accept', 1),
+		('911', 'urn:service:sos', 'accept', 2);`,
 }
 
 var localMigrations = []string{

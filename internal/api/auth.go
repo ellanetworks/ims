@@ -94,6 +94,8 @@ const (
 	PermUpdateCallRecordRetention Permission = "call_record:update_retention"
 	PermReadIPSMGW                Permission = "ip_sm_gw:read"
 	PermUpdateIPSMGW              Permission = "ip_sm_gw:update"
+	PermReadEmergency             Permission = "emergency:read"
+	PermUpdateEmergency           Permission = "emergency:update"
 	PermReadMCPTT                 Permission = "mcptt:read"
 	PermUpdateMCPTT               Permission = "mcptt:update"
 	PermSelf                      Permission = "user:self"
@@ -108,12 +110,13 @@ const (
 
 var readPermissions = []Permission{
 	PermReadOperator, PermReadDiameter, PermReadPolicy, PermReadSIP, PermReadSIPTrunks, PermReadRegistrations,
-	PermReadCallRecords, PermReadCallRecordRetention, PermReadIPSMGW, PermReadMCPTT, PermReadCluster, PermSelf,
+	PermReadCallRecords, PermReadCallRecordRetention, PermReadIPSMGW, PermReadEmergency, PermReadMCPTT, PermReadCluster,
+	PermSelf,
 }
 
 var operatePermissions = []Permission{
 	PermUpdateOperator, PermUpdateDiameter, PermUpdatePolicy, PermUpdateSIPTrunks, PermReauthenticate,
-	PermUpdateCallRecordRetention, PermUpdateIPSMGW, PermUpdateMCPTT,
+	PermUpdateCallRecordRetention, PermUpdateIPSMGW, PermUpdateEmergency, PermUpdateMCPTT,
 }
 
 var permissions = map[db.Role][]Permission{

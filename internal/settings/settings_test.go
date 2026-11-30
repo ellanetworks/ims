@@ -61,10 +61,12 @@ func (f *fakeStore) UpdateSIPRoute(_ context.Context, r SIPRoute) error { return
 
 func (f *fakeStore) DeleteSIPRoute(_ context.Context, id string) error { return f.save(id) }
 
+func (f *fakeStore) UpdateEmergency(_ context.Context, e Emergency) error { return f.save(e) }
+
 func validSettings() Settings {
 	return Settings{
 		Operator: validOperator(), Routes: []Route{{Application: ApplicationCx}, {Application: ApplicationRx}},
-		Policy: Policy{Interface: PolicyNone}, CallRecords: CallRecords{RetentionDays: 90},
+		Policy: Policy{Interface: PolicyNone}, CallRecords: CallRecords{RetentionDays: 90}, Emergency: DefaultEmergency(),
 	}
 }
 

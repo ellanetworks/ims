@@ -76,6 +76,7 @@ const (
 	cmdReleaseMCPTTGroupCall
 	cmdReleaseMCPTTGroupCallsOf
 	cmdLinkOIDCIdentity
+	cmdUpdateEmergency
 )
 
 const entryBatch uint16 = 1

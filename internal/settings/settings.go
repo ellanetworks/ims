@@ -27,6 +27,7 @@ type Settings struct {
 	SMSRoutes   []SMSRoute
 	Trunks      []Trunk
 	SIPRoutes   []SIPRoute
+	Emergency   Emergency
 }
 
 type Operator struct {
@@ -227,6 +228,10 @@ func (s Settings) Validate() error {
 		return err
 	}
 
+	if err := s.Emergency.Validate(); err != nil {
+		return err
+	}
+
 	return s.validateSIPTrunks()
 }
 
@@ -294,6 +299,7 @@ type Store interface {
 	CreateSIPRoute(ctx context.Context, r SIPRoute) error
 	UpdateSIPRoute(ctx context.Context, r SIPRoute) error
 	DeleteSIPRoute(ctx context.Context, id string) error
+	UpdateEmergency(ctx context.Context, e Emergency) error
 }
 
 type Live struct {
@@ -611,6 +617,13 @@ func (l *Live) DeleteSIPRoute(ctx context.Context, id string) error {
 
 		return nil
 	}, func() error { return l.store.DeleteSIPRoute(ctx, id) })
+}
+
+func (l *Live) UpdateEmergency(ctx context.Context, e Emergency) error {
+	return l.change(ctx, func(next *Settings) error {
+		next.Emergency = e
+		return nil
+	}, func() error { return l.store.UpdateEmergency(ctx, e) })
 }
 
 func (l *Live) change(ctx context.Context, edit func(next *Settings) error, save func() error) error {

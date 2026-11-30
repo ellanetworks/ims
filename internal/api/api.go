@@ -69,6 +69,7 @@ type Settings interface {
 	CreateSIPRoute(ctx context.Context, r settings.SIPRoute) (settings.SIPRoute, error)
 	UpdateSIPRoute(ctx context.Context, r settings.SIPRoute) error
 	DeleteSIPRoute(ctx context.Context, id string) error
+	UpdateEmergency(ctx context.Context, e settings.Emergency) error
 }
 
 func NewHandler(cfg Config) http.Handler {
@@ -258,6 +259,8 @@ func routes(cfg Config, a *auth) []route {
 		{"GET /api/v1/ip-sm-gw/routes/{id}", PermReadIPSMGW, GetSMSRoute(cfg)},
 		{"PUT /api/v1/ip-sm-gw/routes/{id}", PermUpdateIPSMGW, UpdateSMSRoute(cfg)},
 		{"DELETE /api/v1/ip-sm-gw/routes/{id}", PermUpdateIPSMGW, DeleteSMSRoute(cfg)},
+		{"GET /api/v1/emergency", PermReadEmergency, GetEmergency(cfg)},
+		{"PUT /api/v1/emergency", PermUpdateEmergency, UpdateEmergency(cfg)},
 		{"GET /api/v1/backup", PermBackup, Backup(a)},
 		{"GET /api/v1/oidc", PermReadOIDC, GetOIDC(cfg)},
 		{"PUT /api/v1/oidc", PermUpdateOIDC, a.needsLogin(UpdateOIDC(a))},

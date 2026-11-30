@@ -21,10 +21,10 @@ func (d *DB) GetSettings(ctx context.Context) (_ settings.Settings, err error) {
 
 	defer func() { _ = tx.Rollback() }()
 
-	return getSettings(ctx, tx)
+	return getSettings(ctx, tx, d.Schema())
 }
 
-func getSettings(ctx context.Context, q querier) (_ settings.Settings, err error) {
+func getSettings(ctx context.Context, q querier, schema int) (_ settings.Settings, err error) {
 	var s settings.Settings
 
 	o := &s.Operator
@@ -71,6 +71,10 @@ func getSettings(ctx context.Context, q querier) (_ settings.Settings, err error
 
 	if err := q.QueryRowContext(ctx, `SELECT number FROM ip_sm_gw WHERE id = 1`).Scan(&s.IPSMGW.Number); err != nil {
 		return settings.Settings{}, fmt.Errorf("get IP-SM-GW settings: %w", err)
+	}
+
+	if s.Emergency, err = emergencySettings(ctx, q, schema); err != nil {
+		return settings.Settings{}, err
 	}
 
 	return s, nil
@@ -294,7 +298,7 @@ func settingsChanged(a *applyCtx, err error) (struct{}, error) {
 }
 
 func validateSettings(a *applyCtx) error {
-	s, err := getSettings(a.ctx, a.tx)
+	s, err := getSettings(a.ctx, a.tx, a.schema)
 	if err != nil {
 		return err
 	}
