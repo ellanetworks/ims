@@ -438,7 +438,7 @@ func (r *Registrar) terminateMoved(ctx context.Context, impi string, pc profileC
 	reg := st.regs[i]
 	reg.Identities = pc.before
 
-	rm, _, err := r.removeBindings(ctx, st, reg, st.live(reg.Bindings), reginfo.Rejected)
+	rm, _, err := r.removeBindings(ctx, st, reg, normal(st.live(reg.Bindings)), reginfo.Rejected)
 	if err != nil {
 		r.log.WarnContext(ctx, "failed to delete the registration", slog.String("impi", impi), slog.Any("error", err))
 		return nil

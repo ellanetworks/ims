@@ -95,7 +95,7 @@ func (r *Registrar) subscribe(ctx context.Context, req *sip.Request, routes []si
 		return retryLater(req), nil
 	}
 
-	if !st.registered(st.set(sr.key)) {
+	if !st.normallyRegistered(st.set(sr.key)) {
 		return sip.NewResponse(req, 480, ""), nil
 	}
 
@@ -203,10 +203,15 @@ func (r *Registrar) authorize(ctx context.Context, req *sip.Request, routes []si
 
 	now := r.clock.Now()
 
+	if fromEmergencyContact(req, regs, now) {
+		r.log.InfoContext(ctx, "reg event SUBSCRIBE from an emergency contact refused", slog.String("impu", req.URI.String()))
+		return nil, sip.NewResponse(req, 489, "")
+	}
+
 	registered := false
 
 	for _, reg := range regs {
-		registered = registered || len(liveAt(reg.Bindings, now)) > 0
+		registered = registered || len(normal(liveAt(reg.Bindings, now))) > 0
 	}
 
 	if !registered {
@@ -220,7 +225,7 @@ func (r *Registrar) authorize(ctx context.Context, req *sip.Request, routes []si
 
 	for _, a := range asserted {
 		for _, reg := range regs {
-			for _, b := range liveAt(reg.Bindings, now) {
+			for _, b := range normal(liveAt(reg.Bindings, now)) {
 				if pathHolds(b.Contact.Path, a.URI) {
 					return &subscribeRequest{req: req, key: key, impi: reg.IMPI, subscriber: db.SubscriberPCSCF}, nil
 				}
@@ -262,7 +267,7 @@ func (r *Registrar) asSubscriber(ctx context.Context, req *sip.Request, regs []d
 	}
 
 	for _, reg := range regs {
-		if len(liveAt(reg.Bindings, now)) == 0 {
+		if len(normal(liveAt(reg.Bindings, now))) == 0 {
 			continue
 		}
 
@@ -274,6 +279,34 @@ func (r *Registrar) asSubscriber(ctx context.Context, req *sip.Request, regs []d
 	}
 
 	return "", false
+}
+
+// TS 24.229 clause 5.4.8.6
+func fromEmergencyContact(req *sip.Request, regs []db.Registration, now time.Time) bool {
+	contacts, err := req.Header.Contacts()
+	if err != nil {
+		return false
+	}
+
+	for _, c := range contacts {
+		if c.URI.Params.Has("sos") {
+			return true
+		}
+
+		for _, reg := range regs {
+			for _, b := range emergencyOnes(liveAt(reg.Bindings, now)) {
+				if u, err := sip.ParseURI(b.Contact.URI); err == nil && sameAddress(u, c.URI) {
+					return true
+				}
+			}
+		}
+	}
+
+	return false
+}
+
+func sameAddress(a, b sip.URI) bool {
+	return strings.EqualFold(a.User, b.User) && strings.EqualFold(a.Host, b.Host) && a.Port == b.Port
 }
 
 // RFC 3261 section 19.1.4

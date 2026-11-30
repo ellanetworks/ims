@@ -41,13 +41,23 @@ func (s *state) registered(reg *db.Registration) bool {
 	return reg != nil && len(s.live(reg.Bindings)) > 0
 }
 
+// TS 29.228 annex G
+func (s *state) normallyRegistered(reg *db.Registration) bool {
+	return reg != nil && len(normal(s.live(reg.Bindings))) > 0
+}
+
+// TS 24.229 clause 5.4.8.2
+func (s *state) emergencyRegistered(reg *db.Registration) bool {
+	return reg != nil && len(emergencyOnes(s.live(reg.Bindings))) > 0
+}
+
 func (s *state) any() bool {
 	return slices.ContainsFunc(s.regs, func(reg db.Registration) bool { return s.registered(&reg) })
 }
 
-func (s *state) registeredAny(ids []db.PublicIdentity) bool {
+func (s *state) registeredAny(ids []db.PublicIdentity, registered func(*db.Registration) bool) bool {
 	return slices.ContainsFunc(s.regs, func(reg db.Registration) bool {
-		return s.registered(&reg) && slices.ContainsFunc(ids, func(id db.PublicIdentity) bool { return holds(reg.Identities, id.Key) })
+		return registered(&reg) && slices.ContainsFunc(ids, func(id db.PublicIdentity) bool { return holds(reg.Identities, id.Key) })
 	})
 }
 
@@ -116,11 +126,22 @@ func liveAt(bindings []db.Binding, now time.Time) []db.Binding {
 	return out
 }
 
+// TS 24.229 clause 5.4.3.3
+// TS 24.229 clause 5.4.8.7
+func normal(bindings []db.Binding) []db.Binding {
+	return slices.DeleteFunc(slices.Clone(bindings), func(b db.Binding) bool { return b.Emergency })
+}
+
+// TS 24.229 clause 5.4.8.2
+func emergencyOnes(bindings []db.Binding) []db.Binding {
+	return slices.DeleteFunc(slices.Clone(bindings), func(b db.Binding) bool { return !b.Emergency })
+}
+
 func only(bindings []db.Binding, contacts []contactRequest) []db.Binding {
 	var out []db.Binding
 
 	for _, b := range bindings {
-		if slices.ContainsFunc(contacts, func(c contactRequest) bool { return c.binds(b.Contact) }) {
+		if slices.ContainsFunc(contacts, func(c contactRequest) bool { return c.binds(b) }) {
 			out = append(out, b)
 		}
 	}
@@ -129,5 +150,5 @@ func only(bindings []db.Binding, contacts []contactRequest) []db.Binding {
 }
 
 func bindingIndex(bindings []db.Binding, c contactRequest) int {
-	return slices.IndexFunc(bindings, func(b db.Binding) bool { return c.binds(b.Contact) })
+	return slices.IndexFunc(bindings, func(b db.Binding) bool { return c.binds(b) })
 }

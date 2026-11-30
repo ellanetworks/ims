@@ -124,6 +124,7 @@ func requestDisposition(h sip.Header) disposition {
 // RFC 3841 section 9.1
 // RFC 3261 section 16.6
 // RFC 5626 section 7
+// TS 24.229 clause 5.4.3.3
 func targetSet(regs []db.Registration, now time.Time, h sip.Header) (groups [][]target, step bool) {
 	prefs, _ := h.AcceptContact()
 	rejects, _ := h.RejectContact()
@@ -131,7 +132,7 @@ func targetSet(regs []db.Registration, now time.Time, h sip.Header) (groups [][]
 	var all []target
 
 	for _, reg := range regs {
-		for _, b := range liveAt(reg.Bindings, now) {
+		for _, b := range normal(liveAt(reg.Bindings, now)) {
 			params, _ := sip.ParseParams(b.Contact.Params)
 
 			features, _ := sip.ParseFeatureSet(params)

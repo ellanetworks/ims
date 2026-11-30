@@ -86,6 +86,7 @@ type Binding struct {
 	Event        BindingEvent
 	IMPU         string
 	RegisteredAt time.Time
+	Emergency    bool
 }
 
 const (
@@ -95,7 +96,7 @@ const (
 	setColumns = `id, user_data, hss_host, hss_realm, hss_features, unregistered_identity, wildcard, expires_at`
 
 	bindingColumns = `id, registration_id, uri, instance_id, reg_id, params, path, call_id, cseq, expires_at, event,
-		impu, registered_at`
+		impu, registered_at, emergency`
 )
 
 func (d *DB) SaveSet(ctx context.Context, s ImplicitSet) (_ ImplicitSet, err error) {
@@ -520,23 +521,24 @@ func setOf(ctx context.Context, tx *sql.Tx, r Registration) (int64, error) {
 }
 
 func saveBinding(ctx context.Context, tx *sql.Tx, registrationID int64, b Binding) (int64, error) {
-	conflict := `ON CONFLICT (registration_id, uri) WHERE reg_id IS NULL DO UPDATE SET instance_id = excluded.instance_id`
+	conflict := `ON CONFLICT (registration_id, emergency, uri) WHERE reg_id IS NULL DO UPDATE SET instance_id = excluded.instance_id`
 	if b.Contact.Flow() {
-		conflict = `ON CONFLICT (registration_id, instance_id, reg_id) WHERE reg_id IS NOT NULL DO UPDATE SET uri = excluded.uri`
+		conflict = `ON CONFLICT (registration_id, emergency, instance_id, reg_id) WHERE reg_id IS NOT NULL
+			DO UPDATE SET uri = excluded.uri`
 	}
 
 	var id int64
 
 	err := tx.QueryRowContext(ctx,
 		`INSERT INTO bindings (registration_id, uri, instance_id, reg_id, params, path, call_id, cseq, expires_at, event, impu,
-			registered_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			registered_at, emergency)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`+conflict+`, params = excluded.params, path = excluded.path, call_id = excluded.call_id, cseq = excluded.cseq,
 			expires_at = excluded.expires_at, event = excluded.event, impu = excluded.impu, registered_at = excluded.registered_at
 		RETURNING id`,
 		registrationID, b.Contact.URI, nullableString(b.Contact.Instance), nullableInt(b.Contact.RegID), b.Contact.Params,
 		nullableString(b.Contact.Path), b.CallID, b.CSeq, b.ExpiresAt.UTC().UnixNano(), b.Event, b.IMPU,
-		b.RegisteredAt.UTC().UnixNano()).Scan(&id)
+		b.RegisteredAt.UTC().UnixNano(), b.Emergency).Scan(&id)
 
 	return id, err
 }
@@ -799,7 +801,7 @@ func loadBindings(ctx context.Context, q *sql.DB, regs []Registration, index map
 		)
 
 		if err := rows.Scan(&b.ID, &registrationID, &b.Contact.URI, &instance, &regID, &b.Contact.Params, &path, &b.CallID,
-			&b.CSeq, &expiresAt, &b.Event, &b.IMPU, &registeredAt); err != nil {
+			&b.CSeq, &expiresAt, &b.Event, &b.IMPU, &registeredAt, &b.Emergency); err != nil {
 			return err
 		}
 
@@ -840,10 +842,10 @@ func (d *DB) GetBinding(ctx context.Context, id int64) (_ Binding, _ string, err
 
 	err = d.localRead.QueryRowContext(ctx,
 		`SELECT b.id, b.registration_id, b.uri, b.instance_id, b.reg_id, b.params, b.path, b.call_id, b.cseq, b.expires_at,
-			b.event, b.impu, b.registered_at, r.impi
+			b.event, b.impu, b.registered_at, b.emergency, r.impi
 		FROM bindings b JOIN registrations r ON r.id = b.registration_id WHERE b.id = ?`, id).Scan(
 		&b.ID, &registrationID, &b.Contact.URI, &instance, &regID, &b.Contact.Params, &path, &b.CallID, &b.CSeq, &expiresAt,
-		&b.Event, &b.IMPU, &registeredAt, &impi)
+		&b.Event, &b.IMPU, &registeredAt, &b.Emergency, &impi)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}

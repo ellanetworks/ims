@@ -362,7 +362,7 @@ func (p *PCSCF) HandleRequest(ctx context.Context, tx *transaction.ServerTransac
 		return
 	}
 
-	sos := emergencyRegister(req)
+	sos := emergency.IsRegistration(req)
 
 	switch {
 	case sos && !p.emergencyList().Enabled():

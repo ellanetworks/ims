@@ -193,6 +193,9 @@ func startSIP(ctx context.Context, cfg config.Config, st settings.Settings, live
 		Home:       homeDomains,
 		Name:       scscfName,
 		MinExpires: tm.minExpires,
+		EmergencyExpires: func() time.Duration {
+			return time.Duration(live().Emergency.RegistrationExpires) * time.Second
+		},
 
 		ReauthInterval: tm.reauthInterval,
 		ReauthExpires:  tm.reauthExpires,

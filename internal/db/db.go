@@ -625,7 +625,12 @@ var localMigrations = []string{
 		UNIQUE (call_id, ue_tag, remote_tag)
 	);
 	CREATE INDEX pcscf_dialogs_flow_token ON pcscf_dialogs (flow_token);`,
-	`ALTER TABLE pcscf_registrations ADD COLUMN emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1));`,
+	`ALTER TABLE pcscf_registrations ADD COLUMN emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1));
+	ALTER TABLE bindings ADD COLUMN emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1));
+	DROP INDEX bindings_flow;
+	DROP INDEX bindings_uri;
+	CREATE UNIQUE INDEX bindings_flow ON bindings (registration_id, emergency, instance_id, reg_id) WHERE reg_id IS NOT NULL;
+	CREATE UNIQUE INDEX bindings_uri ON bindings (registration_id, emergency, uri) WHERE reg_id IS NULL;`,
 }
 
 type Option func(*DB)

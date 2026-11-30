@@ -129,6 +129,16 @@ func (l List) dialled(u sip.URI) (string, bool) {
 	return number, true
 }
 
+// TS 24.229 clause 5.1.6.2
+func IsRegistration(req *sip.Request) bool {
+	contacts, err := req.Header.Contacts()
+	if err != nil {
+		return false
+	}
+
+	return slices.ContainsFunc(contacts, func(c sip.Address) bool { return !c.Star && c.URI.Params.Has("sos") })
+}
+
 func cutLast(s, sep string) (before, after string, found bool) {
 	if i := strings.LastIndex(s, sep); i >= 0 {
 		return s[:i], s[i+len(sep):], true

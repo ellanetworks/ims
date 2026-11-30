@@ -12,6 +12,7 @@ import (
 
 	"github.com/ellanetworks/core/diameter/cx"
 	"github.com/ellanetworks/ims/internal/db"
+	"github.com/ellanetworks/ims/internal/emergency"
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/proxy"
 	"github.com/ellanetworks/ims/sip/reginfo"
@@ -36,6 +37,8 @@ type registerRequest struct {
 
 	regID, outbound bool
 
+	emergency bool
+
 	authFailed bool
 
 	hss     db.HSS
@@ -48,13 +51,21 @@ type contactRequest struct {
 	addr    sip.Address
 	expires time.Duration
 
-	instance string
-	regID    int64
+	instance  string
+	regID     int64
+	emergency bool
 }
 
 // RFC 5626 section 6
 // RFC 3261 section 10.3
-func (c contactRequest) binds(stored db.Contact) bool {
+// TS 24.229 clause 5.4.8.2
+func (c contactRequest) binds(b db.Binding) bool {
+	if c.emergency != b.Emergency {
+		return false
+	}
+
+	stored := b.Contact
+
 	if c.regID != 0 {
 		return stored.RegID == c.regID && stored.Instance == c.instance
 	}
@@ -119,6 +130,11 @@ func (r *Registrar) register(ctx context.Context, req *sip.Request, responded <-
 func (r *Registrar) handleRegister(ctx context.Context, rr *registerRequest, responded <-chan struct{}) *sip.Response {
 	req := rr.req
 
+	if res := emergencyDeregistration(rr); res != nil {
+		r.log.InfoContext(ctx, "emergency deregistration refused", slog.String("impi", rr.impi), slog.String("impu", rr.impu))
+		return res
+	}
+
 	for _, c := range rr.contacts {
 		if c.expires != 0 && c.expires < r.cfg.MinExpires {
 			res := sip.NewResponse(req, 423, "")
@@ -136,7 +152,7 @@ func (r *Registrar) handleRegister(ctx context.Context, rr *registerRequest, res
 
 	res := r.handleLocked(ctx, rr)
 
-	if res.StatusCode == 200 && rr.event != nil {
+	if res.StatusCode == 200 && rr.event != nil && !rr.emergency {
 		rr.event.res = res
 		r.notifyASs(ctx, *rr.event, responded)
 	}
@@ -164,8 +180,9 @@ func (r *Registrar) handleLocked(ctx context.Context, rr *registerRequest) *sip.
 	return r.refresh(ctx, rr)
 }
 
+// TS 24.229 clause 5.4.8.5
 func (r *Registrar) reauthDue(rr *registerRequest) bool {
-	if rr.deregister() {
+	if rr.deregister() || rr.emergency {
 		return false
 	}
 
@@ -209,13 +226,19 @@ func (r *Registrar) parse(req *sip.Request) (*registerRequest, *sip.Response) {
 	}
 
 	rr := &registerRequest{
-		req:      req,
-		impu:     receivedIdentity(to.URI),
-		impuKey:  identityKey(to.URI),
-		callID:   req.Header.CallID(),
-		cseq:     cseq.Seq,
-		path:     strings.Join(req.Header.Values("Path"), ", "),
-		outbound: req.Header.HasOptionTag("Supported", sip.OptionTagOutbound),
+		req:       req,
+		impu:      receivedIdentity(to.URI),
+		impuKey:   identityKey(to.URI),
+		callID:    req.Header.CallID(),
+		cseq:      cseq.Seq,
+		path:      strings.Join(req.Header.Values("Path"), ", "),
+		outbound:  req.Header.HasOptionTag("Supported", sip.OptionTagOutbound),
+		emergency: emergency.IsRegistration(req),
+	}
+
+	maxExpires := r.cfg.MaxExpires
+	if rr.emergency {
+		maxExpires = r.emergencyExpires()
 	}
 
 	star := false
@@ -255,7 +278,9 @@ func (r *Registrar) parse(req *sip.Request) (*registerRequest, *sip.Response) {
 		for _, c := range selectContacts(contacts) {
 			granted := contactExpires(c, expires)
 
-			cr := contactRequest{addr: c, expires: min(time.Duration(granted)*time.Second, r.cfg.MaxExpires)}
+			cr := contactRequest{
+				addr: c, expires: min(time.Duration(granted)*time.Second, maxExpires), emergency: rr.emergency,
+			}
 			if res := cr.flow(req, rr.path); res != nil {
 				return nil, res
 			}
@@ -474,7 +499,7 @@ func (r *Registrar) authenticated(ctx context.Context, rr *registerRequest) *sip
 	set := st.set(rr.impuKey)
 
 	if rr.deregister() {
-		if !st.registered(set) {
+		if !st.normallyRegistered(set) {
 			return noBinding(rr)
 		}
 
@@ -503,7 +528,7 @@ func (r *Registrar) refresh(ctx context.Context, rr *registerRequest) *sip.Respo
 	set := st.set(rr.impuKey)
 
 	if rr.deregister() {
-		if !st.registered(set) {
+		if !st.normallyRegistered(set) {
 			return noBinding(rr)
 		}
 
@@ -526,11 +551,18 @@ func (r *Registrar) refresh(ctx context.Context, rr *registerRequest) *sip.Respo
 	return r.assign(ctx, rr, st, set, false)
 }
 
+// TS 24.229 clause 5.4.8.2
+// TS 29.228 annex G
 func (r *Registrar) assign(ctx context.Context, rr *registerRequest, st *state, set *db.Registration, replace bool) (res *sip.Response) {
-	registered := st.registered(set)
+	registered := st.normallyRegistered(set)
+	held := rr.emergency && (registered || st.emergencyRegistered(set))
 
 	t := assignRegistration
-	if registered {
+
+	switch {
+	case rr.emergency:
+		t = cx.AssignmentUnregisteredUser
+	case registered:
 		t = assignReRegistration
 	}
 
@@ -541,7 +573,17 @@ func (r *Registrar) assign(ctx context.Context, rr *registerRequest, st *state, 
 
 	available := registered && len(set.UserData) > 0 && to.Host != "" && strings.EqualFold(to.Host, set.HSS.Host)
 
-	saa, from, err := r.serverAssignment(ctx, to, rr.impi, []string{rr.impu}, t, available)
+	var (
+		saa  cx.ServerAssignment
+		from db.HSS
+		err  error
+	)
+
+	if held {
+		from = set.HSS
+	} else {
+		saa, from, err = r.serverAssignment(ctx, to, rr.impi, []string{rr.impu}, t, available)
+	}
 
 	switch {
 	case err == nil:
@@ -561,9 +603,13 @@ func (r *Registrar) assign(ctx context.Context, rr *registerRequest, st *state, 
 
 	undo := assignAdministrative
 
-	if !registered {
+	if !registered && !held {
 		defer func() {
-			if res.StatusCode != 200 && !st.registeredAny(reg.Identities) {
+			switch {
+			case res.StatusCode == 200, st.registeredAny(reg.Identities, st.normallyRegistered):
+			case st.registeredAny(reg.Identities, st.emergencyRegistered):
+				r.deregisterAtHSS(ctx, from, rr.impi, rr.impu, cx.AssignmentUnregisteredUser)
+			default:
 				r.deregisterAtHSS(ctx, from, rr.impi, rr.impu, undo)
 			}
 		}()
@@ -597,12 +643,12 @@ func (r *Registrar) assign(ctx context.Context, rr *registerRequest, st *state, 
 			r.log.WarnContext(ctx, "the HSS returned a public identity outside the home domains: the home domain may not match the HSS",
 				slog.String("impi", rr.impi), slog.String("impu", foreign), slog.Any("home_domains", []string(r.cfg.Home)))
 		}
-	case !registered:
+	case !registered && !held:
 		r.log.WarnContext(ctx, "SAA without User-Data", slog.String("impi", rr.impi))
 		return sip.NewResponse(rr.req, 500, "")
 	}
 
-	if !holds(reg.Identities, rr.impuKey) || !hasUnbarred(reg.Identities) {
+	if !holds(reg.Identities, rr.impuKey) || !rr.emergency && !hasUnbarred(reg.Identities) {
 		r.log.DebugContext(ctx, "REGISTER of an IMPU outside its set, or of a set that is all barred",
 			slog.String("impi", rr.impi), slog.String("impu", rr.impu))
 
@@ -637,8 +683,10 @@ func (r *Registrar) assign(ctx context.Context, rr *registerRequest, st *state, 
 		losing = append(losing, m.pc.set)
 	}
 
+	replace = replace || rr.emergency
+
 	if replace {
-		kept := only(reg.Bindings, rr.contacts)
+		kept := keptOnReplace(reg.Bindings, rr)
 
 		if dropped := without(reg.Bindings, kept); len(dropped) > 0 {
 			ch.removed = append(ch.removed, removal{reg: reg, bindings: dropped, event: reginfo.Unregistered})
@@ -672,9 +720,34 @@ func (r *Registrar) assign(ctx context.Context, rr *registerRequest, st *state, 
 	}
 
 	r.releaseCalls(ctx, st, ch.removed)
+
+	ch.emergency = rr.emergency
 	rr.out = r.notifyChange(ctx, rr.impi, ch)
 
 	return res
+}
+
+// TS 24.229 clause 5.4.8.2
+// TS 24.229 clause 5.4.1.2.2
+func keptOnReplace(bindings []db.Binding, rr *registerRequest) []db.Binding {
+	kept := only(bindings, rr.contacts)
+
+	for _, b := range bindings {
+		if b.Emergency != rr.emergency {
+			kept = append(kept, b)
+		}
+	}
+
+	return kept
+}
+
+// TS 24.229 clause 5.4.8.3
+func emergencyDeregistration(rr *registerRequest) *sip.Response {
+	if !rr.emergency || !slices.ContainsFunc(rr.contacts, func(c contactRequest) bool { return c.expires == 0 }) {
+		return nil
+	}
+
+	return sip.NewResponse(rr.req, 501, "")
 }
 
 // TS 29.228 clause 6.1.2.1
@@ -781,6 +854,7 @@ func (r *Registrar) bind(ctx context.Context, rr *registerRequest, st *state, re
 			Event:        event,
 			IMPU:         rr.impuKey,
 			RegisteredAt: registeredAt,
+			Emergency:    rr.emergency,
 		})
 	}
 
@@ -855,7 +929,7 @@ func (r *Registrar) replaceContacts(ctx context.Context, rr *registerRequest, st
 
 		live := st.live(reg.Bindings)
 
-		dropped := without(live, only(live, rr.contacts))
+		dropped := without(live, keptOnReplace(live, rr))
 		if len(dropped) == 0 {
 			continue
 		}
@@ -869,15 +943,17 @@ func (r *Registrar) replaceContacts(ctx context.Context, rr *registerRequest, st
 
 		if deleted {
 			r.log.InfoContext(ctx, "registration replaced by a new contact", slog.String("impi", rr.impi), slog.String("impu", reg.IMPU))
-			r.deregisterAtHSS(ctx, reg.HSS, rr.impi, reg.IMPU, assignAdministrative)
 		}
+
+		r.afterRemoval(ctx, st, rm, assignAdministrative)
 	}
 
 	return removed
 }
 
+// TS 24.229 clause 5.4.8.2
 func (r *Registrar) unbind(ctx context.Context, rr *registerRequest, st *state, set *db.Registration) *sip.Response {
-	removed := st.live(set.Bindings)
+	removed := normal(st.live(set.Bindings))
 
 	if !rr.star {
 		live := removed
@@ -913,9 +989,10 @@ func (r *Registrar) unbind(ctx context.Context, rr *registerRequest, st *state, 
 		rr.event.bindings = append(rr.event.bindings, b.ID)
 	}
 
+	r.afterRemoval(ctx, st, rm, assignUserDeregistration)
+
 	if deleted {
 		r.log.InfoContext(ctx, "deregistered", slog.String("impi", rr.impi), slog.String("impu", rr.impu))
-		r.deregisterAtHSS(ctx, set.HSS, rr.impi, rr.impu, assignUserDeregistration)
 	} else {
 		r.log.InfoContext(ctx, "contacts deregistered", slog.String("impi", rr.impi), slog.String("impu", rr.impu),
 			slog.Int("contacts", len(removed)))
@@ -1004,7 +1081,7 @@ func (r *Registrar) ok(ctx context.Context, rr *registerRequest, reg db.Registra
 
 	if !rr.deregister() {
 		for _, c := range rr.contacts {
-			if i := bindingIndex(reg.Bindings, c); i >= 0 {
+			if i := bindingIndex(reg.Bindings, c); i >= 0 && !rr.emergency {
 				res.Header.Add("Service-Route", serviceRoute(r.cfg.Name, reg.Bindings[i].ID))
 				break
 			}
@@ -1027,7 +1104,7 @@ func (r *Registrar) ok(ctx context.Context, rr *registerRequest, reg db.Registra
 	}
 
 	for _, other := range bound {
-		for _, b := range liveAt(other.Bindings, now) {
+		for _, b := range listedContacts(rr, other.Bindings, now) {
 			expires := int(b.ExpiresAt.Sub(now) / time.Second)
 
 			if ev := rr.event; ev != nil && len(ev.bindings) > 0 && b.ID == ev.bindings[0] {
@@ -1043,6 +1120,17 @@ func (r *Registrar) ok(ctx context.Context, rr *registerRequest, reg db.Registra
 	}
 
 	return res
+}
+
+// TS 24.229 clause 5.4.8.2
+func listedContacts(rr *registerRequest, bindings []db.Binding, now time.Time) []db.Binding {
+	live := liveAt(bindings, now)
+
+	if rr.emergency {
+		return only(live, rr.contacts)
+	}
+
+	return normal(live)
 }
 
 func contactValue(c db.Contact, expires int) string {

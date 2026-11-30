@@ -18,6 +18,7 @@ func (r *Registrar) pcscfLost(ctx context.Context, impi string, regID, bindingID
 }
 
 // RFC 3680 section 5.1
+// TS 29.228 annex G
 func (r *Registrar) restore(ctx context.Context, impi string, regID, bindingID int64) []*outgoing {
 	st, err := r.load(ctx, impi)
 	if err != nil {
@@ -38,13 +39,20 @@ func (r *Registrar) restore(ctx context.Context, impi string, regID, bindingID i
 		return nil
 	}
 
+	if live[j].Emergency {
+		r.log.InfoContext(ctx, "emergency contact kept although its P-CSCF is lost", slog.String("impi", impi),
+			slog.String("impu", reg.IMPU), slog.String("contact", live[j].Contact.URI))
+
+		return nil
+	}
+
 	var (
 		hss       db.HSS
 		t         cx.AssignmentType
 		restoring bool
 	)
 
-	if len(live) == 1 {
+	if len(normal(live)) == 1 {
 		hss, t, restoring = r.restorePCSCF(ctx, st, reg)
 	}
 
@@ -55,9 +63,9 @@ func (r *Registrar) restore(ctx context.Context, impi string, regID, bindingID i
 	}
 
 	switch {
-	case !deleted:
 	case !restoring:
-		r.deregisterAtHSS(ctx, reg.HSS, impi, reg.IMPU, assignAdministrative)
+		r.afterRemoval(ctx, st, rm, assignAdministrative)
+	case !deleted:
 	case t == cx.AssignmentUnregisteredUser:
 		r.keepUnregistered(ctx, reg, hss)
 	}
@@ -92,7 +100,7 @@ func (r *Registrar) restorePCSCF(ctx context.Context, st *state, reg db.Registra
 	}
 
 	t := cx.AssignmentUnregisteredUser
-	if slices.ContainsFunc(regs, func(o db.Registration) bool { return o.IMPI != reg.IMPI && len(st.live(o.Bindings)) > 0 }) {
+	if slices.ContainsFunc(regs, func(o db.Registration) bool { return o.IMPI != reg.IMPI && len(normal(st.live(o.Bindings))) > 0 }) {
 		t = assignAdministrative
 	}
 

@@ -3997,7 +3997,7 @@ components:
             binding's times.
           items:
             type: object
-            required: [contact, q, media, registered_at, expires_at, protected, signalling_path]
+            required: [contact, q, media, registered_at, expires_at, protected, signalling_path, emergency]
             properties:
               contact:
                 type: string
@@ -4036,6 +4036,11 @@ components:
                 type: string
                 enum: [unmonitored, monitored, lost]
                 description: State of the IMS signalling path of the device.
+              emergency:
+                type: boolean
+                description: >-
+                  Whether the contact was registered by an emergency registration. Emergency contacts receive no
+                  calls, appear in no registration event notification, and are not deregistered by the network.
 
     CallOutcome:
       type: string

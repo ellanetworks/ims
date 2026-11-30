@@ -132,6 +132,7 @@ func contact(b db.Binding, flows []db.PCSCFRegistration) api.RegisteredContact {
 		RegisteredAt:   b.RegisteredAt,
 		ExpiresAt:      b.ExpiresAt,
 		SignallingPath: api.SignallingPathUnmonitored,
+		Emergency:      b.Emergency,
 	}
 
 	if params, err := sip.ParseParams(b.Contact.Params); err == nil {

@@ -20,22 +20,6 @@ func (p *PCSCF) emergencyList() emergency.List {
 	return emergency.NewList(settings.DefaultEmergency(), homedomain.New(p.cfg.HomeDomain))
 }
 
-// TS 24.229 clause 5.1.6.2
-func emergencyRegister(req *sip.Request) bool {
-	contacts, err := req.Header.Contacts()
-	if err != nil {
-		return false
-	}
-
-	for _, c := range contacts {
-		if c.URI.Params.Has("sos") {
-			return true
-		}
-	}
-
-	return false
-}
-
 // TS 24.229 clause 5.2.10.3
 // TS 24.229 clause 5.2.10.4
 // TS 24.229 clause 5.2.10.5

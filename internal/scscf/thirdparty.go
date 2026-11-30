@@ -405,20 +405,18 @@ func (r *Registrar) deregisterBindings(ctx context.Context, impi string, regID i
 
 	reg := st.regs[i]
 
-	removed := slices.DeleteFunc(st.live(reg.Bindings), func(b db.Binding) bool { return !slices.Contains(ids, b.ID) })
+	removed := slices.DeleteFunc(normal(st.live(reg.Bindings)), func(b db.Binding) bool { return !slices.Contains(ids, b.ID) })
 	if len(removed) == 0 {
 		return nil
 	}
 
-	rm, deleted, err := r.removeBindings(ctx, st, reg, removed, reginfo.Rejected)
+	rm, _, err := r.removeBindings(ctx, st, reg, removed, reginfo.Rejected)
 	if err != nil {
 		r.log.WarnContext(ctx, "failed to store the registration", slog.String("impi", impi), slog.Any("error", err))
 		return nil
 	}
 
-	if deleted {
-		r.deregisterAtHSS(ctx, reg.HSS, impi, reg.IMPU, assignAdministrative)
-	}
+	r.afterRemoval(ctx, st, rm, assignAdministrative)
 
 	r.log.InfoContext(ctx, "contacts deregistered by the network", slog.String("impi", impi), slog.String("impu", reg.IMPU),
 		slog.Int("contacts", len(removed)))
@@ -432,7 +430,10 @@ func (r *Registrar) deregisterBindings(ctx context.Context, impi string, regID i
 
 // TS 23.218 clause 5.2.3
 // TS 24.229 clause 5.4.1.5
+// TS 24.229 clause 5.4.8.2
 func (r *Registrar) deregistered(ctx context.Context, rm removal) {
+	rm.bindings = normal(rm.bindings)
+
 	impu, err := sip.ParseURI(rm.reg.IMPU)
 	if len(rm.bindings) == 0 || rm.reg.IMPU == "" || err != nil {
 		if rm.ended {

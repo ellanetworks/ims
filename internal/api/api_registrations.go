@@ -69,6 +69,7 @@ type RegisteredContact struct {
 	Transport      string
 	Protected      bool
 	SignallingPath SignallingPath
+	Emergency      bool
 }
 
 type RegistrationIdentityResponse struct {
@@ -90,6 +91,7 @@ type RegisteredContactResponse struct {
 	Transport      string   `json:"transport,omitempty"`
 	Protected      bool     `json:"protected"`
 	SignallingPath string   `json:"signalling_path"`
+	Emergency      bool     `json:"emergency"`
 }
 
 type HSSResponse struct {
@@ -195,6 +197,7 @@ func implicitRegistrationSetResponse(set ImplicitRegistrationSet) ImplicitRegist
 			Transport:      d.Transport,
 			Protected:      d.Protected,
 			SignallingPath: string(d.SignallingPath),
+			Emergency:      d.Emergency,
 		})
 	}
 
