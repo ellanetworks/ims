@@ -20,7 +20,9 @@ fun secret(name: String): String = providers.environmentVariable(name).orNull?.t
 
 android {
     namespace = "com.ellanetworks.mcptt"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     ndkVersion = "28.2.13676358"
 
     defaultConfig {

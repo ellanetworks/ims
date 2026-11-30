@@ -69,9 +69,9 @@ jobs:
           yes | "$sdkmanager" --licenses > /dev/null
           # Google's downloads fail now and then (a truncated archive): try again, and check what is installed.
           for attempt in 1 2 3; do
-            "$sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" &&
+            "$sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" "ndk;28.2.13676358" &&
               [ -f "$ANDROID_HOME/ndk/28.2.13676358/source.properties" ] &&
-              [ -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ] &&
+              [ -f "$ANDROID_HOME/platforms/android-37.2/android.jar" ] &&
               [ -x "$ANDROID_HOME/build-tools/37.0.0/apksigner" ] && exit 0
             echo "attempt $attempt failed"
             sleep $((attempt * 10))
