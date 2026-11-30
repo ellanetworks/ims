@@ -93,6 +93,7 @@ nav:
       - Registrations: reference/api/registrations.md
       - Call Records: reference/api/call_records.md
       - IP-SM-GW: reference/api/ip_sm_gw.md
+      - Emergency: reference/api/emergency.md
       - Cluster: reference/api/cluster.md
       - Backup: reference/api/backup.md
       - MCPTT Service Configuration: reference/api/mcptt_service_configuration.md

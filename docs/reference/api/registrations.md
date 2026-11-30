@@ -46,6 +46,7 @@ This path returns the list of registered private identities.
 | `contacts[].transport` | string | `udp` or `tcp`. Absent if unknown. |
 | `contacts[].protected` | boolean | Whether IPsec protects the signalling of the device. |
 | `contacts[].signalling_path` | string | State of the IMS signalling path of the device: `unmonitored`, `monitored` or `lost`. |
+| `contacts[].emergency` | boolean | Whether the contact comes from an emergency registration. |
 
 ### Sample Response
 
@@ -85,7 +86,8 @@ This path returns the list of registered private identities.
                                 "address": "10.45.0.2:5064",
                                 "transport": "udp",
                                 "protected": true,
-                                "signalling_path": "monitored"
+                                "signalling_path": "monitored",
+                                "emergency": false
                             }
                         ]
                     }

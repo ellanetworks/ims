@@ -35,6 +35,8 @@ export type Permission =
   | "call_record:update_retention"
   | "ip_sm_gw:read"
   | "ip_sm_gw:update"
+  | "emergency:read"
+  | "emergency:update"
   | "mcptt:read"
   | "mcptt:update"
   | "user:admin"
@@ -53,6 +55,7 @@ const readPermissions: Permission[] = [
   "call_record:read",
   "call_record:read_retention",
   "ip_sm_gw:read",
+  "emergency:read",
   "mcptt:read",
   "cluster:read",
 ];
@@ -65,6 +68,7 @@ const operatePermissions: Permission[] = [
   "registration:reauthenticate",
   "call_record:update_retention",
   "ip_sm_gw:update",
+  "emergency:update",
   "mcptt:update",
 ];
 

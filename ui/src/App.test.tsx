@@ -81,6 +81,7 @@ describe("App", () => {
       ["Calls", "/calls"],
       ["SMS over IP", "/sms"],
       ["Push-to-Talk", "/ptt"],
+      ["Emergency Calls", "/emergency"],
       ["Users", "/users"],
       ["Single Sign-On", "/single-sign-on"],
       ["Cluster", "/cluster"],
@@ -196,6 +197,7 @@ describe("App", () => {
       "Calls",
       "SMS over IP",
       "Push-to-Talk",
+      "Emergency Calls",
       "Cluster",
     ]);
 

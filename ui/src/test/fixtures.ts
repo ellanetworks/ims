@@ -87,6 +87,7 @@ export const contact = (
 ): RegisteredContact => ({
   contact: "sip:001010000000001@192.0.2.30:5064",
   instance: "urn:gsma:imei:35693803-564380-0",
+  emergency: false,
   q: 1,
   media: ["audio", "video"],
   registered_at: "2026-10-08T12:00:00.000Z",

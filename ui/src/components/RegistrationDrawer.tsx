@@ -36,6 +36,9 @@ const signallingLabels: Record<SignallingPath, string> = {
 };
 
 const contactRows = (contact: RegisteredContact): [string, ReactNode][] => [
+  ...(contact.emergency
+    ? [["Registration", "Emergency"] as [string, ReactNode]]
+    : []),
   ["Address", contact.address ?? "—"],
   ["Transport", contact.transport?.toUpperCase() ?? "—"],
   ["IPsec", contact.address ? (contact.protected ? "Yes" : "No") : "—"],

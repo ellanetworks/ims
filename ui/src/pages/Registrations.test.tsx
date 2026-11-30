@@ -321,6 +321,20 @@ describe("Registrations", () => {
     );
   });
 
+  it("marks an emergency contact", async () => {
+    const emergency = registration({
+      contacts: [contact({ emergency: true })],
+    });
+    serve([emergency]);
+
+    renderWithClient(<Registrations />);
+    const drawer = await open(emergency);
+
+    expect(fields(drawer, "Device 1").slice(1, 2)).toEqual([
+      ["Registration", "Emergency"],
+    ]);
+  });
+
   it("does not claim IPsec without the P-CSCF's flow", async () => {
     const unknown = registration({
       contacts: [
