@@ -196,6 +196,108 @@ func TestFirstMessageTimeout(t *testing.T) {
 	}
 }
 
+func trickle(t *testing.T, c net.Conn, data string) {
+	t.Helper()
+
+	go func() {
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
+
+		for i := range len(data) {
+			select {
+			case <-tick.C:
+			case <-t.Context().Done():
+				return
+			}
+
+			if _, err := c.Write([]byte{data[i]}); err != nil {
+				return
+			}
+		}
+	}()
+}
+
+func expectClosed(t *testing.T, c net.Conn) {
+	t.Helper()
+
+	start := time.Now()
+	buf := make([]byte, 64)
+
+	for {
+		_, err := c.Read(buf)
+		if err == nil {
+			continue
+		}
+
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatalf("connection still open after %v", time.Since(start))
+		}
+
+		break
+	}
+
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("connection closed after %v", d)
+	}
+}
+
+func TestFirstMessageTimeoutTrickle(t *testing.T) {
+	tr, rec := siptest.NewTransport(t, transport.Config{FirstMessageTimeout: 300 * time.Millisecond})
+	local := siptest.Listen(t, tr, lo)
+	c := dialTCP(t, local)
+
+	trickle(t, c, options("SIP/2.0/TCP 127.0.0.1:1;branch=z9hG4bK1"))
+
+	expectClosed(t, c)
+	rec.None(50 * time.Millisecond)
+}
+
+func TestFirstMessageTimeoutPings(t *testing.T) {
+	tr, _ := siptest.NewTransport(t, transport.Config{FirstMessageTimeout: 300 * time.Millisecond})
+	local := siptest.Listen(t, tr, lo)
+	c := dialTCP(t, local)
+
+	trickle(t, c, strings.Repeat("\r\n", 200))
+
+	expectClosed(t, c)
+}
+
+func TestFirstMessageTimeoutAfterParseError(t *testing.T) {
+	tr, rec := siptest.NewTransport(t, transport.Config{FirstMessageTimeout: 300 * time.Millisecond})
+	local := siptest.Listen(t, tr, lo)
+	c := dialTCP(t, local)
+
+	bad := strings.Replace(options("SIP/2.0/TCP 127.0.0.1:1;branch=z9hG4bK1"), "Max-Forwards: 70", "Max-Forwards 70", 1)
+	if _, err := c.Write([]byte(bad)); err != nil {
+		t.Fatal(err)
+	}
+
+	if perr := rec.NextParseError(); perr == nil {
+		t.Fatal("no parse error")
+	}
+
+	expectClosed(t, c)
+}
+
+func TestMessageTimeoutTrickle(t *testing.T) {
+	tr, rec := siptest.NewTransport(t, transport.Config{FirstMessageTimeout: 300 * time.Millisecond})
+	local := siptest.Listen(t, tr, lo)
+	c := dialTCP(t, local)
+
+	if _, err := c.Write([]byte(options("SIP/2.0/TCP 127.0.0.1:1;branch=z9hG4bK1"))); err != nil {
+		t.Fatal(err)
+	}
+
+	rec.NextRequest()
+
+	time.Sleep(500 * time.Millisecond)
+
+	trickle(t, c, options("SIP/2.0/TCP 127.0.0.1:1;branch=z9hG4bK2"))
+
+	expectClosed(t, c)
+	rec.None(50 * time.Millisecond)
+}
+
 func TestMaxConnections(t *testing.T) {
 	tr, rec := siptest.NewTransport(t, transport.Config{MaxConnections: 2})
 	local := siptest.Listen(t, tr, lo)
@@ -224,7 +326,9 @@ func TestMaxConnections(t *testing.T) {
 }
 
 func TestMaxConnectionsPerAddress(t *testing.T) {
-	tr, rec := siptest.NewTransport(t, transport.Config{MaxConnectionsPerAddress: func(netip.AddrPort) int { return 2 }})
+	tr, rec := siptest.NewTransport(t, transport.Config{Admission: func(_, _ netip.AddrPort) transport.Admission {
+		return transport.Admission{PerSource: 2}
+	}})
 	local := siptest.Listen(t, tr, lo)
 
 	var open []net.Conn
@@ -279,6 +383,108 @@ func TestMaxConnectionsPerAddress(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("no connection accepted after one from the address closed")
 		}
+	}
+}
+
+func dialFrom(t *testing.T, from netip.Addr, to netip.AddrPort) net.Conn {
+	t.Helper()
+
+	d := net.Dialer{Timeout: siptest.Timeout, LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(from, 0))}
+
+	c, err := d.DialContext(context.Background(), "tcp", to.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = c.Close() })
+
+	_ = c.SetDeadline(time.Now().Add(siptest.Timeout))
+
+	return c
+}
+
+func delivered(t *testing.T, rec *siptest.Recorder, c net.Conn, branch string) {
+	t.Helper()
+
+	if _, err := c.Write([]byte(options("SIP/2.0/TCP 127.0.0.1:1;branch=z9hG4bK" + branch))); err != nil {
+		t.Fatal(err)
+	}
+
+	rec.NextRequest()
+}
+
+func reset(t *testing.T, c net.Conn) {
+	t.Helper()
+
+	if _, err := c.Read(make([]byte, 1)); !errors.Is(err, syscall.ECONNRESET) {
+		t.Fatalf("connection from %s: %v, want a reset", c.LocalAddr(), err)
+	}
+}
+
+func TestPerSourceLimitIsPerListener(t *testing.T) {
+	tr, rec := siptest.NewTransport(t, transport.Config{Admission: func(_, _ netip.AddrPort) transport.Admission {
+		return transport.Admission{PerSource: 1}
+	}})
+	a := siptest.Listen(t, tr, lo)
+	b := siptest.Listen(t, tr, lo)
+
+	delivered(t, rec, dialTCP(t, a), "a")
+	reset(t, dialTCP(t, a))
+	delivered(t, rec, dialTCP(t, b), "b")
+}
+
+func TestUntrustedConnectionsLeaveRoomForOthers(t *testing.T) {
+	untrusted := netip.MustParseAddr("127.0.0.3")
+	trusted := netip.MustParseAddr("127.0.0.2")
+
+	tr, rec := siptest.NewTransport(t, transport.Config{MaxConnections: 8, Admission: func(_, remote netip.AddrPort) transport.Admission {
+		return transport.Admission{Untrusted: remote.Addr() != trusted}
+	}})
+	open := siptest.Listen(t, tr, lo)
+	core := siptest.Listen(t, tr, lo)
+
+	delivered(t, rec, dialFrom(t, untrusted, open), "1")
+	delivered(t, rec, dialFrom(t, untrusted, core), "2")
+	reset(t, dialFrom(t, untrusted, open))
+	reset(t, dialFrom(t, lo, core))
+
+	for i := range 6 {
+		delivered(t, rec, dialFrom(t, trusted, core), "t"+strconv.Itoa(i))
+	}
+
+	reset(t, dialFrom(t, trusted, core))
+}
+
+func TestAdmissionIdleTimeout(t *testing.T) {
+	short := netip.MustParseAddr("127.0.0.3")
+
+	tr, rec := siptest.NewTransport(t, transport.Config{Admission: func(_, remote netip.AddrPort) transport.Admission {
+		if remote.Addr() == short {
+			return transport.Admission{IdleTimeout: 300 * time.Millisecond}
+		}
+
+		return transport.Admission{}
+	}})
+	local := siptest.Listen(t, tr, lo)
+
+	long := dialFrom(t, lo, local)
+	delivered(t, rec, long, "long")
+
+	c := dialFrom(t, short, local)
+	delivered(t, rec, c, "short")
+
+	start := time.Now()
+
+	reset(t, c)
+
+	if d := time.Since(start); d < 200*time.Millisecond || d > 2*time.Second {
+		t.Errorf("closed after %v of inactivity", d)
+	}
+
+	_ = long.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+
+	if _, err := long.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("connection with the default idle timeout: %v", err)
 	}
 }
 
@@ -505,10 +711,16 @@ func TestDropsUnanswerable(t *testing.T) {
 }
 
 func TestIdleTimeout(t *testing.T) {
-	tr, _ := siptest.NewTransport(t, transport.Config{IdleTimeout: 200 * time.Millisecond})
+	tr, rec := siptest.NewTransport(t, transport.Config{IdleTimeout: 200 * time.Millisecond})
 	local := siptest.Listen(t, tr, lo)
 	c := dialTCP(t, local)
 	r := bufio.NewReader(c)
+
+	if _, err := c.Write([]byte(options("SIP/2.0/TCP 127.0.0.1:1;branch=z9hG4bK1"))); err != nil {
+		t.Fatal(err)
+	}
+
+	rec.NextRequest()
 
 	for range 4 {
 		time.Sleep(100 * time.Millisecond)

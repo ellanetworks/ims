@@ -60,14 +60,20 @@ func Login(a *auth) http.Handler {
 			return
 		}
 
-		account := lowerASCII(params.Email)
-		if !a.allowAccount(r.Context(), w, account) {
-			return
-		}
-
 		u, err := cfg.Auth.GetUser(r.Context(), params.Email)
 		if err != nil && !errors.Is(err, db.ErrNotFound) {
 			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to log in", err, cfg.Logger)
+			return
+		}
+
+		account := lowerASCII(params.Email)
+
+		failures := a.failures
+		if err != nil {
+			failures = a.unknown
+		}
+
+		if !a.allowAccount(r.Context(), w, failures, account) {
 			return
 		}
 
@@ -83,14 +89,14 @@ func Login(a *auth) http.Handler {
 		}
 
 		if !ok || err != nil || u.PasswordHash == "" {
-			a.failures.allow(account)
+			failures.allow(account)
 			a.audit(r, "auth_login", params.Email, "User failed to log in")
 			writeError(r.Context(), w, http.StatusUnauthorized, "The email or password is incorrect. Try again.", nil, cfg.Logger)
 
 			return
 		}
 
-		a.failures.reset(account)
+		failures.reset(account)
 
 		if err := cfg.Auth.DeleteExpiredSessions(r.Context(), cfg.Now()); err != nil {
 			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to log in", err, cfg.Logger)
@@ -118,8 +124,8 @@ func (a *auth) allowLogin(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func (a *auth) allowAccount(ctx context.Context, w http.ResponseWriter, account string) bool {
-	if !a.failures.exceeded(account) {
+func (a *auth) allowAccount(ctx context.Context, w http.ResponseWriter, failures *rateLimiter, account string) bool {
+	if !failures.exceeded(account) {
 		return true
 	}
 

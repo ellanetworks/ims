@@ -26,6 +26,9 @@ type RegistrationStore interface {
 	SavePCSCFSubscription(context.Context, db.PCSCFSubscription) (db.PCSCFSubscription, error)
 	DeletePCSCFSubscription(context.Context, string) error
 	ListPCSCFSubscriptions(context.Context) ([]db.PCSCFSubscription, error)
+	SavePCSCFDialog(context.Context, db.PCSCFDialog) (db.PCSCFDialog, error)
+	DeletePCSCFDialog(context.Context, int64) error
+	ListPCSCFDialogs(context.Context) ([]db.PCSCFDialog, error)
 }
 
 // RFC 5626 section 4.2
@@ -79,6 +82,7 @@ type registrations struct {
 	detached tracing.Detached
 
 	expired func(context.Context, db.PCSCFRegistration)
+	dropped func(context.Context, string)
 
 	lost atomic.Int64
 
@@ -385,6 +389,10 @@ func (rs *registrations) removeLocked(ctx context.Context, k regKey) (db.PCSCFRe
 	delete(rs.causes, k)
 
 	rs.retired[r.FlowToken] = retired{f: flowOf(r), expires: rs.clock.Now().Add(rs.grace)}
+
+	if rs.dropped != nil {
+		rs.dropped(ctx, r.FlowToken)
+	}
 
 	if rs.store != nil && r.ID != 0 {
 		sctx, cancel := storeContext(rs.ctx, ctx)

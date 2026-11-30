@@ -270,11 +270,19 @@ func (l *Leg) Close() {
 	r.release(l.audio, l.rtcp, l.control)
 }
 
+func sameHost(a, b netip.AddrPort) bool { return a.Addr().Unmap() == b.Addr().Unmap() }
+
 // RFC 5761 section 4
-func (l *Leg) receiveAudio(b []byte, _ netip.AddrPort) {
+func (l *Leg) receiveAudio(b []byte, from netip.AddrPort) {
 	st := &l.call.r.stats
 	st.Packets.Add(1)
 	st.Octets.Add(uint64(len(b)))
+
+	rem := l.remote.Load()
+	if rem == nil || !sameHost(from, rem.Audio) {
+		st.Dropped.Add(1)
+		return
+	}
 
 	if l.cfg.Mux && rtp.IsRTCP(b) {
 		l.forwardRTCP(b)
@@ -302,7 +310,7 @@ func (l *Leg) receiveAudio(b []byte, _ netip.AddrPort) {
 		return
 	}
 
-	if rem := l.remote.Load(); p.PayloadType != l.cfg.PayloadType || rem == nil || !rem.Direction.receives() {
+	if p.PayloadType != l.cfg.PayloadType || !rem.Direction.receives() {
 		st.Dropped.Add(1)
 		return
 	}
@@ -331,10 +339,15 @@ func (l *Leg) receiveAudio(b []byte, _ netip.AddrPort) {
 	}
 }
 
-func (l *Leg) receiveRTCP(b []byte, _ netip.AddrPort) {
+func (l *Leg) receiveRTCP(b []byte, from netip.AddrPort) {
 	st := &l.call.r.stats
 	st.Packets.Add(1)
 	st.Octets.Add(uint64(len(b)))
+
+	if rem := l.remote.Load(); rem == nil || !sameHost(from, rem.RTCP) {
+		st.Dropped.Add(1)
+		return
+	}
 
 	l.forwardRTCP(b)
 }
@@ -427,6 +440,11 @@ func (l *Leg) receiveControl(b []byte, from netip.AddrPort) {
 func (l *Leg) receiveFloor(app *rtp.App, from netip.AddrPort) {
 	if l.closed.Load() {
 		l.call.r.dropFloor(app, from, "leg closed")
+		return
+	}
+
+	if rem := l.remote.Load(); rem == nil || !sameHost(from, rem.Control) {
+		l.call.r.dropFloor(app, from, "not from the peer")
 		return
 	}
 

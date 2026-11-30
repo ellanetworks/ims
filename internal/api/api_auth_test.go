@@ -520,3 +520,24 @@ func TestAccessTokens(t *testing.T) {
 		t.Fatalf("access token after %v = %d, want %d", api.AccessTokenDuration, code, http.StatusUnauthorized)
 	}
 }
+
+func TestFloodOfUnknownEmailsKeepsAccountLocked(t *testing.T) {
+	a := newTestAPI(t)
+
+	for i := range api.AccountFailureLimit {
+		a.loginFrom(fmt.Sprintf("198.51.%d.%d:4242", i/250, i%250+1), testAdmin, "wrong password")
+	}
+
+	for i := range api.MaxRateKeys {
+		a.loginFrom(fmt.Sprintf("10.%d.%d.%d:4242", i>>16, (i>>8)&0xff, i&0xff), fmt.Sprintf("junk%d@example.com", i),
+			"wrong password")
+	}
+
+	if code := a.loginFrom("203.0.113.1:4242", testAdmin, testPassword); code != http.StatusTooManyRequests {
+		t.Fatalf("login to a locked account after a flood = %d, want %d", code, http.StatusTooManyRequests)
+	}
+
+	if code := a.loginFrom("203.0.113.2:4242", "nobody@example.com", "wrong password"); code != http.StatusUnauthorized {
+		t.Fatalf("login to another account after a flood = %d, want %d", code, http.StatusUnauthorized)
+	}
+}

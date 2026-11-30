@@ -331,3 +331,172 @@ func scanPCSCFSubscription(row scanner) (PCSCFSubscription, error) {
 
 	return s, nil
 }
+
+type PCSCFDialog struct {
+	ID           int64
+	IMPI         string
+	FlowToken    string
+	CallID       string
+	UETag        string
+	RemoteTag    string
+	Route        []string
+	RemoteTarget string
+	Usages       map[string]time.Time
+	ICID         string
+	ExpiresAt    time.Time
+}
+
+const pcscfDialogColumns = `id, impi, flow_token, call_id, ue_tag, remote_tag, route, remote_target, usages, icid,
+	expires_at`
+
+func (d *DB) SavePCSCFDialog(ctx context.Context, dl PCSCFDialog) (_ PCSCFDialog, err error) {
+	ctx, done := d.observe(ctx, "SavePCSCFDialog", poolLocal)
+	defer done(&err)
+
+	if dl.Route == nil {
+		dl.Route = []string{}
+	}
+
+	route, err := json.Marshal(dl.Route)
+	if err != nil {
+		return PCSCFDialog{}, fmt.Errorf("save P-CSCF dialog: %w", err)
+	}
+
+	until := make(map[string]int64, len(dl.Usages))
+	for k, v := range dl.Usages {
+		until[k] = v.UTC().UnixNano()
+	}
+
+	usages, err := json.Marshal(until)
+	if err != nil {
+		return PCSCFDialog{}, fmt.Errorf("save P-CSCF dialog: %w", err)
+	}
+
+	saved, err := scanPCSCFDialog(d.local.QueryRowContext(ctx,
+		`INSERT INTO pcscf_dialogs (impi, flow_token, call_id, ue_tag, remote_tag, route, remote_target, usages, icid,
+			expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (call_id, ue_tag, remote_tag) DO UPDATE SET impi = excluded.impi, flow_token = excluded.flow_token,
+			route = excluded.route, remote_target = excluded.remote_target, usages = excluded.usages, icid = excluded.icid,
+			expires_at = excluded.expires_at
+		RETURNING `+pcscfDialogColumns,
+		dl.IMPI, dl.FlowToken, dl.CallID, dl.UETag, dl.RemoteTag, route, dl.RemoteTarget, usages, dl.ICID,
+		dl.ExpiresAt.UTC().UnixNano()))
+	if err != nil {
+		return PCSCFDialog{}, fmt.Errorf("save P-CSCF dialog: %w", err)
+	}
+
+	return saved, nil
+}
+
+func (d *DB) DeletePCSCFDialog(ctx context.Context, id int64) (err error) {
+	ctx, done := d.observe(ctx, "DeletePCSCFDialog", poolLocal)
+	defer done(&err)
+
+	res, err := d.local.ExecContext(ctx, `DELETE FROM pcscf_dialogs WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("delete P-CSCF dialog: %w", err)
+	}
+
+	if err := checkAffected(res); err != nil {
+		return fmt.Errorf("delete P-CSCF dialog: %w", err)
+	}
+
+	return nil
+}
+
+func (d *DB) ListPCSCFDialogs(ctx context.Context) (_ []PCSCFDialog, err error) {
+	ctx, done := d.observe(ctx, "ListPCSCFDialogs", poolLocal)
+	defer done(&err)
+
+	rows, err := d.local.QueryContext(ctx, `SELECT `+pcscfDialogColumns+` FROM pcscf_dialogs ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("list P-CSCF dialogs: %w", err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	var (
+		dialogs = []PCSCFDialog{}
+		bad     []int64
+	)
+
+	for rows.Next() {
+		dl, err := scanPCSCFDialog(rows)
+
+		var parse *dialogParseError
+
+		switch {
+		case errors.As(err, &parse):
+			bad = append(bad, parse.id)
+		case err != nil:
+			return nil, fmt.Errorf("list P-CSCF dialogs: %w", err)
+		default:
+			dialogs = append(dialogs, dl)
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list P-CSCF dialogs: %w", err)
+	}
+
+	_ = rows.Close()
+
+	for _, id := range bad {
+		if _, err := d.local.ExecContext(ctx, `DELETE FROM pcscf_dialogs WHERE id = ?`, id); err != nil {
+			return nil, fmt.Errorf("list P-CSCF dialogs: delete unparsable row %d: %w", id, err)
+		}
+	}
+
+	return dialogs, nil
+}
+
+type dialogParseError struct {
+	id  int64
+	err error
+}
+
+func (e *dialogParseError) Error() string {
+	return fmt.Sprintf("P-CSCF dialog %d: %v", e.id, e.err)
+}
+
+func (e *dialogParseError) Unwrap() error {
+	return e.err
+}
+
+func scanPCSCFDialog(row scanner) (PCSCFDialog, error) {
+	var (
+		dl        PCSCFDialog
+		route     []byte
+		usages    []byte
+		expiresAt int64
+	)
+
+	err := row.Scan(&dl.ID, &dl.IMPI, &dl.FlowToken, &dl.CallID, &dl.UETag, &dl.RemoteTag, &route, &dl.RemoteTarget, &usages,
+		&dl.ICID, &expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return PCSCFDialog{}, ErrNotFound
+	}
+
+	if err != nil {
+		return PCSCFDialog{}, err
+	}
+
+	if err := json.Unmarshal(route, &dl.Route); err != nil {
+		return PCSCFDialog{}, &dialogParseError{id: dl.ID, err: err}
+	}
+
+	var until map[string]int64
+	if err := json.Unmarshal(usages, &until); err != nil {
+		return PCSCFDialog{}, &dialogParseError{id: dl.ID, err: err}
+	}
+
+	dl.Usages = make(map[string]time.Time, len(until))
+	for k, v := range until {
+		dl.Usages[k] = time.Unix(0, v).UTC()
+	}
+
+	dl.ExpiresAt = time.Unix(0, expiresAt).UTC()
+
+	return dl, nil
+}

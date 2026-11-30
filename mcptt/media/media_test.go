@@ -203,7 +203,7 @@ func TestSource(t *testing.T) {
 	a, b := e.client(c, 1, media.LegConfig{PayloadType: 96}), e.client(c, 2, media.LegConfig{PayloadType: 96})
 	c.Forward(a.leg, true)
 
-	_ = b.rtcp.WriteTo(packet(t, a.leg.AudioSSRC(), 1, 1), a.leg.Audio())
+	_ = a.rtcp.WriteTo(packet(t, a.leg.AudioSSRC(), 1, 1), a.leg.Audio())
 	_ = a.audio.WriteTo([]byte{0x40, 0, 0}, a.leg.Audio())
 
 	e.n.Quiesce()

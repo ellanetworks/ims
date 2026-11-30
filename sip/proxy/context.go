@@ -36,7 +36,7 @@ type responseContext struct {
 	cancelled bool
 	reason    []sip.Field
 	cause     trace.SpanContext
-	answers   map[string]bool
+	answers   map[string]*sip.Response
 
 	stopped bool
 
@@ -101,6 +101,9 @@ type branch struct {
 	withdrawn []sip.Field
 
 	key any
+
+	untrusted  bool
+	onReplaced func(ctx context.Context, name string)
 }
 
 // RFC 5626 section 7
@@ -125,7 +128,7 @@ func (c *responseContext) withdrawnResponse(b *branch) *sip.Response {
 func newContext(ctx context.Context, p *Proxy, tx *transaction.ServerTransaction) *responseContext {
 	return &responseContext{
 		p: p, tx: tx, invite: tx.Request().Method == "INVITE", ctx: ctx,
-		answers: make(map[string]bool), generated: make(map[*sip.Response]bool),
+		answers: make(map[string]*sip.Response), generated: make(map[*sip.Response]bool),
 	}
 }
 
@@ -537,6 +540,10 @@ func (b *branch) HandleResponse(ctx context.Context, res *sip.Response) {
 		return
 	}
 
+	if b.untrusted {
+		b.verify(ctx, res)
+	}
+
 	c.mu.Lock()
 
 	provisional := b.responded
@@ -573,8 +580,8 @@ func (b *branch) HandleResponse(ctx context.Context, res *sip.Response) {
 		if relayed, seen := c.answers[tag]; seen {
 			c.mu.Unlock()
 
-			if relayed && c.invite {
-				if err := c.tx.Relay(res); err != nil {
+			if relayed != nil && c.invite {
+				if err := c.tx.Relay(relayed); err != nil {
 					c.p.log.Debug("relaying a 2xx retransmission failed", slog.Any("error", err))
 				}
 			}
@@ -593,7 +600,7 @@ func (b *branch) HandleResponse(ctx context.Context, res *sip.Response) {
 			return
 		}
 
-		c.answers[tag] = false
+		c.answers[tag] = nil
 		c.success = true
 
 		b.finish()
@@ -831,7 +838,7 @@ func (c *responseContext) relayFrom(ctx context.Context, b *branch, res *sip.Res
 		return c.tx.Relay(res)
 	case res != nil && res.IsSuccess() && c.invite:
 		c.final, c.stopped, c.held = true, true, false
-		c.answers[toTag(res)] = true
+		c.answers[toTag(res)] = res.Clone()
 		cancels := c.stopLocked(completedElsewhere)
 		c.mu.Unlock()
 

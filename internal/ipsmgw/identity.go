@@ -28,10 +28,14 @@ func user(req *sip.Request) (msisdn, imsi string) {
 		return msisdn, ""
 	}
 
-	if auth := reg.Header.Get("Authorization"); auth != "" {
+	for _, auth := range reg.Header.Values("Authorization") {
 		creds, err := sip.ParseAuth(auth)
 		if err != nil {
 			return msisdn, ""
+		}
+
+		if !strings.EqualFold(creds.Scheme, "Digest") {
+			continue
 		}
 
 		username, _ := creds.Params.Get("username")

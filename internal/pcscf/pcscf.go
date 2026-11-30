@@ -22,10 +22,13 @@ import (
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/proxy"
 	"github.com/ellanetworks/ims/sip/transaction"
+	"github.com/ellanetworks/ims/sip/transport"
 	"go.opentelemetry.io/otel/trace"
 )
 
 const secAgree = "sec-agree"
+
+const MaxConnectionsPerSource = 8
 
 var (
 	errNoSecurityAssociation = errors.New("no security association for this flow")
@@ -40,6 +43,8 @@ var (
 	errNoRoute = errors.New("no route to the core")
 
 	errUnregistered = errors.New("initial request from a UE without a registration")
+
+	errIdentities = errors.New("different private user identities in the Authorization header fields")
 )
 
 type Config struct {
@@ -81,6 +86,7 @@ type PCSCF struct {
 	sas      *associations
 	regs     *registrations
 	subs     *subscriptions
+	events   *eventDialogs
 	policy   *policyClient
 }
 
@@ -110,8 +116,10 @@ func New(cfg Config) *PCSCF {
 
 	p.regs = newRegistrations(p.ctx, cfg.Registrations, p.clock, grace, p.log, p.detached)
 	p.subs = newSubscriptions(p)
+	p.events = newEventDialogs(p)
 	p.policy = newPolicyClient(cfg.Policy, p.log, p.clock.Now)
 	p.regs.expired = p.expired
+	p.regs.dropped = p.events.dropFlow
 
 	if p.policy != nil {
 		cfg.Policy.Backend.Bind(p)
@@ -151,6 +159,10 @@ func (p *PCSCF) Restore(ctx context.Context) error {
 		return fmt.Errorf("restore reg event subscriptions: %w", err)
 	}
 
+	if err := p.events.restore(ctx); err != nil {
+		return fmt.Errorf("restore dialogs: %w", err)
+	}
+
 	for _, r := range lost {
 		p.unsubscribeIfIdle(ctx, r.IMPI)
 	}
@@ -177,6 +189,7 @@ func (p *PCSCF) Close(ctx context.Context) error {
 	}
 
 	p.subs.close()
+	p.events.close()
 	p.regs.close()
 
 	if p.policy != nil {
@@ -205,6 +218,38 @@ func (p *PCSCF) expired(ctx context.Context, r db.PCSCFRegistration) {
 
 func (p *PCSCF) anyRegistration(impi string) (db.PCSCFRegistration, bool) {
 	return p.regs.forIMPI(impi)
+}
+
+// TS 33.203 clause 7.1
+func (p *PCSCF) Accept(local, remote netip.AddrPort) bool {
+	if p.sas == nil || !p.sas.protected(local.Port()) {
+		return true
+	}
+
+	_, ok := p.sas.lookup(sip.Flow{Transport: sip.TCP, Local: local, Remote: remote})
+
+	return ok
+}
+
+// TS 24.229 clause 4.2A
+// RFC 3261 section 17.1.2.2
+func (p *PCSCF) Admission(local, remote netip.AddrPort) transport.Admission {
+	if local.Port() != p.cfg.Port || p.trusted(remote.Addr()) {
+		return transport.Admission{}
+	}
+
+	a := transport.Admission{PerSource: MaxConnectionsPerSource, Untrusted: true}
+
+	if p.sas != nil {
+		t1 := transaction.DefaultT1
+		if p.cfg.Layer != nil {
+			t1 = p.cfg.Layer.T1()
+		}
+
+		a.IdleTimeout = 2 * 64 * t1
+	}
+
+	return a
 }
 
 func (p *PCSCF) Filter(m sip.Message) error {
@@ -453,6 +498,13 @@ func contactFlow(params sip.Params) flowID {
 }
 
 func (p *PCSCF) secAgree(ctx context.Context, req, out *sip.Request, r *registration) *sip.Response {
+	if _, err := conveyedIdentity(req); errors.Is(err, errIdentities) {
+		p.log.DebugContext(ctx, "REGISTER with several private identities", slog.Any("authorization", req.Header.Values("Authorization")))
+		return sip.NewResponse(req, 403, "")
+	} else if err != nil {
+		return sip.NewResponse(req, 400, "Bad Authorization")
+	}
+
 	clients, err := req.Header.SecurityMechanisms("Security-Client")
 	if err != nil {
 		return sip.NewResponse(req, 400, "Bad Security-Client")
@@ -862,16 +914,43 @@ func setIntegrityProtected(req *sip.Request, value string) error {
 	return nil
 }
 
-func authorization(req *sip.Request) (sip.Auth, bool) {
-	a, err := sip.ParseAuth(req.Header.Get("Authorization"))
-	return a, err == nil && req.Header.Has("Authorization")
+// TS 24.229 clause 5.2.2.2
+// TS 33.203 clause 7.4.2a
+func conveyedIdentity(req *sip.Request) (string, error) {
+	var impi string
+
+	for _, v := range req.Header.Values("Authorization") {
+		a, err := sip.ParseAuth(v)
+		if err != nil {
+			return "", err
+		}
+
+		if !strings.EqualFold(a.Scheme, "Digest") {
+			continue
+		}
+
+		u, _ := a.Params.Get("username")
+
+		switch u = sip.Unquote(u); {
+		case u == "":
+		case impi == "":
+			impi = u
+		case u != impi:
+			return "", errIdentities
+		}
+	}
+
+	return impi, nil
 }
 
 func privateIdentity(req *sip.Request) string {
-	if a, ok := authorization(req); ok {
-		if v, ok := a.Params.Get("username"); ok && sip.Unquote(v) != "" {
-			return sip.Unquote(v)
-		}
+	impi, err := conveyedIdentity(req)
+	if err != nil {
+		return ""
+	}
+
+	if impi != "" {
+		return impi
 	}
 
 	to, err := req.Header.To()
@@ -888,14 +967,18 @@ func privateIdentity(req *sip.Request) string {
 }
 
 func hasChallengeResponse(req *sip.Request) bool {
-	a, ok := authorization(req)
-	if !ok {
-		return false
+	for _, v := range req.Header.Values("Authorization") {
+		a, err := sip.ParseAuth(v)
+		if err != nil || !strings.EqualFold(a.Scheme, "Digest") {
+			continue
+		}
+
+		if r, ok := a.Params.Get("response"); ok && sip.Unquote(r) != "" {
+			return true
+		}
 	}
 
-	v, ok := a.Params.Get("response")
-
-	return ok && sip.Unquote(v) != ""
+	return false
 }
 
 func verifies(verify []sip.SecurityMechanism, server sip.SecurityMechanism) bool {

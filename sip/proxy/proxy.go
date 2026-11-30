@@ -98,6 +98,9 @@ type Options struct {
 	OnReply func(ctx context.Context, r Reply) Verdict
 
 	Dialog *Dialog
+
+	Untrusted  bool
+	OnReplaced func(ctx context.Context, name string)
 }
 
 // RFC 3261 section 16.5
@@ -457,6 +460,7 @@ func (p *Proxy) prepareBranch(c *responseContext, in *sip.Request, spec Branch, 
 		c: c, onReply: opts.OnReply, timeout: opts.Timeout, anyResponse: opts.AnyResponse, noAnswer: opts.NoAnswer,
 		out: out, to: spec.Target, rr: opts.RecordRoute,
 		dialog: d, req: out, initial: initial, key: spec.Key,
+		untrusted: opts.Untrusted, onReplaced: opts.OnReplaced,
 	}
 
 	for _, r := range spec.Retry {

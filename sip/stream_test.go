@@ -142,3 +142,60 @@ func TestStreamTooLargeKeepsRequest(t *testing.T) {
 		t.Errorf("head too large: err = %v", err)
 	}
 }
+
+func TestStreamOnStart(t *testing.T) {
+	pr, pw := io.Pipe()
+
+	s := NewStreamReader(pr, 0)
+
+	started := make(chan struct{}, 4)
+
+	s.OnStart(func() { started <- struct{}{} })
+
+	type result struct {
+		m   Message
+		ka  Keepalive
+		err error
+	}
+
+	results := make(chan result, 4)
+
+	go func() {
+		for range 2 {
+			m, ka, err := s.Next()
+			results <- result{m, ka, err}
+		}
+	}()
+
+	if _, err := pw.Write([]byte("\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	if r := <-results; r.ka != KeepalivePing || r.err != nil {
+		t.Fatalf("got %v, %v, want a ping", r.ka, r.err)
+	}
+
+	select {
+	case <-started:
+		t.Fatal("a keepalive started a message")
+	default:
+	}
+
+	if _, err := pw.Write([]byte(streamOptions[:1])); err != nil {
+		t.Fatal(err)
+	}
+
+	<-started
+
+	if _, err := pw.Write([]byte(streamOptions[1:])); err != nil {
+		t.Fatal(err)
+	}
+
+	if r := <-results; r.m == nil || r.err != nil {
+		t.Fatalf("got %v, %v, want a message", r.m, r.err)
+	}
+
+	if len(started) != 0 {
+		t.Error("one message started twice")
+	}
+}

@@ -1360,3 +1360,48 @@ func TestTLSInboundConnectionClosedGracefullyAfterCloseNotify(t *testing.T) {
 		t.Fatalf("inbound connection closed without close_notify: % x", rest)
 	}
 }
+
+func TestTLSFirstMessageTimeoutFromAccept(t *testing.T) {
+	p := newPKI(t)
+	tr, rec := siptest.NewTransport(t, transport.Config{FirstMessageTimeout: time.Second})
+
+	local, err := tr.ListenTLS(t.Context(), netip.AddrPortFrom(lo, 0), serverConfig(t, transport.TLSOptions{Certificates: []tls.Certificate{p.server.tls}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw := dialTCP(t, local)
+
+	time.Sleep(700 * time.Millisecond)
+
+	c := tls.Client(raw, &tls.Config{RootCAs: pool(p.ca), ServerName: "sip.carrier.example"})
+	if err := c.HandshakeContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(500 * time.Millisecond)
+
+	_, _ = c.Write([]byte(options("SIP/2.0/TLS 127.0.0.1:5061;branch=z9hG4bK1")))
+
+	rec.None(300 * time.Millisecond)
+}
+
+func TestTLSFirstMessageTimeoutTrickle(t *testing.T) {
+	p := newPKI(t)
+	tr, rec := siptest.NewTransport(t, transport.Config{FirstMessageTimeout: 300 * time.Millisecond})
+
+	local, err := tr.ListenTLS(t.Context(), netip.AddrPortFrom(lo, 0), serverConfig(t, transport.TLSOptions{Certificates: []tls.Certificate{p.server.tls}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := dialRaw(t, local, &tls.Config{RootCAs: pool(p.ca), ServerName: "sip.carrier.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	trickle(t, c, options("SIP/2.0/TLS 127.0.0.1:5061;branch=z9hG4bK1"))
+
+	expectClosed(t, c)
+	rec.None(50 * time.Millisecond)
+}

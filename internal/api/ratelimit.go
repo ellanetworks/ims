@@ -14,6 +14,7 @@ const maxRateKeys = 10_000
 type rateLimiter struct {
 	limit  int
 	window time.Duration
+	evict  bool
 	now    func() time.Time
 
 	mu      sync.Mutex
@@ -27,8 +28,10 @@ type rateWindow struct {
 	count int
 }
 
-func newRateLimiter(limit int, window time.Duration, now func() time.Time) *rateLimiter {
-	return &rateLimiter{limit: limit, window: window, now: now, windows: map[string]*list.Element{}, order: list.New()}
+func newRateLimiter(limit int, window time.Duration, evict bool, now func() time.Time) *rateLimiter {
+	return &rateLimiter{
+		limit: limit, window: window, evict: evict, now: now, windows: map[string]*list.Element{}, order: list.New(),
+	}
 }
 
 func (l *rateLimiter) allow(key string) bool {
@@ -41,6 +44,10 @@ func (l *rateLimiter) allow(key string) bool {
 	e, ok := l.windows[key]
 	if !ok {
 		if l.order.Len() >= maxRateKeys {
+			if !l.evict {
+				return false
+			}
+
 			l.remove(l.order.Front())
 		}
 
@@ -58,14 +65,15 @@ func (l *rateLimiter) exceeded(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	now := l.now()
+	l.sweep(now)
+
 	e, ok := l.windows[key]
 	if !ok {
-		return false
+		return !l.evict && l.order.Len() >= maxRateKeys
 	}
 
-	w := e.Value.(*rateWindow)
-
-	return l.now().Sub(w.start) < l.window && w.count >= l.limit
+	return e.Value.(*rateWindow).count >= l.limit
 }
 
 func (l *rateLimiter) reset(key string) {

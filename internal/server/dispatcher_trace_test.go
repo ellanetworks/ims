@@ -75,7 +75,7 @@ func TestDispatcherSelectsTheRoleByAddressAndPort(t *testing.T) {
 
 	d.set(&role{name: rolePCSCF, handler: plainRole{}})
 	d.set(&role{
-		name: roleIBCF, handler: plainRole{}, connections: 64, filter: func(sip.Message) error { return refused },
+		name: roleIBCF, handler: plainRole{}, admission: ibcfAdmission, filter: func(sip.Message) error { return refused },
 		accept: func(_, remote netip.AddrPort) bool { return remote.Addr() == netip.MustParseAddr("192.0.2.1") },
 	})
 
@@ -97,7 +97,8 @@ func TestDispatcherSelectsTheRoleByAddressAndPort(t *testing.T) {
 		t.Error("the IBCF's listener accepted a connection from an unknown source")
 	case !d.accept(ibcf, netip.MustParseAddrPort("192.0.2.1:1")):
 		t.Error("the IBCF's listener refused a connection from its source")
-	case d.connections(pcscf) != 0 || d.connections(ibcf) != 64:
-		t.Errorf("connection limits %d, %d", d.connections(pcscf), d.connections(ibcf))
+	case d.admission(pcscf, netip.MustParseAddrPort("198.51.100.1:1")).PerSource != 0 ||
+		d.admission(ibcf, netip.MustParseAddrPort("192.0.2.1:1")).PerSource != 64:
+		t.Error("connection limits")
 	}
 }

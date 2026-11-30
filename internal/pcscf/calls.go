@@ -23,8 +23,9 @@ type call struct {
 
 	policy *callPolicy
 
-	rec  *callRecord
-	impi string
+	rec   *callRecord
+	impi  string
+	owner regKey
 
 	invite trace.SpanContext
 }
@@ -195,7 +196,7 @@ func (p *PCSCF) originating(ctx context.Context, tx *transaction.ServerTransacti
 
 	switch out.Method {
 	case "INVITE":
-		c := &call{ue: proxy.Caller, icid: cv.icid, policy: p.newCallPolicy(regKeyOf(&reg), asserted, ""), rec: rec}
+		c := &call{ue: proxy.Caller, icid: cv.icid, policy: p.newCallPolicy(regKeyOf(&reg), asserted, ""), rec: rec, owner: regKeyOf(&reg)}
 		c.invite = trace.SpanContextFromContext(ctx)
 
 		opts.NoAnswer = p.cfg.NoAnswer
@@ -210,6 +211,19 @@ func (p *PCSCF) originating(ctx context.Context, tx *transaction.ServerTransacti
 		opts.RecordRoute = &proxy.RecordRoute{User: reg.FlowToken, Double: true, UpstreamParams: sip.Params{{Name: ueFacing}}}
 		if contactParam(req, "ob") {
 			opts.RecordRoute.Params.Set("ob", "")
+		}
+	}
+
+	if out.Method == "SUBSCRIBE" || out.Method == "REFER" {
+		p.events.subscribing(out, reg.IMPI, reg.FlowToken, cv.icid)
+
+		onReply := opts.OnReply
+		opts.OnReply = func(ctx context.Context, rep proxy.Reply) proxy.Verdict {
+			if rep.Response != nil {
+				p.events.answered(ctx, out, rep.Response)
+			}
+
+			return onReply(ctx, rep)
 		}
 	}
 
@@ -283,7 +297,7 @@ func (p *PCSCF) terminating(ctx context.Context, tx *transaction.ServerTransacti
 		p.respondCharging(req, res)
 
 		return p.mediaReply(ctx, tx, dialog, rep, true, false)
-	}}
+	}, Untrusted: true, OnReplaced: p.replacedFromUE(req, top.User)}
 
 	switch out.Method {
 	case "INVITE":
@@ -291,7 +305,7 @@ func (p *PCSCF) terminating(ctx context.Context, tx *transaction.ServerTransacti
 		c.invite = trace.SpanContextFromContext(ctx)
 
 		if f, ok := p.regs.flow(top.User); ok {
-			c.impi = f.impi
+			c.impi, c.owner = f.impi, f.key()
 			c.policy = p.newCallPolicy(f.key(), p.servedIdentities(f, called), req.Header.Get("P-Asserted-Service"))
 			c.policy.receivedPriority(req)
 		}
@@ -309,6 +323,17 @@ func (p *PCSCF) terminating(ctx context.Context, tx *transaction.ServerTransacti
 
 		if top.Params.Has("ob") {
 			opts.RecordRoute.Params.Set("ob", "")
+		}
+	}
+
+	if f, ok := p.regs.flow(top.User); ok && (out.Method == "SUBSCRIBE" || out.Method == "REFER") {
+		onReply := opts.OnReply
+		opts.OnReply = func(ctx context.Context, rep proxy.Reply) proxy.Verdict {
+			if rep.Response != nil && rep.Err == nil {
+				p.events.accepted(ctx, req, rep.Response, f.impi, top.User, cv.icid)
+			}
+
+			return onReply(ctx, rep)
 		}
 	}
 
@@ -473,35 +498,53 @@ func telForm(u sip.URI) sip.URI {
 
 // TS 24.229 clause 5.2.6.3.5
 // TS 24.229 clause 5.2.6.3.9
-func (p *PCSCF) fromUEInDialog(ctx context.Context, req, out *sip.Request, d *proxy.Dialog) *sip.Response {
+func (p *PCSCF) fromUEInDialog(ctx context.Context, req, out *sip.Request, d *proxy.Dialog, token string) (inDialogPath, *sip.Response) {
+	path, ok := p.callPath(req, d, token)
+	if !ok {
+		path, ok = p.events.fromUE(req, token)
+	}
+
+	if !ok {
+		p.log.DebugContext(ctx, "request from a UE on no dialog it is involved in", slog.String("request", req.StartLine()),
+			slog.String("call-id", req.Header.CallID()), slog.String("source", req.Flow.Remote.String()))
+
+		return inDialogPath{}, sip.NewResponse(req, 403, "Not on this dialog")
+	}
+
+	if routes, err := out.Header.Routes(); err != nil || !sameRoutes(routes, path.route) {
+		p.log.DebugContext(ctx, "in-dialog routes replaced by the dialog's", slog.String("call-id", req.Header.CallID()),
+			slog.Any("route", out.Header.Values("Route")))
+		setRoutes(out, path.route)
+	}
+
+	return path, nil
+}
+
+// TS 24.229 clause 5.2.6.3.5
+// TS 24.229 clause 5.2.6.3.9
+// RFC 3261 section 13.2.2.4
+func (p *PCSCF) callPath(req *sip.Request, d *proxy.Dialog, token string) (inDialogPath, bool) {
 	c := callOf(d)
 	if c == nil {
-		return nil
+		return inDialogPath{}, false
 	}
 
-	side, ok := d.Party(req)
-
-	switch {
-	case ok && side == c.ue:
-	case !ok && c.ue == proxy.Caller && fromTag(req) == d.CallerTag():
-		return nil
-	default:
-		p.log.DebugContext(ctx, "request from a UE not on the dialog", slog.String("request", req.StartLine()), slog.String("dialog", d.ID()))
-		return sip.NewResponse(req, 403, "Not on this dialog")
+	if f, ok := p.regs.flow(token); !ok || f.key() != c.owner {
+		return inDialogPath{}, false
 	}
 
-	want, ok := d.RouteSet(req)
+	if side, ok := d.Party(req); ok && side != c.ue || !ok && c.ue != proxy.Caller {
+		return inDialogPath{}, false
+	}
+
+	route, ok := d.RouteSet(req)
 	if !ok {
-		return nil
+		return inDialogPath{}, false
 	}
 
-	if routes, err := out.Header.Routes(); err != nil || !sameRoutes(routes, want) {
-		p.log.DebugContext(ctx, "in-dialog routes replaced by the dialog's", slog.String("dialog", d.ID()),
-			slog.Any("route", out.Header.Values("Route")))
-		setRoutes(out, want)
-	}
+	target, _ := d.RemoteTarget(req)
 
-	return nil
+	return inDialogPath{route: route, target: target, icid: c.icid}, true
 }
 
 func fromTag(req *sip.Request) string {
@@ -605,9 +648,13 @@ func (p *PCSCF) respondCharging(req *sip.Request, res *sip.Response) {
 
 // TS 24.229 clause 5.2.6.3.5
 // TS 24.229 clause 5.2.6.3.9
-func (p *PCSCF) inDialogCharging(req *sip.Request, d *proxy.Dialog) chargingVector {
+func (p *PCSCF) inDialogCharging(req *sip.Request, d *proxy.Dialog, icid string) chargingVector {
 	if c := callOf(d); c != nil && c.icid != "" {
 		return chargingVector{icid: c.icid, origIOI: p.cfg.HomeDomain, access: c.policy.takeCharging()}
+	}
+
+	if icid != "" {
+		return chargingVector{icid: icid, origIOI: p.cfg.HomeDomain}
 	}
 
 	return p.newChargingVector(req.Flow.Local.Addr())

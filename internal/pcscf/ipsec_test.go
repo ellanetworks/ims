@@ -492,6 +492,68 @@ func TestSecurityAgreementChecks(t *testing.T) {
 	}
 }
 
+func digestAuthorization(impi, realm string) string {
+	return `Digest username="` + impi + `", realm="` + realm + `", uri="sip:` + realm + `", nonce="bm9uY2U=", response="c4c4"`
+}
+
+func TestRegisterWithAnotherPrivateIdentityInASecondAuthorization(t *testing.T) {
+	const victim = "001010000000002@" + homeDomain
+
+	twoIdentities := func(first, second string) func(*sip.Request) {
+		return func(r *sip.Request) {
+			r.Header.Del("Authorization")
+			r.Header.Add("Authorization", digestAuthorization(first, "visited.example.org"))
+			r.Header.Add("Authorization", digestAuthorization(second, homeDomain))
+		}
+	}
+
+	t.Run("protected", func(t *testing.T) {
+		s := newIPsecScene(t, ipsec.DefaultPolicy())
+		u := s.newUE(25656)
+		s.authenticate(u, s.challenge(u))
+
+		u.uc.Send(sip.UDP, s.ps, u.register(t, u.us.Addr(), "c4c4", func(r *sip.Request) {
+			twoIdentities(testIMPI, victim)(r)
+			r.Header.Set("Contact", "*")
+			r.Header.Set("Expires", "0")
+		}))
+
+		wantStatus(t, first(u.us.RecvResponse()), 403)
+		s.icscf.RecvNone(quiet)
+	})
+
+	t.Run("unprotected", func(t *testing.T) {
+		s := newIPsecScene(t, ipsec.DefaultPolicy())
+		u := s.newUE(25656)
+
+		s.ue.Send(sip.UDP, s.pcscf, u.register(t, s.ue.Addr(), "", twoIdentities(victim, testIMPI)))
+
+		wantStatus(t, first(s.ue.RecvResponse()), 403)
+		s.icscf.RecvNone(quiet)
+	})
+
+	t.Run("same identity", func(t *testing.T) {
+		s := newIPsecScene(t, ipsec.DefaultPolicy())
+		u := s.newUE(25656)
+		s.authenticate(u, s.challenge(u))
+
+		u.uc.Send(sip.UDP, s.ps, u.register(t, u.us.Addr(), "c4c4", twoIdentities(testIMPI, testIMPI)))
+
+		req, _, _ := s.forwarded()
+
+		for _, v := range req.Header.Values("Authorization") {
+			a, err := sip.ParseAuth(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if ip, _ := a.Params.Get("integrity-protected"); sip.Unquote(ip) != "yes" {
+				t.Errorf("Authorization: %s, want integrity-protected yes", v)
+			}
+		}
+	})
+}
+
 func TestVerifyIgnoresPreference(t *testing.T) {
 	s := newIPsecScene(t, ipsec.DefaultPolicy())
 	u := s.newUE(25656)

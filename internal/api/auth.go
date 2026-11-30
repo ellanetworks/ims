@@ -150,6 +150,7 @@ type auth struct {
 	dummyHash  func() []byte
 	logins     *rateLimiter
 	failures   *rateLimiter
+	unknown    *rateLimiter
 	bcrypt     chan struct{}
 	initialize sync.Mutex
 
@@ -176,8 +177,9 @@ func newAuth(cfg Config) *auth {
 	return &auth{
 		cfg:       cfg,
 		dummyHash: dummyHash,
-		logins:    newRateLimiter(LoginRateLimit, LoginRateWindow, cfg.Now),
-		failures:  newRateLimiter(AccountFailureLimit, AccountFailureWindow, cfg.Now),
+		logins:    newRateLimiter(LoginRateLimit, LoginRateWindow, true, cfg.Now),
+		failures:  newRateLimiter(AccountFailureLimit, AccountFailureWindow, false, cfg.Now),
+		unknown:   newRateLimiter(AccountFailureLimit, AccountFailureWindow, true, cfg.Now),
 		bcrypt:    make(chan struct{}, runtime.GOMAXPROCS(0)),
 		touched:   map[int64]time.Time{},
 	}

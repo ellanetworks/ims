@@ -667,3 +667,66 @@ func TestReleaseCalleeRetryOfPendingBranch(t *testing.T) {
 	s.final()
 	flow.RecvNone(quiet)
 }
+
+// RFC 3261 section 13.2.2.4
+func TestForkedDialogSecondAnswerHasARouteSet(t *testing.T) {
+	s, g := newForkSceneTracking(t, []int{2}, proxy.Options{}, true)
+
+	invite := s.invite199()
+	s.send(invite)
+	d := s.nextDialog()
+
+	a := received(t, g[0][0], "a")
+	b := received(t, g[0][1], "b")
+
+	a.respond(180)
+	b.respond(200)
+
+	first := s.final()
+	s.nextEvent(proxy.EventAnswered)
+
+	cancel, f := a.s.RecvRequest()
+	a.s.Send(f.Transport, f.Remote, sip.NewResponse(cancel, 200, ""))
+	a.respond(200)
+
+	second := s.final()
+
+	bye := s.inDialog("BYE", invite, second, 2)
+	if _, ok := d.Party(bye); ok {
+		t.Errorf("BYE on the second answer is a party to the dialog")
+	}
+
+	if _, ok := d.RouteSet(bye); !ok {
+		t.Errorf("no route set for the second answer")
+	}
+
+	if target, ok := d.RemoteTarget(bye); !ok || target.User != "a" {
+		t.Errorf("remote target of the second answer = %s, %v; want callee a", target, ok)
+	}
+
+	if target, ok := d.RemoteTarget(s.inDialog("BYE", invite, first, 2)); !ok || target.User != "b" {
+		t.Errorf("remote target of the answer = %s, %v; want callee b", target, ok)
+	}
+
+	if _, ok := d.RouteSet(s.inDialog("BYE", invite, first, 2)); !ok {
+		t.Errorf("no route set for the answer")
+	}
+
+	unknown := s.inDialog("BYE", invite, second, 2)
+	unknown.Header.Set("To", strings.Replace(second.Header.Get("To"), "tag=a", "tag=z", 1))
+
+	if _, ok := d.RouteSet(unknown); ok {
+		t.Errorf("route set for a To tag never answered")
+	}
+
+	if _, ok := d.RemoteTarget(unknown); ok {
+		t.Errorf("remote target for a To tag never answered")
+	}
+
+	backwards := s.inDialog("BYE", invite, second, 2)
+	backwards.Header.Set("From", strings.Replace(invite.Header.Get("From"), "tag=", "tag=x", 1))
+
+	if _, ok := d.RouteSet(backwards); ok {
+		t.Errorf("route set for a From tag other than the caller's")
+	}
+}
