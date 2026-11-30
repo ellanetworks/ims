@@ -20,6 +20,7 @@ import (
 	"github.com/ellanetworks/ims/internal/callrecords"
 	"github.com/ellanetworks/ims/internal/config"
 	"github.com/ellanetworks/ims/internal/db"
+	"github.com/ellanetworks/ims/internal/emergency"
 	"github.com/ellanetworks/ims/internal/homedomain"
 	"github.com/ellanetworks/ims/internal/ibcf"
 	"github.com/ellanetworks/ims/internal/icscf"
@@ -240,8 +241,11 @@ func startSIP(ctx context.Context, cfg config.Config, st settings.Settings, live
 		RegistrationAttempts:  m.registrations,
 		Trust:                 pcscfDomain,
 		RefusingRegistrations: refusing,
-		Fallback:              ph,
-		Logger:                logger,
+		Emergency: func() emergency.List {
+			return emergency.NewList(live().Emergency, homeDomains)
+		},
+		Fallback: ph,
+		Logger:   logger,
 	})
 
 	if err := pc.Restore(ctx); err != nil {

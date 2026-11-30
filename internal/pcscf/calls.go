@@ -70,6 +70,8 @@ func (p *PCSCF) unregisteredOrigin(req *sip.Request) bool {
 // TS 24.229 clause 5.2.6.3.3
 // TS 24.229 clause 5.2.6.3.7
 // TS 24.229 clause 5.2.6.3.11
+// TS 24.229 clause 5.2.10.3
+// TS 24.229 clause 5.2.10.4
 func (p *PCSCF) originating(ctx context.Context, tx *transaction.ServerTransaction, req *sip.Request) {
 	reg, ok := p.ueRegistration(req)
 	if !ok {
@@ -116,16 +118,13 @@ func (p *PCSCF) originating(ctx context.Context, tx *transaction.ServerTransacti
 		return
 	}
 
-	if !out.Header.Has("Route") && p.cfg.Proxy.IsLocal(out.URI) {
-		p.cfg.Fallback.HandleRequest(ctx, tx, req)
+	if res := p.emergencyRequest(ctx, req, out, reg); res != nil {
+		reject(res)
 		return
 	}
 
-	if emergencyURN(out.URI) {
-		p.log.InfoContext(ctx, "emergency request refused: emergency sessions are not handled", slog.String("impi", reg.IMPI),
-			slog.String("method", req.Method), slog.String("uri", out.URI.String()))
-		reject(p.alternativeService(req, reg))
-
+	if !out.Header.Has("Route") && p.cfg.Proxy.IsLocal(out.URI) {
+		p.cfg.Fallback.HandleRequest(ctx, tx, req)
 		return
 	}
 

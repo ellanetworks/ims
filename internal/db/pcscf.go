@@ -27,6 +27,7 @@ type PCSCFRegistration struct {
 	ExpiresAt      time.Time
 	Policy         PolicySession
 	SignallingLost bool
+	Emergency      bool
 }
 
 // TS 29.214 clause 4.4.5
@@ -39,7 +40,7 @@ type PolicySession struct {
 
 const pcscfRegistrationColumns = `id, impi, instance_id, reg_id, flow_token, transport, protected, ue_address, ue_port, pcscf_address,
 	contacts, associated_uris, sets, service_route, expires_at, policy_endpoint, policy_session_id, policy_ref,
-	signalling_lost`
+	signalling_lost, emergency`
 
 func (d *DB) SavePCSCFRegistration(ctx context.Context, r PCSCFRegistration) (_ PCSCFRegistration, err error) {
 	ctx, done := d.observe(ctx, "SavePCSCFRegistration", poolLocal)
@@ -81,20 +82,20 @@ func (d *DB) SavePCSCFRegistration(ctx context.Context, r PCSCFRegistration) (_ 
 	saved, err := scanPCSCFRegistration(d.local.QueryRowContext(ctx,
 		`INSERT INTO pcscf_registrations (impi, instance_id, reg_id, flow_token, transport, protected, ue_address, ue_port,
 			pcscf_address, contacts, associated_uris, sets, service_route, expires_at, policy_endpoint, policy_session_id,
-			policy_ref, signalling_lost)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			policy_ref, signalling_lost, emergency)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`+conflict+` DO UPDATE SET flow_token = excluded.flow_token, transport = excluded.transport,
 			protected = excluded.protected,
 			ue_port = excluded.ue_port, pcscf_address = excluded.pcscf_address, contacts = excluded.contacts,
 			associated_uris = excluded.associated_uris, sets = excluded.sets, service_route = excluded.service_route,
 			expires_at = excluded.expires_at, policy_endpoint = excluded.policy_endpoint,
 			policy_session_id = excluded.policy_session_id, policy_ref = excluded.policy_ref,
-			signalling_lost = excluded.signalling_lost
+			signalling_lost = excluded.signalling_lost, emergency = excluded.emergency
 		RETURNING `+pcscfRegistrationColumns,
 		r.IMPI, nullableString(r.Instance), nullableInt(r.RegID), r.FlowToken, r.Transport, r.Protected, r.UEAddress.Addr().String(), r.UEAddress.Port(), r.PCSCFAddress.String(),
 		contacts, associated, sets, route, r.ExpiresAt.UTC().UnixNano(), nullableString(r.Policy.Endpoint),
 		nullableString(r.Policy.ID), nullableString(r.Policy.Ref),
-		r.SignallingLost))
+		r.SignallingLost, r.Emergency))
 	if err != nil {
 		return PCSCFRegistration{}, fmt.Errorf("save P-CSCF registration: %w", err)
 	}
@@ -188,7 +189,7 @@ func scanRawPCSCFRegistration(row scanner) (rawPCSCFRegistration, error) {
 
 	err := row.Scan(&raw.ID, &raw.IMPI, &raw.instance, &raw.regID, &raw.FlowToken, &raw.Transport, &raw.Protected, &raw.ue, &raw.port, &raw.pcscf,
 		&raw.contacts, &raw.associated, &raw.sets, &raw.route, &raw.expiresAt, &raw.policy[0], &raw.policy[1], &raw.policy[2],
-		&raw.SignallingLost)
+		&raw.SignallingLost, &raw.Emergency)
 
 	return raw, err
 }

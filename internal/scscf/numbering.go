@@ -2,7 +2,6 @@ package scscf
 
 import (
 	"cmp"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -19,59 +18,13 @@ type Numbering struct {
 	MinNationalDigits   int
 }
 
-func telephoneNumber(u sip.URI) (number, context string, params sip.Params, ok bool) {
-	switch {
-	case u.IsTel():
-		for _, p := range u.Params {
-			if strings.EqualFold(p.Name, "phone-context") {
-				context = p.Value
-			} else {
-				params = append(params, p)
-			}
-		}
-
-		return u.User, context, params, true
-	case u.IsSIP():
-		if user, _ := u.Params.Get("user"); !strings.EqualFold(user, "phone") {
-			return "", "", nil, false
-		}
-
-		user := u.User
-		if unescaped, err := url.PathUnescape(user); err == nil {
-			user = unescaped
-		}
-
-		number, rest, _ := strings.Cut(user, ";")
-
-		for p := range strings.SplitSeq(rest, ";") {
-			name, value, _ := strings.Cut(p, "=")
-
-			switch {
-			case name == "":
-			case strings.EqualFold(name, "phone-context"):
-				context = value
-			default:
-				params = append(params, sip.Param{Name: name, Value: value})
-			}
-		}
-
-		if context == "" {
-			context = u.Host
-		}
-
-		return number, context, params, number != ""
-	}
-
-	return "", "", nil, false
-}
-
 func globalNumber(u sip.URI) (string, bool) {
-	number, _, _, ok := telephoneNumber(u)
+	t, ok := u.TelephoneNumber()
 	if !ok {
 		return "", false
 	}
 
-	number = withoutSeparators(number)
+	number := sip.WithoutVisualSeparators(t.Number)
 
 	return number, len(number) > 1 && number[0] == '+' && isDigits(number[1:])
 }
@@ -83,14 +36,14 @@ func (n Numbering) normalise(u sip.URI, homeDomains homedomain.Domains) (out sip
 		return u, false, false
 	}
 
-	number, context, params, ok := telephoneNumber(u)
-	digits := withoutSeparators(number)
+	t, ok := u.TelephoneNumber()
+	digits := sip.WithoutVisualSeparators(t.Number)
 
-	if !ok || !isDigits(digits) || !n.homeContext(context, homeDomains) {
+	if !ok || !isDigits(digits) || !n.homeContext(t.Context, homeDomains) {
 		return u, false, false
 	}
 
-	onNet = strings.HasPrefix(context, "+")
+	onNet = strings.HasPrefix(t.Context, "+")
 
 	switch {
 	case n.InternationalPrefix != "" && strings.HasPrefix(digits, n.InternationalPrefix):
@@ -106,13 +59,13 @@ func (n Numbering) normalise(u sip.URI, homeDomains homedomain.Domains) (out sip
 		return u, false, false
 	}
 
-	return sip.URI{Scheme: "tel", User: "+" + digits, Params: params}, onNet, true
+	return sip.URI{Scheme: "tel", User: "+" + digits, Params: t.Params}, onNet, true
 }
 
 // TS 24.229 clause 5.4.3.2
 func localNumber(u sip.URI, homeDomains homedomain.Domains) bool {
-	number, _, _, ok := telephoneNumber(u)
-	if !ok || strings.HasPrefix(number, "+") {
+	t, ok := u.TelephoneNumber()
+	if !ok || strings.HasPrefix(t.Number, "+") {
 		return false
 	}
 
@@ -128,7 +81,7 @@ func (n Numbering) homeContext(context string, homeDomains homedomain.Domains) b
 	case homeDomains.Covers(context):
 		return true
 	case strings.HasPrefix(context, "+"):
-		return withoutSeparators(context) == "+"+n.CountryCode
+		return sip.WithoutVisualSeparators(context) == "+"+n.CountryCode
 	}
 
 	return !isDomainName(context)
@@ -228,8 +181,8 @@ func identityKeys(u sip.URI, homeDomains homedomain.Domains) []string {
 // RFC 3966 section 5.1.5
 // RFC 3261 section 19.1.6
 func localTelephoneNumber(u sip.URI) (number, context string, ok bool) {
-	number, context, _, ok = telephoneNumber(u)
-	number = withoutSeparators(number)
+	t, ok := u.TelephoneNumber()
+	number, context = sip.WithoutVisualSeparators(t.Number), t.Context
 
 	if !ok || number == "" || strings.HasPrefix(number, "+") || context == "" {
 		return "", "", false
@@ -330,16 +283,6 @@ func telAlias(sub cx.IMSSubscription, key string) (cx.ProfileIdentity, bool) {
 	}
 
 	return cx.ProfileIdentity{}, false
-}
-
-func withoutSeparators(number string) string {
-	return strings.Map(func(c rune) rune {
-		if strings.ContainsRune("-.()", c) {
-			return -1
-		}
-
-		return c
-	}, number)
 }
 
 func isDigits(s string) bool {
