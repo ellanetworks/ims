@@ -28,7 +28,7 @@ func TestDefaultSettings(t *testing.T) {
 		t.Fatalf("peers and policy = %+v, %+v; want no peers and rx", got.Peers, got.Policy)
 	}
 
-	if got.CallRecords != (settings.CallRecords{RetentionDays: 90}) {
+	if got.CallRecords != (settings.CallRecords{RetentionDays: 90, EmergencyRetentionDays: settings.DefaultEmergencyRetentionDays}) {
 		t.Fatalf("call records = %+v, want a retention of 90 days", got.CallRecords)
 	}
 
@@ -191,7 +191,7 @@ func TestUpdatePolicy(t *testing.T) {
 func TestUpdateCallRecords(t *testing.T) {
 	d := openTestDB(t)
 
-	c := settings.CallRecords{RetentionDays: 30}
+	c := settings.CallRecords{RetentionDays: 30, EmergencyRetentionDays: 730}
 	if err := d.UpdateCallRecords(t.Context(), c); err != nil {
 		t.Fatalf("UpdateCallRecords: %v", err)
 	}

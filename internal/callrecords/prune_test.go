@@ -39,7 +39,8 @@ func TestPrune(t *testing.T) {
 
 		Prune(ctx, PruneConfig{
 			Store: store, Interval: time.Millisecond, Clock: fixedClock(t0),
-			Retention: func() time.Duration { return time.Duration(retention.Load()) },
+			Retention:          func() time.Duration { return time.Duration(retention.Load()) },
+			EmergencyRetention: func() time.Duration { return 731 * day },
 		})
 	}()
 
@@ -51,7 +52,7 @@ func TestPrune(t *testing.T) {
 	retention.Store(int64(1000 * day))
 
 	for c := range store {
-		if c.before.Equal(t0.Add(-1000*day)) && c.emergencyBefore.Equal(c.before) {
+		if c.before.Equal(t0.Add(-1000*day)) && c.emergencyBefore.Equal(t0.Add(-731*day)) {
 			break
 		}
 	}
@@ -80,7 +81,7 @@ func TestPruneOnlyWhenActive(t *testing.T) {
 
 		Prune(ctx, PruneConfig{
 			Store: store, Interval: time.Millisecond, Clock: fixedClock(t0), Active: active.Load,
-			Retention: func() time.Duration { return time.Hour },
+			Retention: func() time.Duration { return time.Hour }, EmergencyRetention: func() time.Duration { return time.Hour },
 		})
 	}()
 

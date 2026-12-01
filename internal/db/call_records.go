@@ -389,8 +389,8 @@ func applyPruneCallRecords(a *applyCtx, p pruneCallRecords) (int64, error) {
 
 	expired, args, capped := `requested_at < ?`, []any{p.Before}, `1`
 	if a.schema >= emergencySchema {
-		args = append(args, min(p.Before, p.EmergencyBefore))
-		expired, capped = `requested_at < ? AND (service_urn IS NULL OR requested_at < ?)`, `service_urn IS NULL`
+		args = []any{p.Before, p.EmergencyBefore}
+		expired, capped = `(service_urn IS NULL AND requested_at < ?) OR (service_urn IS NOT NULL AND requested_at < ?)`, `service_urn IS NULL`
 	}
 
 	for {

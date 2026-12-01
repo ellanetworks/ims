@@ -38,7 +38,9 @@ export const callerOf = (record: CallRecord): string => {
 };
 
 export const calleeOf = (record: CallRecord): string =>
-  partyOf(record.called_party ?? record.requested_party);
+  record.emergency
+    ? dialledOf(record.requested_party)
+    : partyOf(record.called_party ?? record.requested_party);
 
 // RFC 8866 section 6.6
 export const codecsText = (codecs: CallRecordCodec[]): string =>

@@ -476,6 +476,7 @@ var migrations = []string{
 		updated_at INTEGER NOT NULL,
 		UNIQUE (mcc, mnc, cell_identity)
 	);
+	ALTER TABLE call_record_settings ADD COLUMN emergency_retention_days INTEGER NOT NULL DEFAULT 731;
 	ALTER TABLE call_records ADD COLUMN service_urn TEXT;
 	ALTER TABLE call_records ADD COLUMN cell TEXT;
 	ALTER TABLE call_records ADD COLUMN emergency_route TEXT;

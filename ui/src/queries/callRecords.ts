@@ -82,6 +82,7 @@ export type CallRecordCounts = Record<CallOutcome, number>;
 
 export interface CallRecordRetention {
   days: number;
+  emergency_days: number;
 }
 
 export const listCallRecords = (

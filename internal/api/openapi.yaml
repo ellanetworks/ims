@@ -4435,7 +4435,7 @@ components:
 
     EmergencyCall:
       type: object
-      description: Present for an emergency call. Kept at least 731 days (47 CFR § 9.10(k)).
+      description: Present for an emergency call. Kept for the emergency retention.
       required: [service_urn]
       properties:
         service_urn:
@@ -4458,12 +4458,17 @@ components:
     CallRecordRetention:
       type: object
       additionalProperties: false
-      required: [days]
+      required: [days, emergency_days]
       properties:
         days:
           type: integer
           minimum: 1
           maximum: 3650
+        emergency_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+          description: Days emergency call records are kept. A US mobile operator must keep them at least 730 days (47 CFR § 9.10(k)).
 
     CallRecordRetentionResult:
       type: object

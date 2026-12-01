@@ -252,14 +252,16 @@ This path returns how long call records are kept.
 
 | Field  | Type | Description |
 | ------ | ---- | ----------- |
-| `days` | int  | Number of days call records are kept. Emergency call records are kept at least 731 days. |
+| `days` | int  | Number of days call records are kept. |
+| `emergency_days` | int | Number of days emergency call records are kept. |
 
 ### Sample Response
 
 ```json
 {
     "result": {
-        "days": 90
+        "days": 90,
+        "emergency_days": 731
     }
 }
 ```
@@ -277,12 +279,14 @@ This path changes how long call records are kept, from their next pruning.
 | Field  | Type | Required | Description |
 | ------ | ---- | -------- | ----------- |
 | `days` | int  | Yes      | 1–3650. |
+| `emergency_days` | int | Yes | 1–3650. Default 731. A US mobile operator must keep emergency call records at least 730 days (47 CFR § 9.10(k)). |
 
 ### Sample Request
 
 ```json
 {
-    "days": 30
+    "days": 30,
+    "emergency_days": 731
 }
 ```
 
@@ -291,7 +295,8 @@ This path changes how long call records are kept, from their next pruning.
 ```json
 {
     "result": {
-        "days": 30
+        "days": 30,
+        "emergency_days": 731
     }
 }
 ```

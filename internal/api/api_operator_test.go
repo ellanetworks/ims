@@ -70,7 +70,7 @@ func defaultSettings() settings.Settings {
 		},
 		Routes:      []settings.Route{{Application: settings.ApplicationCx}, {Application: settings.ApplicationRx}},
 		Policy:      settings.Policy{Interface: settings.PolicyNone},
-		CallRecords: settings.CallRecords{RetentionDays: 90},
+		CallRecords: settings.CallRecords{RetentionDays: 90, EmergencyRetentionDays: settings.DefaultEmergencyRetentionDays},
 		Emergency:   settings.DefaultEmergency(),
 	}
 }

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import {
   Box,
   Checkbox,
+  Chip,
   FormControl,
   FormControlLabel,
   IconButton,
@@ -114,7 +115,12 @@ const columnsFor = (
     headerName: "Callee",
     flex: 1,
     minWidth: 150,
-    valueGetter: (_value, row) => calleeOf(row),
+    renderCell: ({ row }) => (
+      <Stack direction="row" sx={{ alignItems: "center", gap: 1 }}>
+        <span>{calleeOf(row)}</span>
+        {row.emergency && <Chip label="Emergency" color="error" size="small" />}
+      </Stack>
+    ),
   },
   {
     field: "outcome",
@@ -305,7 +311,9 @@ export default function Calls() {
           }}
         >
           <Typography variant="body2" color="textSecondary">
-            Retention: <strong>{retention.data?.days ?? "…"}</strong> days
+            Retention: <strong>{retention.data?.days ?? "…"}</strong> days ·
+            emergency calls:{" "}
+            <strong>{retention.data?.emergency_days ?? "…"}</strong> days
           </Typography>
           {retention.data && editable && (
             <IconButton

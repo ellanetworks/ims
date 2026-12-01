@@ -82,7 +82,12 @@ type CallRecordCounts struct {
 }
 
 type CallRecordRetention struct {
-	Days int `json:"days"`
+	Days          int `json:"days"`
+	EmergencyDays int `json:"emergency_days"`
+}
+
+func retentionOf(c settings.CallRecords) CallRecordRetention {
+	return CallRecordRetention{Days: c.RetentionDays, EmergencyDays: c.EmergencyRetentionDays}
 }
 
 var outcomes = map[string]db.CallOutcome{
@@ -165,7 +170,7 @@ func GetCallRecord(cfg Config) http.Handler {
 
 func GetCallRecordRetention(cfg Config) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeResponse(r.Context(), w, CallRecordRetention{Days: cfg.Settings.Get().CallRecords.RetentionDays}, http.StatusOK, cfg.Logger)
+		writeResponse(r.Context(), w, retentionOf(cfg.Settings.Get().CallRecords), http.StatusOK, cfg.Logger)
 	})
 }
 
@@ -176,12 +181,14 @@ func UpdateCallRecordRetention(cfg Config) http.Handler {
 			return
 		}
 
-		if err := cfg.Settings.UpdateCallRecords(r.Context(), settings.CallRecords{RetentionDays: params.Days}); err != nil {
+		if err := cfg.Settings.UpdateCallRecords(r.Context(), settings.CallRecords{
+			RetentionDays: params.Days, EmergencyRetentionDays: params.EmergencyDays,
+		}); err != nil {
 			writeSettingsError(r.Context(), w, err, "Failed to update the call record retention", cfg.Logger)
 			return
 		}
 
-		writeResponse(r.Context(), w, CallRecordRetention{Days: cfg.Settings.Get().CallRecords.RetentionDays}, http.StatusOK, cfg.Logger)
+		writeResponse(r.Context(), w, retentionOf(cfg.Settings.Get().CallRecords), http.StatusOK, cfg.Logger)
 	})
 }
 

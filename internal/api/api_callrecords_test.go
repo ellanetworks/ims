@@ -190,21 +190,22 @@ func TestCallRecordRetention(t *testing.T) {
 	cfg := Config{Settings: newFakeSettings()}
 
 	code, body := serve(t, cfg, http.MethodGet, "/api/v1/call-records/retention", "")
-	if got := decodeResult[CallRecordRetention](t, body); code != http.StatusOK || got.Days != 90 {
-		t.Fatalf("GET = %d %s, want 90 days", code, body)
+	if got := decodeResult[CallRecordRetention](t, body); code != http.StatusOK || got != (CallRecordRetention{Days: 90, EmergencyDays: 731}) {
+		t.Fatalf("GET = %d %s, want 90 and 731 days", code, body)
 	}
 
-	code, body = serve(t, cfg, http.MethodPut, "/api/v1/call-records/retention", `{"days": 30}`)
-	if got := decodeResult[CallRecordRetention](t, body); code != http.StatusOK || got.Days != 30 ||
-		cfg.Settings.Get().CallRecords.RetentionDays != 30 {
-		t.Fatalf("PUT 30 = %d %s, want 30 days", code, body)
+	code, body = serve(t, cfg, http.MethodPut, "/api/v1/call-records/retention", `{"days": 30, "emergency_days": 730}`)
+	if got := decodeResult[CallRecordRetention](t, body); code != http.StatusOK || got != (CallRecordRetention{Days: 30, EmergencyDays: 730}) ||
+		cfg.Settings.Get().CallRecords.EmergencyRetentionDays != 730 {
+		t.Fatalf("PUT = %d %s, want 30 and 730 days", code, body)
 	}
 
 	for body, want := range map[string]string{
-		`{"days": 0}`:              "call record retention must be 1 to 3650 days",
-		`{"days": 3651}`:           "call record retention must be 1 to 3650 days",
-		`{}`:                       "call record retention must be 1 to 3650 days",
-		`{"days": 30, "weeks": 1}`: "Invalid request data",
+		`{"days": 0, "emergency_days": 731}`:    "call record retention must be 1 to 3650 days",
+		`{"days": 3651, "emergency_days": 731}`: "call record retention must be 1 to 3650 days",
+		`{"days": 30}`:                          "emergency call record retention must be 1 to 3650 days",
+		`{"days": 30, "emergency_days": 3651}`:  "emergency call record retention must be 1 to 3650 days",
+		`{"days": 30, "weeks": 1}`:              "Invalid request data",
 	} {
 		if code, resp := serve(t, cfg, http.MethodPut, "/api/v1/call-records/retention", body); code != http.StatusBadRequest ||
 			decodeError(t, resp) != want {
