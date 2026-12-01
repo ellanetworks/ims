@@ -88,6 +88,62 @@ type CodecData = string
 type EventsSubscReqData struct {
 	Events   []AfEventSubscription `json:"events"`
 	NotifURI string                `json:"notifUri,omitempty"`
+	ReqAnis  []RequiredAccessInfo  `json:"reqAnis,omitempty"`
+}
+
+// TS 29.514 clause 5.6.3.15
+type RequiredAccessInfo string
+
+const (
+	AccessInfoUserLocation RequiredAccessInfo = "USER_LOCATION"
+	AccessInfoUETimeZone   RequiredAccessInfo = "UE_TIME_ZONE"
+)
+
+// TS 29.514 clause 4.2.2.14
+type NetLocAccessSupport string
+
+const (
+	NetLocANRNotSupported NetLocAccessSupport = "ANR_NOT_SUPPORTED"
+	NetLocLocNotSupported NetLocAccessSupport = "LOC_NOT_SUPPORTED"
+	NetLocTZRNotSupported NetLocAccessSupport = "TZR_NOT_SUPPORTED"
+)
+
+// TS 29.571 clause 5.4.4.7
+type UserLocation struct {
+	EutraLocation *EutraLocation `json:"eutraLocation,omitempty"`
+	NrLocation    *NrLocation    `json:"nrLocation,omitempty"`
+}
+
+// TS 29.571 clause 5.4.4.8
+type EutraLocation struct {
+	TAI                 Tai    `json:"tai"`
+	ECGI                Ecgi   `json:"ecgi"`
+	UELocationTimestamp string `json:"ueLocationTimestamp,omitempty"`
+}
+
+// TS 29.571 clause 5.4.4.9
+type NrLocation struct {
+	TAI                 Tai    `json:"tai"`
+	NCGI                Ncgi   `json:"ncgi"`
+	UELocationTimestamp string `json:"ueLocationTimestamp,omitempty"`
+}
+
+// TS 29.571 clause 5.4.4.4
+type Tai struct {
+	PlmnID PlmnIDNid `json:"plmnId"`
+	TAC    string    `json:"tac"`
+}
+
+// TS 29.571 clause 5.4.4.5
+type Ecgi struct {
+	PlmnID      PlmnIDNid `json:"plmnId"`
+	EutraCellID string    `json:"eutraCellId"`
+}
+
+// TS 29.571 clause 5.4.4.6
+type Ncgi struct {
+	PlmnID   PlmnIDNid `json:"plmnId"`
+	NrCellID string    `json:"nrCellId"`
 }
 
 // TS 29.514 clause 5.6.2.10
@@ -110,7 +166,8 @@ type EventsNotification struct {
 	QncReports                []QosNotificationControlInfo  `json:"qncReports,omitempty"`
 	RanNasRelCauses           []json.RawMessage             `json:"ranNasRelCauses,omitempty"`
 	RatType                   string                        `json:"ratType,omitempty"`
-	UELoc                     json.RawMessage               `json:"ueLoc,omitempty"`
+	NoNetLocSupp              NetLocAccessSupport           `json:"noNetLocSupp,omitempty"`
+	UELoc                     *UserLocation                 `json:"ueLoc,omitempty"`
 	UELocTime                 string                        `json:"ueLocTime,omitempty"`
 	UETimeZone                string                        `json:"ueTimeZone,omitempty"`
 }

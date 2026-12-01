@@ -11,6 +11,7 @@ import (
 
 // TS 29.514 clause 5.7
 // TS 29.500 clause 5.2.7.2
+// TS 29.514 clause 4.2.2.18
 func classify(err error) error {
 	var n *n5.Error
 	if !errors.As(err, &n) {
@@ -35,6 +36,8 @@ func classify(err error) error {
 		}
 	case unknownSession(n):
 		e.Kind = policy.ErrUnknownSession
+	case n.Status == http.StatusForbidden && n.Cause() == n5.CauseUnauthorizedNonEmergencySession:
+		e.Kind = policy.ErrNonEmergency
 	default:
 		e.Kind = policy.ErrRefused
 	}

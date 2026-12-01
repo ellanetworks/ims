@@ -16,6 +16,9 @@ var (
 	ErrUnknownSession = errors.New("session unknown to the policy function")
 	// RFC 6733 section 8.18
 	ErrSessionLost = errors.New("session lost with its policy function")
+	// TS 29.214 clause 5.5.1
+	// TS 29.514 clause 4.2.2.18
+	ErrNonEmergency = errors.New("non-emergency session on the emergency data network")
 )
 
 type Error struct {
@@ -109,6 +112,8 @@ type Request struct {
 	UE          netip.Addr
 	Initial     bool
 	Service     string
+	ServiceURN  string
+	Location    bool
 	Components  []MediaComponent
 	Subscribers []Subscriber
 	Forking     Forking
@@ -125,6 +130,28 @@ type MCPTTPriority struct {
 type Grant struct {
 	Ref      string
 	Charging Charging
+
+	Location            *Location
+	LocationUnsupported bool
+}
+
+// TS 29.061 clause 16.4.7.2
+// TS 29.571 clause 5.4.4.7
+type Location struct {
+	Access   Access
+	MCC      string
+	MNC      string
+	TAC      string
+	CellID   string
+	At       time.Time
+	TimeZone *TimeZone
+}
+
+// TS 29.274 clause 8.44
+// TS 29.571 clause 5.2.2
+type TimeZone struct {
+	Offset   time.Duration
+	Daylight uint8
 }
 
 type MediaType uint8
@@ -265,6 +292,8 @@ const (
 	EventBearerLost
 	EventBearerReleased
 	EventResourcesFailed
+	EventAccessNetworkInfo
+	EventAccessNetworkInfoFailure
 )
 
 func (k EventKind) String() string {
@@ -277,6 +306,10 @@ func (k EventKind) String() string {
 		return "BEARER_RELEASED"
 	case EventResourcesFailed:
 		return "FAILED_RESOURCES_ALLOCATION"
+	case EventAccessNetworkInfo:
+		return "ACCESS_NETWORK_INFO_REPORT"
+	case EventAccessNetworkInfoFailure:
+		return "ACCESS_NETWORK_INFO_REPORTING_FAILURE"
 	}
 
 	return "OTHER"
@@ -290,6 +323,7 @@ type Event struct {
 	Kinds      []EventKind
 	Components []uint32
 	Charging   *Charging
+	Location   *Location
 }
 
 func (e Event) Has(kinds ...EventKind) bool {

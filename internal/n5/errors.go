@@ -40,6 +40,7 @@ const (
 	CauseTemporaryNetworkFailure                  = "TEMPORARY_NETWORK_FAILURE"
 	CauseAppSessionContextNotFound                = "APPLICATION_SESSION_CONTEXT_NOT_FOUND"
 	CausePDUSessionNotAvailable                   = "PDU_SESSION_NOT_AVAILABLE"
+	CauseUnauthorizedNonEmergencySession          = "UNAUTHORIZED_NON_EMERGENCY_SESSION"
 
 	// TS 29.500 clause 5.2.7.2 table 5.2.7.2-1
 	CauseResourceContextNotFound = "RESOURCE_CONTEXT_NOT_FOUND"

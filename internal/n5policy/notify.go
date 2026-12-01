@@ -289,10 +289,20 @@ func (b *Backend) notified(ctx context.Context, w http.ResponseWriter, sink poli
 
 // TS 29.514 clause 4.2.5.8
 // TS 29.514 clause 4.2.5.10
+// TS 29.514 clause 4.2.5.11
 func event(n n5.EventsNotification) policy.Event {
 	var e policy.Event
 
+	if locationUnsupported(&n) {
+		e.Kinds = append(e.Kinds, policy.EventAccessNetworkInfoFailure)
+	}
+
 	for _, ev := range n.EvNotifs {
+		if ev.Event == n5.EventANIReport {
+			accessNetworkInfo(&e, n)
+			continue
+		}
+
 		if ev.Event != n5.EventFailedResourcesAllocation {
 			if !slices.Contains(e.Kinds, policy.EventOther) {
 				e.Kinds = append(e.Kinds, policy.EventOther)
@@ -313,6 +323,20 @@ func event(n n5.EventsNotification) policy.Event {
 	}
 
 	return e
+}
+
+func accessNetworkInfo(e *policy.Event, n n5.EventsNotification) {
+	loc, err := location(n)
+	if err != nil || loc == nil {
+		if !slices.Contains(e.Kinds, policy.EventAccessNetworkInfoFailure) {
+			e.Kinds = append(e.Kinds, policy.EventAccessNetworkInfoFailure)
+		}
+
+		return
+	}
+
+	e.Kinds = append(e.Kinds, policy.EventAccessNetworkInfo)
+	e.Location = loc
 }
 
 func failedComponents(reports []n5.ResourcesAllocationInfo, flows []n5.Flows) ([]uint32, bool) {
