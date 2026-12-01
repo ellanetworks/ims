@@ -117,3 +117,24 @@ func TestListSettings(t *testing.T) {
 		t.Fatalf("zero list Enabled, Reason = %t, %q; want false and the default reason", l.Enabled(), l.Reason())
 	}
 }
+
+func TestNumber(t *testing.T) {
+	e := settings.DefaultEmergency()
+	e.Numbers = append(e.Numbers, settings.EmergencyNumber{Number: "118", ServiceURN: settings.SOSURN + ".fire"})
+	l := NewList(e, homedomain.New(home))
+
+	for urn, want := range map[string]string{
+		"urn:service:sos":           "112",
+		"urn:service:sos.fire":      "118",
+		"urn:service:sos.fire.wild": "118",
+		"urn:service:sos.police":    "112",
+	} {
+		if got, ok := l.Number(urn); !ok || got != want {
+			t.Errorf("Number(%s) = %q, %t, want %s", urn, got, ok, want)
+		}
+	}
+
+	if got, ok := NewList(settings.Emergency{}, homedomain.New(home)).Number(settings.SOSURN); ok {
+		t.Errorf("Number without numbers = %q, want none", got)
+	}
+}

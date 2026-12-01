@@ -9,6 +9,8 @@ import (
 	"github.com/ellanetworks/ims/sip"
 )
 
+const RouteParam = "emergency-route"
+
 type Match struct {
 	URN    string
 	Number string
@@ -82,13 +84,39 @@ func (l List) matchURN(u sip.URI) (string, bool) {
 			return urn, true
 		}
 
-		parent, _, found := cutLast(urn, ".")
+		parent, found := parentOf(urn)
 		if !found {
 			return settings.SOSURN, true
 		}
 
 		urn = parent
 	}
+}
+
+// TS 24.229 clause 5.11.2
+func (l List) Number(urn string) (string, bool) {
+	urn = strings.ToLower(urn)
+
+	for {
+		for _, n := range l.numbers {
+			if n.ServiceURN == urn {
+				return n.Number, true
+			}
+		}
+
+		parent, found := parentOf(urn)
+		if !found || !strings.HasPrefix(parent, settings.SOSURN) {
+			break
+		}
+
+		urn = parent
+	}
+
+	if len(l.numbers) == 0 {
+		return "", false
+	}
+
+	return l.numbers[0].Number, true
 }
 
 // RFC 5031 section 3
@@ -139,12 +167,13 @@ func IsRegistration(req *sip.Request) bool {
 	return slices.ContainsFunc(contacts, func(c sip.Address) bool { return !c.Star && c.URI.Params.Has("sos") })
 }
 
-func cutLast(s, sep string) (before, after string, found bool) {
-	if i := strings.LastIndex(s, sep); i >= 0 {
-		return s[:i], s[i+len(sep):], true
+func parentOf(urn string) (string, bool) {
+	i := strings.LastIndex(urn, ".")
+	if i < 0 {
+		return urn, false
 	}
 
-	return s, "", false
+	return urn[:i], true
 }
 
 func cutPrefixFold(s, prefix string) (string, bool) {
