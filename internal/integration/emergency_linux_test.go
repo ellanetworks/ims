@@ -5,18 +5,30 @@ package integration
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ellanetworks/core/diameter/rx"
 	"github.com/ellanetworks/ims/internal/api"
+	"github.com/ellanetworks/ims/internal/n5"
 	"github.com/ellanetworks/ims/internal/settings"
+	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/imsxml"
+	"github.com/ellanetworks/ims/sip/pidf"
 	"github.com/ellanetworks/ims/testue"
 	"github.com/ellanetworks/ims/ue"
 )
 
 func (s *scene) enableEmergency() {
+	s.t.Helper()
+
+	s.enableEmergencyVia(map[string]any{"host": "192.0.2.91", "transport": "tcp"})
+}
+
+func (s *scene) enableEmergencyVia(address map[string]any) {
 	s.t.Helper()
 
 	var trunk struct {
@@ -26,7 +38,7 @@ func (s *scene) enableEmergency() {
 	}
 
 	s.post("/api/v1/sip-trunks", map[string]any{
-		"name": "PSAP", "addresses": []map[string]any{{"host": "192.0.2.91", "transport": "tcp"}},
+		"name": "PSAP", "addresses": []map[string]any{address},
 		"domain": "psap." + carrierDomain, "trusted": true, "emergency": true, "keepalive_interval": 0,
 	}, &trunk)
 	s.post("/api/v1/emergency-routes", map[string]any{
@@ -176,4 +188,125 @@ func (s *scene) registeredContacts(impi string) []api.RegisteredContactResponse 
 	}
 
 	return out
+}
+
+var psapSIP = netip.MustParseAddrPort("127.0.0.4:5060")
+
+var (
+	eutraCell = rx.UserLocation{UserLocationInfo: []byte{130, 0x00, 0xf1, 0x10, 0x00, 0x01, 0x00, 0xf1, 0x10, 0x00, 0x00, 0x00, 0x07}}
+	nrCell    = n5.UserLocation{NrLocation: &n5.NrLocation{
+		TAI:  n5.Tai{PlmnID: n5.PlmnIDNid{MCC: "001", MNC: "01"}, TAC: "000001"},
+		NCGI: n5.Ncgi{PlmnID: n5.PlmnIDNid{MCC: "001", MNC: "01"}, NrCellID: "00000001A"},
+	}}
+)
+
+func newPSAPScene(t *testing.T, iface string) (*scene, *carrier) {
+	t.Helper()
+
+	s := newPolicyScene(t, iface, withIBCF(time.Minute))
+	psap := newCarrier(t, psapSIP)
+	psap.tr = sip.TCP
+
+	s.enableEmergencyVia(map[string]any{"host": psapSIP.Addr().String(), "port": psapSIP.Port(), "transport": "tcp"})
+
+	for rat, id := range map[string]string{"eutra": "0000007", "nr": "00000001A"} {
+		s.post("/api/v1/cell-locations", map[string]any{
+			"cell":     map[string]any{"rat": rat, "mcc": "001", "mnc": "01", "cell_identity": id},
+			"latitude": 45.5, "longitude": -73.25, "radius_m": 300,
+		}, nil)
+	}
+
+	return s, psap
+}
+
+// TS 24.229 clause 5.2.10.3
+// TS 24.229 clause 5.11.2
+// RFC 7852 section 6.1
+func TestEmergencyCallToThePSAP(t *testing.T) {
+	for name, tc := range map[string]struct {
+		iface     string
+		emergency bool
+		target    string
+		pani      string
+	}{
+		"emergency registration": {
+			policyRx, true, "urn:service:sos", "3GPP-E-UTRAN;utran-cell-id-3gpp=0010100010000007;network-provided",
+		},
+		"normal registration": {
+			policyRx, false, "tel:911;phone-context=" + domain, "3GPP-E-UTRAN;utran-cell-id-3gpp=0010100010000007;network-provided",
+		},
+		"N5": {policyN5, true, "urn:service:sos", "3GPP-NR;utran-cell-id-3gpp=0010100000100000001A;network-provided"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, psap := newPSAPScene(t, tc.iface)
+			ctx := s.ctx()
+
+			var u *testue.UE
+			if tc.emergency {
+				u = s.emergencyUE(0, subscriberAt(0))
+				s.register(u)
+			} else {
+				u = s.caller(0, false, testue.Config{})
+			}
+
+			c := invite(t, u, tc.target, testue.CallOptions{})
+
+			in := psap.next("invite").req
+			m := in.Message()
+
+			if m.URI.String() != settings.SOSURN {
+				t.Errorf("Request-URI %s, want %s", m.URI, settings.SOSURN)
+			}
+
+			if got := values(m, "Resource-Priority"); got != "esnet.1" {
+				t.Errorf("Resource-Priority %q, want esnet.1", got)
+			}
+
+			if got := m.Header.Values("Call-Info"); len(got) != 2 {
+				t.Errorf("Call-Info %q, want the provider and the service information", got)
+			}
+
+			if !m.Header.Has("P-Asserted-Identity") {
+				t.Error("no P-Asserted-Identity at the PSAP")
+			}
+
+			if !slices.Contains(m.Header.Values("P-Access-Network-Info"), tc.pani) {
+				t.Errorf("P-Access-Network-Info %q, want %s", m.Header.Values("P-Access-Network-Info"), tc.pani)
+			}
+
+			geo := m.Header.Values("Geolocation")
+			id := between(strings.Join(geo, ","), "<cid:", ">")
+			loc, ok, _ := m.Content().ByContentID(id)
+
+			if len(geo) != 1 || !ok || loc.MediaType() != pidf.ContentType || !strings.Contains(string(loc.Body), ">45.5 -73.25<") {
+				t.Errorf("Geolocation %q, location %q, want the network location of the cell", geo, loc.Body)
+			}
+
+			answerWithOffer(t, in)
+
+			if res, err := c.Wait(ctx); err != nil || res.StatusCode != 200 {
+				t.Fatalf("Wait = %v, %v", res, err)
+			}
+
+			psap.next("established")
+
+			if err := c.Bye(ctx); err != nil {
+				t.Fatalf("Bye: %v", err)
+			}
+
+			psap.next("bye")
+			ended(t, c, testue.LocalBye)
+		})
+	}
+}
+
+func between(s, start, end string) string {
+	_, rest, ok := strings.Cut(s, start)
+	if !ok {
+		return ""
+	}
+
+	v, _, _ := strings.Cut(rest, end)
+
+	return v
 }

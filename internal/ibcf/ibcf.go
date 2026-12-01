@@ -56,6 +56,7 @@ type Config struct {
 	Certificate *tls.Certificate
 
 	ICSCF []netip.AddrPort
+	ECSCF []netip.AddrPort
 
 	Trust    *trust.Domain
 	BGCF     *bgcf.BGCF
@@ -109,7 +110,7 @@ func New(ctx context.Context, cfg Config) (*IBCF, error) {
 	}
 
 	cfg.Internal, cfg.External, cfg.TLS = unmapAll(cfg.Internal), unmapAll(cfg.External), unmapAll(cfg.TLS)
-	cfg.ICSCF = unmapAll(cfg.ICSCF)
+	cfg.ICSCF, cfg.ECSCF = unmapAll(cfg.ICSCF), unmapAll(cfg.ECSCF)
 
 	life, kill := context.WithCancel(context.Background())
 	b := &IBCF{cfg: cfg, log: logger, legs: newLegs(), peers: newPeers(), life: life, kill: kill}
@@ -278,7 +279,7 @@ func (b *IBCF) Filter(m sip.Message) error {
 	}
 
 	if err == nil {
-		err = screen(req)
+		err = screen(req, b.isInternal(req.Flow.Local))
 	}
 
 	if err == nil {

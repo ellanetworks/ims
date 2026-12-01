@@ -181,7 +181,7 @@ func newPolicyScene(t *testing.T, iface string, configure func(*server.Server)) 
 	switch iface {
 	case policyRx:
 		s.pcrf = pcrftest.New(t, pcrftest.Config{
-			Realm: "epc.mnc001.mcc001.3gppnetwork.org", IMSHost: imsHost, IMSRealm: domain, UEs: ues,
+			Realm: "epc.mnc001.mcc001.3gppnetwork.org", IMSHost: imsHost, IMSRealm: domain, UEs: ues, Location: &eutraCell,
 		})
 		s.pol = &rxPolicy{s: s}
 
@@ -192,7 +192,7 @@ func newPolicyScene(t *testing.T, iface string, configure func(*server.Server)) 
 		routes = []settings.Route{{Application: settings.ApplicationRx, Realm: s.pcrf.Realm()}}
 		pol = settings.Policy{Interface: settings.PolicyRx}
 	case policyN5:
-		s.pcf = pcftest.New(t, pcftest.Config{UEs: ues, Logger: testLogger(t)})
+		s.pcf = pcftest.New(t, pcftest.Config{UEs: ues, Location: &nrCell, Logger: testLogger(t)})
 		s.pol = &n5Policy{s: s}
 
 		pol = settings.Policy{Interface: settings.PolicyN5, PCFURI: s.pcf.URL()}
@@ -202,7 +202,7 @@ func newPolicyScene(t *testing.T, iface string, configure func(*server.Server)) 
 		pcfCert := ca.Issue(t, "pcf", sbitlstest.Leaf{Hosts: []string{"127.0.0.1"}})
 		ims := ca.Issue(t, "ims", sbitlstest.Leaf{Hosts: []string{"127.0.0.1"}})
 
-		s.pcf = pcftest.New(t, pcftest.Config{UEs: ues, TLS: sbitlstest.Peer(pcfCert.Cert, ca), Logger: testLogger(t)})
+		s.pcf = pcftest.New(t, pcftest.Config{UEs: ues, TLS: sbitlstest.Peer(pcfCert.Cert, ca), Location: &nrCell, Logger: testLogger(t)})
 		s.pol = &n5Policy{s: s}
 
 		pol = settings.Policy{Interface: settings.PolicyN5, PCFURI: s.pcf.URL()}

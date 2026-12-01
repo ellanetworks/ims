@@ -7,19 +7,15 @@ import (
 	"log/slog"
 	"net/netip"
 	"strings"
-	"time"
 
 	"github.com/ellanetworks/ims/internal/emergency"
 	"github.com/ellanetworks/ims/internal/settings"
 	"github.com/ellanetworks/ims/sip"
-	"github.com/ellanetworks/ims/sip/pidf"
 	"github.com/ellanetworks/ims/sip/proxy"
 	"github.com/ellanetworks/ims/sip/transaction"
 )
 
 const pChargingVector = "P-Charging-Vector"
-
-const anonymousEntity = "pres:anonymous@anonymous.invalid"
 
 // TS 24.229 clause 5.11.2
 func (e *ECSCF) initial(ctx context.Context, tx *transaction.ServerTransaction, out *sip.Request) {
@@ -73,17 +69,11 @@ func (e *ECSCF) initial(ctx context.Context, tx *transaction.ServerTransaction, 
 
 	e.charging(&out.Header)
 
-	added := false
-	if report.Network {
-		added = e.addLocation(ctx, out, st, report.Cell)
-	}
-
 	out.Header.Prepend("Route", "<"+e.ibcfRoute(to, route.ID).String()+">")
 
 	number, _ := l.Number(m.URN)
 
-	e.log.InfoContext(ctx, "emergency call routed", append(attrs, slog.String("route", route.Name),
-		slog.Bool("cell_location", added))...)
+	e.log.InfoContext(ctx, "emergency call routed", append(attrs, slog.String("route", route.Name))...)
 
 	e.forward(ctx, tx, out, to, proxy.Options{
 		RecordRoute: &proxy.RecordRoute{},
@@ -221,66 +211,4 @@ func assertNumber(res *sip.Response, number string) {
 	if number != "" {
 		res.Header.Add("P-Asserted-Identity", "<tel:"+number+">")
 	}
-}
-
-// TS 24.229 clause 5.11.2
-// RFC 6442 section 3.1
-// RFC 6442 section 4.1
-// RFC 8787 section 4
-// RFC 6881 section 6.9
-func (e *ECSCF) addLocation(ctx context.Context, out *sip.Request, st settings.Settings, cell settings.Cell) bool {
-	loc, ok := cellLocation(st.CellLocations, cell)
-	if !ok {
-		return false
-	}
-
-	body, err := emergency.NetworkLocation{
-		Entity: entity(out.Header), Reference: sip.NewContentID(e.cfg.Home.Primary()), Location: loc,
-		Provider: st.Emergency.Provider.Effective(e.cfg.Home.Primary()), At: time.Now(),
-	}.Encode()
-	if err != nil {
-		e.log.ErrorContext(ctx, "network location not added", slog.Any("error", err))
-		return false
-	}
-
-	parts, err := out.Content().Split()
-	if err != nil {
-		e.log.WarnContext(ctx, "network location not added to an unreadable body", slog.Any("error", err))
-		return false
-	}
-
-	part := sip.NewBodyPart(pidf.ContentType, body)
-	id := sip.NewContentID(e.cfg.Home.Primary())
-	part.SetContentID(id)
-
-	out.SetBodies(append(parts, part)...)
-	out.Header.Add("Geolocation", "<cid:"+id+">;loc-src="+e.cfg.Home.Primary())
-
-	return true
-}
-
-func cellLocation(locations []settings.CellLocation, cell settings.Cell) (settings.CellLocation, bool) {
-	for _, l := range locations {
-		if l.Cell == cell {
-			return l, true
-		}
-	}
-
-	return settings.CellLocation{}, false
-}
-
-// RFC 3863 section 4.1.1
-func entity(h sip.Header) string {
-	asserted, err := h.Addresses("P-Asserted-Identity")
-	if err != nil {
-		return anonymousEntity
-	}
-
-	for _, a := range asserted {
-		if a.URI.IsSIP() && a.URI.User != "" {
-			return "pres:" + a.URI.User + "@" + a.URI.Host
-		}
-	}
-
-	return anonymousEntity
 }

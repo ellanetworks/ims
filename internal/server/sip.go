@@ -20,6 +20,7 @@ import (
 	"github.com/ellanetworks/ims/internal/callrecords"
 	"github.com/ellanetworks/ims/internal/config"
 	"github.com/ellanetworks/ims/internal/db"
+	"github.com/ellanetworks/ims/internal/ecscf"
 	"github.com/ellanetworks/ims/internal/emergency"
 	"github.com/ellanetworks/ims/internal/homedomain"
 	"github.com/ellanetworks/ims/internal/ibcf"
@@ -62,6 +63,7 @@ const (
 	rolePCSCF           = "pcscf"
 	rolePCSCFProtected  = "pcscf-protected"
 	roleICSCF           = "icscf"
+	roleECSCF           = "ecscf"
 	roleSCSCF           = "scscf"
 	roleIBCF            = "ibcf"
 	roleIBCFExternal    = "ibcf-external"
@@ -77,6 +79,7 @@ type sipServer struct {
 	rx          *rxHandler
 	pcscf       atomic.Pointer[pcscf.PCSCF]
 	ibcf        *ibcf.IBCF
+	ecscf       []netip.AddrPort
 	trgw        *trgw.Gateway
 	xfrm        *ipsec.XFRM
 	listeners   []api.SIPEndpoint
@@ -178,7 +181,13 @@ func startSIP(ctx context.Context, cfg config.Config, st settings.Settings, live
 	homeDomains := op.HomeDomains()
 	breakout := bgcf.New(live, states)
 
+	var ecscfPort uint16
+
 	if cfg.IBCF != nil {
+		if ecscfPort, err = s.serveECSCF(cfg); err != nil {
+			return nil, errors.Join(err, s.Close(ctx))
+		}
+
 		if err := s.startIBCF(ctx, cfg, tm, homeDomains, domain, breakout, live, changed, records, m, logger); err != nil {
 			return nil, errors.Join(err, s.Close(ctx))
 		}
@@ -224,6 +233,7 @@ func startSIP(ctx context.Context, cfg config.Config, st settings.Settings, live
 		}),
 		Port:          pcscfPort,
 		ICSCFPort:     icscfPort,
+		ECSCFPort:     ecscfPort,
 		HomeDomain:    homeDomains.Primary(),
 		NetworkID:     op.DerivedDomain(),
 		SCSCF:         pcscf.SCSCF{Name: scscfName, Listeners: s.bound(roleSCSCF)},
@@ -297,6 +307,23 @@ func startSIP(ctx context.Context, cfg config.Config, st settings.Settings, live
 	})
 
 	roles.set(&role{name: roleICSCF, traceContext: trusted, admission: ic.Admission, handler: ic})
+
+	if ecscfPort != 0 {
+		ec := ecscf.New(ecscf.Config{
+			Home:     homeDomains,
+			Layer:    layer,
+			Proxy:    proxy.New(proxy.Config{Layer: layer, Logger: logger, Listeners: s.ecscf}),
+			Port:     ecscfPort,
+			Trust:    pcscfDomain,
+			IBCF:     s.bound(roleIBCF),
+			Settings: live,
+			Logger:   logger,
+		})
+
+		roles.set(&role{name: roleECSCF, traceContext: trusted, handler: ec, accept: func(_, remote netip.AddrPort) bool {
+			return pcscfDomain.Trusted(remote.Addr())
+		}})
+	}
 
 	scscfProxy := proxy.New(proxy.Config{Layer: layer, Logger: logger, Listeners: s.bound(roleSCSCF)})
 
@@ -380,6 +407,7 @@ func (s *sipServer) startIBCF(ctx context.Context, cfg config.Config, tm timers,
 		Changed:     changed,
 		Resolve:     ibcf.SystemResolve,
 		ICSCF:       s.bound(roleICSCF),
+		ECSCF:       s.ecscf,
 		Trust:       domain,
 		BGCF:        breakout,
 		Settings:    live,
@@ -407,6 +435,26 @@ func (s *sipServer) startIBCF(ctx context.Context, cfg config.Config, tm timers,
 	})
 
 	return nil
+}
+
+// TS 23.167 clause 6.2.2
+func (s *sipServer) serveECSCF(cfg config.Config) (uint16, error) {
+	port := cmp.Or(cfg.ECSCF.Port, config.DefaultECSCFPort)
+
+	bound, err := s.attach("", roleECSCF, cfg.SIP.Addresses, uint16(port), func(a netip.AddrPort) (netip.AddrPort, error) {
+		return a, s.layer.Serve(a)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("serve the E-CSCF in memory: %w", err)
+	}
+
+	s.ecscf = bound
+
+	if len(bound) == 0 {
+		return 0, nil
+	}
+
+	return bound[0].Port(), nil
 }
 
 func ibcfAdmission(_, _ netip.AddrPort) transport.Admission {

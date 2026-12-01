@@ -20,6 +20,7 @@ const (
 	defaultDiameterPort = 3868
 	defaultPCSCFPort    = 5060
 	defaultICSCFPort    = 5070
+	DefaultECSCFPort    = 5075
 	defaultSCSCFPort    = 5080
 
 	IPSMGWPort         = 5100
@@ -42,6 +43,7 @@ type Config struct {
 	SIP       SIP       `yaml:"sip"`
 	PCSCF     PCSCF     `yaml:"pcscf"`
 	ICSCF     ICSCF     `yaml:"icscf"`
+	ECSCF     ECSCF     `yaml:"ecscf"`
 	SCSCF     SCSCF     `yaml:"scscf"`
 	Diameter  Diameter  `yaml:"diameter"`
 	N5        *N5       `yaml:"n5"`
@@ -134,6 +136,10 @@ type ICSCF struct {
 	Port int `yaml:"port"`
 }
 
+type ECSCF struct {
+	Port int `yaml:"port"`
+}
+
 type SCSCF struct {
 	Port int `yaml:"port"`
 
@@ -203,6 +209,10 @@ func Load(path string) (Config, error) {
 
 	if cfg.SCSCF.Port == 0 {
 		cfg.SCSCF.Port = defaultSCSCFPort
+	}
+
+	if cfg.ECSCF.Port == 0 {
+		cfg.ECSCF.Port = DefaultECSCFPort
 	}
 
 	if err := cfg.resolveInterfaces(); err != nil {
@@ -449,6 +459,27 @@ func (c Config) validatePorts() error {
 
 		if shared && p.port == c.API.Port {
 			return fmt.Errorf("%s and api.port are both %d on %s", p.name, p.port, c.API.Address)
+		}
+	}
+
+	return c.validateECSCFPort(ports)
+}
+
+func (c Config) validateECSCFPort(ports []namedPort) error {
+	port := c.ECSCF.Port
+
+	switch {
+	case c.IBCF == nil:
+		return nil
+	case port < 1 || port > 65535:
+		return fmt.Errorf("ecscf.port %d is out of range", port)
+	case port == IPSMGWPort:
+		return fmt.Errorf("ecscf.port %d is the port of the IP-SM-GW", port)
+	}
+
+	for _, p := range ports {
+		if p.port == port {
+			return fmt.Errorf("%s and ecscf.port are both %d", p.name, port)
 		}
 	}
 

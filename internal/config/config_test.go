@@ -68,6 +68,7 @@ func TestLoad(t *testing.T) {
 		},
 		PCSCF:    PCSCF{Port: 5062, IPsec: IPsec{ServerPort: 5163, ClientPorts: []int{5164, 5165}}},
 		ICSCF:    ICSCF{Port: 5072},
+		ECSCF:    ECSCF{Port: 5075},
 		SCSCF:    SCSCF{Port: 5082, ASTimeout: 2 * time.Second},
 		Diameter: Diameter{Address: netip.MustParseAddr("10.0.0.5"), Port: 3869},
 		N5: &N5{
@@ -333,6 +334,7 @@ func TestLoadInvalid(t *testing.T) {
 			valid + validDiameter + mcptt + "    min_port: 5000\n    max_port: 5100\n",
 			"pcscf.port 5060 is in the range of the legs' ports of mcptt.media on 10.0.0.5",
 		},
+		{"ecscf on a role port", valid + validDiameter + ibcf + "ecscf:\n  port: 5070\n", "icscf.port and ecscf.port are both 5070"},
 		{"ibcf without external addresses", valid + validDiameter + "ibcf:\n  port: 5085\n", "ibcf.external.addresses needs at least one address"},
 		{"ibcf unspecified external address", valid + validDiameter + "ibcf:\n  external:\n    addresses: [{address: 0.0.0.0}]\n", "ibcf.external.addresses: 0.0.0.0 must be a specific address"},
 		{"ibcf external addresses of one family", valid + validDiameter + "ibcf:\n  external:\n    addresses: [{address: 203.0.113.5}, {address: 203.0.113.6}]\n", "at most one IPv4 and one IPv6 address"},

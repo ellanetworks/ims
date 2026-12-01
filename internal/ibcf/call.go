@@ -14,6 +14,7 @@ import (
 	"github.com/ellanetworks/ims/internal/settings"
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/b2bua"
+	"github.com/ellanetworks/ims/sip/pidf"
 	"github.com/ellanetworks/ims/sip/proxy"
 	"github.com/ellanetworks/ims/sip/ua"
 	"go.opentelemetry.io/otel/trace"
@@ -55,6 +56,7 @@ type outcome struct {
 }
 
 type exit struct {
+	emergency *emergencyCall
 	number    sip.URI
 	caller    sip.Address
 	asserted  sip.Address
@@ -101,7 +103,7 @@ func (c *call) towardsTrunk(to *b2bua.Leg) bool {
 
 func (b *IBCF) relay(c *call) b2bua.RelayConfig {
 	cfg := b2bua.RelayConfig{
-		Headers:    b2bua.Headers{Sticky: []string{}, Field: c.crosses, Part: crossing},
+		Headers:    b2bua.Headers{Sticky: []string{}, Field: c.crosses, Part: c.crossing},
 		TimerC:     timerC,
 		Request:    c.request,
 		Response:   c.response,
@@ -385,6 +387,8 @@ func (c *call) crosses(_, to *b2bua.Leg, m sip.Message, f sip.Field) bool {
 		return false
 	case name == "privacy" && c.outbound && m == sip.Message(c.initial):
 		return false
+	case c.exit.emergency != nil && c.towardsTrunk(to) && slices.Contains(towardsPSAP, name):
+		return true
 	case !c.towardsTrunk(to):
 		return c.fromTrunk(name, trusted)
 	case !slices.Contains(towardsTrunk, name):
@@ -417,15 +421,21 @@ var errBody = errors.New("ibcf: required message body refused at the border")
 // TS 24.229 clause 5.10.6.3
 // TS 29.162 clause 9.1.4
 // TS 24.229 clause 7.6.1
-func crossing(_, _ *b2bua.Leg, _ sip.Message, p sip.BodyPart) bool {
+func crossing(p sip.BodyPart) bool {
 	return slices.Contains(crossingBodies, p.MediaType())
+}
+
+// TS 24.229 clause 5.11.2
+// RFC 6442 section 3.1
+func (c *call) crossing(_, to *b2bua.Leg, _ sip.Message, p sip.BodyPart) bool {
+	return crossing(p) || c.exit.emergency != nil && c.towardsTrunk(to) && p.MediaType() == pidf.ContentType
 }
 
 // TS 24.229 clause 5.10.6.3
 // RFC 3261 section 8.2.3
 // RFC 3261 section 21.4.13
 // RFC 5621 section 8.4
-func screen(req *sip.Request) error {
+func screen(req *sip.Request, internal bool) error {
 	if req.Method == "ACK" || req.Method == "CANCEL" {
 		return nil
 	}
@@ -446,7 +456,7 @@ func screen(req *sip.Request) error {
 			return unsupportedEncoding(err)
 		case err != nil:
 			return &sip.StatusError{StatusCode: 400, Err: err}
-		case !p.IsSession() && !crossing(nil, nil, nil, p):
+		case !p.IsSession() && !crossing(p) && (!internal || p.MediaType() != pidf.ContentType):
 			return &sip.StatusError{StatusCode: 415, Header: sip.Header{{Name: "Accept", Value: accepted}}, Err: errBody}
 		}
 	}

@@ -29,6 +29,8 @@ Ella IMS is configured using a YAML file. Start Ella IMS with the `--config` fla
         - `client_ports` (list of 2 ints, optional): The protected client ports. Default `[5064, 5065]`.
 - `icscf` (object, optional): The I-CSCF.
     - `port` (int, optional): The SIP port, UDP and TCP. Default `5070`.
+- `ecscf` (object, optional): The E-CSCF, which routes emergency calls to the IBCF. Runs only with `ibcf`.
+    - `port` (int, optional): The SIP port, used only inside the node; nothing listens on it on the network. Default `5075`.
 - `scscf` (object, optional): The S-CSCF.
     - `port` (int, optional): The SIP port, UDP and TCP. Default `5080`.
     - `as_timeout` (duration, optional): How long an Application Server has to respond before the default handling of its iFC applies, e.g. `4s`. Under `32s`. Default `4s`.

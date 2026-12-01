@@ -20,6 +20,16 @@ const (
 	civicNS        = "urn:ietf:params:xml:ns:pidf:geopriv10:civicAddr"
 	callDataNS     = "urn:ietf:params:xml:ns:EmergencyCallData"
 	providerInfoNS = "urn:ietf:params:xml:ns:EmergencyCallData:ProviderInfo"
+	serviceInfoNS  = "urn:ietf:params:xml:ns:EmergencyCallData:ServiceInfo"
+
+	ProviderInfoType = "application/EmergencyCallData.ProviderInfo+xml"
+	ServiceInfoType  = "application/EmergencyCallData.ServiceInfo+xml"
+
+	ProviderInfoPurpose = "EmergencyCallData.ProviderInfo"
+	ServiceInfoPurpose  = "EmergencyCallData.ServiceInfo"
+
+	serviceType     = "wireless"
+	serviceMobility = "Mobile"
 
 	wgs84  = "urn:ogc:def:crs:EPSG::4326"
 	metres = "urn:ogc:def:uom:EPSG::9001"
@@ -217,6 +227,28 @@ func ProviderInfo(p settings.ProviderInfo, reference string) *xmltree.Element {
 	}
 
 	return e
+}
+
+// RFC 7852 section 4.2
+// RFC 7852 section 4.2.1
+// RFC 7852 section 4.2.2
+// RFC 7852 section 4.2.3
+func ServiceInfo(reference string) *xmltree.Element {
+	return xmltree.New(serviceInfoNS, "EmergencyCallData.ServiceInfo",
+		xmltree.New(serviceInfoNS, "DataProviderReference", xmltree.Text(reference)),
+		xmltree.New(serviceInfoNS, "ServiceType", xmltree.Text(serviceType)),
+		xmltree.New(serviceInfoNS, "ServiceMobility", xmltree.Text(serviceMobility)),
+	)
+}
+
+// RFC 7852 section 6.1
+// RFC 7852 section 6.4
+func Part(contentType string, body []byte, id string) sip.BodyPart {
+	p := sip.NewBodyPart(contentType, body)
+	p.SetContentID(id)
+	p.Header.Set("Content-Disposition", "by-reference;handling=optional")
+
+	return p
 }
 
 func coordinate(f float64) string {

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ellanetworks/ims/internal/bgcf"
+	"github.com/ellanetworks/ims/internal/settings"
 	"github.com/ellanetworks/ims/internal/tracing"
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/b2bua"
@@ -26,8 +27,10 @@ const anonymous = `"Anonymous" <sip:anonymous@anonymous.invalid>`
 // RFC 3261 section 21.5.4
 func (b *IBCF) exit(ctx context.Context, r *ua.Request) {
 	in := r.Message()
+	src := unmap(in.Flow.Remote)
+	fromECSCF := slices.Contains(b.cfg.ECSCF, src)
 
-	if !slices.Contains(b.cfg.ICSCF, unmap(in.Flow.Remote)) {
+	if !fromECSCF && !slices.Contains(b.cfg.ICSCF, src) {
 		b.log.WarnContext(ctx, "call to a SIP trunk from another node than the I-CSCF", slog.String("source", in.Flow.Remote.String()))
 
 		_ = r.Reject(403)
@@ -37,35 +40,6 @@ func (b *IBCF) exit(ctx context.Context, r *ua.Request) {
 
 	if _, err := remaining(in); err != nil {
 		_ = r.Reject(hopsStatus(err))
-		return
-	}
-
-	number, ok := globalNumber(in.URI)
-	if !ok {
-		_ = r.Reject(404)
-		return
-	}
-
-	trunks, err := b.cfg.BGCF.Trunks(number)
-
-	switch {
-	case errors.Is(err, bgcf.ErrNoRoute):
-		b.log.DebugContext(ctx, "no SIP route for the number", slog.String("number", number))
-
-		_ = r.Reject(404)
-
-		return
-	case errors.Is(err, bgcf.ErrNoUsableTrunk):
-		b.log.InfoContext(ctx, "no usable SIP trunk for the number", slog.String("number", number))
-
-		_ = r.Reject(503)
-
-		return
-	case err != nil:
-		b.log.WarnContext(ctx, "SIP route selection failed", slog.String("number", number), slog.Any("error", err))
-
-		_ = r.Reject(500)
-
 		return
 	}
 
@@ -80,11 +54,70 @@ func (b *IBCF) exit(ctx context.Context, r *ua.Request) {
 		return
 	}
 
+	var (
+		trunks []settings.Trunk
+		x      exit
+		ok     bool
+	)
+
+	if fromECSCF {
+		trunks, x, ok = b.emergencyExit(ctx, r, privacy)
+	} else {
+		trunks, x, ok = b.carrierExit(ctx, r, privacy)
+	}
+
+	if !ok {
+		return
+	}
+
+	b.dialOut(ctx, r, trunks, x)
+}
+
+// TS 23.228 clause 4.6.4
+// SIPconnect 2.0 section 9
+func (b *IBCF) carrierExit(ctx context.Context, r *ua.Request, privacy sip.Privacy) ([]settings.Trunk, exit, bool) {
+	in := r.Message()
+
+	number, ok := globalNumber(in.URI)
+	if !ok {
+		_ = r.Reject(404)
+		return nil, exit{}, false
+	}
+
+	trunks, err := b.cfg.BGCF.Trunks(number)
+
+	switch {
+	case errors.Is(err, bgcf.ErrNoRoute):
+		b.log.DebugContext(ctx, "no SIP route for the number", slog.String("number", number))
+
+		_ = r.Reject(404)
+
+		return nil, exit{}, false
+	case errors.Is(err, bgcf.ErrNoUsableTrunk):
+		b.log.InfoContext(ctx, "no usable SIP trunk for the number", slog.String("number", number))
+
+		_ = r.Reject(503)
+
+		return nil, exit{}, false
+	case err != nil:
+		b.log.WarnContext(ctx, "SIP route selection failed", slog.String("number", number), slog.Any("error", err))
+
+		_ = r.Reject(500)
+
+		return nil, exit{}, false
+	}
+
 	x, ok := b.exitOf(ctx, in, privacy)
 	if !ok {
 		_ = r.Reject(403)
-		return
+		return nil, exit{}, false
 	}
+
+	return trunks, x, true
+}
+
+func (b *IBCF) dialOut(ctx context.Context, r *ua.Request, trunks []settings.Trunk, x exit) {
+	in := r.Message()
 
 	abandoned := make(chan struct{})
 	c := &call{
@@ -334,6 +367,10 @@ func forwarderOf(h sip.Header) (forwarder, bool) {
 // RFC 3325 section 7
 // TS 24.229 clause 4.4.2
 func (b *IBCF) toTrunk(c *call, next target, callID, fromTag string) (*sip.Request, error) {
+	if c.exit.emergency != nil {
+		return b.toPSAP(c, next, callID, fromTag)
+	}
+
 	in, x, t := c.initial, c.exit, next.trunk
 
 	uri := sip.URI{Scheme: "sip", User: subscriber(x.number, t.Trusted), Host: host(t.Domain)}

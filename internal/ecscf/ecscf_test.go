@@ -15,7 +15,6 @@ import (
 	"github.com/ellanetworks/ims/internal/settings"
 	"github.com/ellanetworks/ims/internal/trust"
 	"github.com/ellanetworks/ims/sip"
-	"github.com/ellanetworks/ims/sip/pidf"
 	"github.com/ellanetworks/ims/sip/proxy"
 	"github.com/ellanetworks/ims/sip/siptest"
 	"github.com/ellanetworks/ims/sip/transaction"
@@ -51,9 +50,6 @@ func emergencySettings() settings.Settings {
 		Number: "118", ServiceURN: settings.SOSURN + ".fire",
 		Action: settings.EmergencyAccept,
 	})
-	e.Provider = settings.ProviderInfo{Name: "Example Mobile", Contact: "tel:+15551230000", Languages: []string{"en"}}
-
-	validated := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
 	return settings.Settings{
 		Emergency: e,
@@ -61,11 +57,6 @@ func emergencySettings() settings.Settings {
 			{ID: defaultID, Name: "Default", Trunks: []string{"t1"}},
 			{ID: officeID, Name: "Office", Cell: &office, Trunks: []string{"t2"}},
 		},
-		CellLocations: []settings.CellLocation{{
-			Cell: office, Latitude: 45.5, Longitude: -73.25, Radius: 300,
-			Civic:            settings.CivicAddress{Country: "CA", A1: "QC", A3: "Montreal", RD: "Main", HNO: "1"},
-			CivicValidatedAt: &validated,
-		}},
 	}
 }
 
@@ -214,24 +205,8 @@ func TestRoutedByTheNetworkCell(t *testing.T) {
 		t.Errorf("P-Charging-Vector = %q, want the icid and a type 2 orig-ioi", cv)
 	}
 
-	parts, err := got.Content().Split()
-	if err != nil || len(parts) != 2 || parts[0].MediaType() != "application/sdp" || parts[1].MediaType() != pidf.ContentType {
-		t.Fatalf("body parts = %+v, %v, want the SDP and the network PIDF-LO", parts, err)
-	}
-
-	geo := got.Header.Values("Geolocation")
-	if want := "<cid:" + parts[1].ContentID() + ">;loc-src=" + homeDomain; !slices.Equal(geo, []string{want}) {
-		t.Errorf("Geolocation = %q, want %s", geo, want)
-	}
-
-	doc := string(parts[1].Body)
-	for _, want := range []string{
-		">45.5 -73.25</", ">300</", `pdf="unknown">90<`, ">Cell<", ">Montreal<",
-		">Example Mobile<", "@" + homeDomain + "</DataProviderReference>", `entity="pres:001010000000001@` + homeDomain,
-	} {
-		if !strings.Contains(doc, want) {
-			t.Errorf("PIDF-LO lacks %s:\n%s", want, doc)
-		}
+	if got.Content().MediaType() != "application/sdp" || got.Header.Has("Geolocation") {
+		t.Errorf("body %s, Geolocation %q, want the request unchanged", got.Content().MediaType(), got.Header.Values("Geolocation"))
 	}
 
 	ringing := respond(got, 180)
@@ -273,10 +248,6 @@ func TestRoutedToTheDefault(t *testing.T) {
 				t.Errorf("route = %q, want the default route", id)
 			}
 
-			if got.Header.Has("Geolocation") || got.Content().MediaType() != "application/sdp" {
-				t.Errorf("Geolocation %q, body %s, want no network location", got.Header.Values("Geolocation"), got.Content().MediaType())
-			}
-
 			ok := respond(got, 200)
 			h.ibcf.Send(f.Transport, f.Remote, ok)
 
@@ -288,7 +259,7 @@ func TestRoutedToTheDefault(t *testing.T) {
 }
 
 // TS 24.229 clause 5.11.2
-func TestUECellRoutesWithoutANetworkLocation(t *testing.T) {
+func TestRoutedByTheUECell(t *testing.T) {
 	h := newHarness(t, emergencySettings())
 
 	h.send(h.invite("urn:service:sos", withPANI(uePANI)))
@@ -296,40 +267,6 @@ func TestUECellRoutesWithoutANetworkLocation(t *testing.T) {
 	got, _ := h.atIBCF()
 	if id := routeID(t, got); id != officeID {
 		t.Errorf("route = %q, want the Office route", id)
-	}
-
-	if got.Header.Has("Geolocation") {
-		t.Errorf("Geolocation = %q, want no network location from a UE-provided cell", got.Header.Values("Geolocation"))
-	}
-}
-
-// TS 24.229 clause 5.11.2
-func TestUELocationKept(t *testing.T) {
-	h := newHarness(t, emergencySettings())
-
-	ue := sip.NewBodyPart(pidf.ContentType, []byte(`<presence xmlns="urn:ietf:params:xml:ns:pidf" entity="pres:ue@example.org"/>`))
-	ue.SetContentID("ue@example.org")
-
-	h.send(h.invite("urn:service:sos", withPANI(networkPANI), func(r *sip.Request) {
-		r.SetBodies(sip.NewBodyPart("application/sdp", []byte("v=0\r\n")), ue)
-		r.Header.Add("Geolocation", "<cid:ue@example.org>")
-		r.Header.Add("Geolocation-Routing", "no")
-	}))
-
-	got, _ := h.atIBCF()
-
-	parts, err := got.Content().Split()
-	if err != nil || len(parts) != 3 || parts[1].ContentID() != "ue@example.org" {
-		t.Fatalf("body parts = %+v, %v, want the SDP, the UE location and the network location", parts, err)
-	}
-
-	if geo := got.Header.Values("Geolocation"); len(geo) != 2 || geo[0] != "<cid:ue@example.org>" ||
-		!strings.Contains(geo[1], "loc-src="+homeDomain) {
-		t.Errorf("Geolocation = %q, want the UE location first and the network location last", geo)
-	}
-
-	if got.Header.Get("Geolocation-Routing") != "no" {
-		t.Errorf("Geolocation-Routing = %q, want it kept", got.Header.Get("Geolocation-Routing"))
 	}
 }
 

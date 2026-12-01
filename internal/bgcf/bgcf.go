@@ -93,3 +93,23 @@ func (b *BGCF) Trunks(number string) ([]settings.Trunk, error) {
 
 	return trunks, nil
 }
+
+func (b *BGCF) EmergencyTrunks(r settings.EmergencyRoute) []settings.Trunk {
+	s := b.settings()
+
+	var usable, down []settings.Trunk
+
+	for _, id := range r.Trunks {
+		t, ok := s.Trunk(id)
+
+		switch {
+		case !ok || !t.Enabled || !t.Emergency:
+		case settings.StatusOf(b.states, id).Usable():
+			usable = append(usable, t)
+		default:
+			down = append(down, t)
+		}
+	}
+
+	return append(usable, down...)
+}

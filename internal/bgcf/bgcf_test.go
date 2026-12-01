@@ -168,3 +168,22 @@ func TestNumber(t *testing.T) {
 		}
 	}
 }
+
+func TestEmergencyTrunks(t *testing.T) {
+	psap := func(id string, enabled, emergency bool) settings.Trunk {
+		t := trunk(id, enabled)
+		t.Emergency = emergency
+
+		return t
+	}
+
+	b := newBGCF(nil, []settings.Trunk{
+		psap("down", true, true), psap("up", true, true), psap("off", false, true), psap("carrier", true, false),
+		psap("unknown", true, true),
+	}, states{"down": settings.TrunkDown, "up": settings.TrunkUp, "unknown": settings.TrunkUnknown})
+
+	got := ids(b.EmergencyTrunks(settings.EmergencyRoute{Trunks: []string{"down", "off", "carrier", "missing", "up", "unknown"}}))
+	if want := []string{"up", "unknown", "down"}; !slices.Equal(got, want) {
+		t.Errorf("EmergencyTrunks = %q, want %q", got, want)
+	}
+}
