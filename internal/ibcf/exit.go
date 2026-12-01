@@ -160,6 +160,10 @@ func tagOf(req *sip.Request) string {
 
 // RFC 3263 section 4.3
 func (b *IBCF) failover(ctx context.Context, c *call, f b2bua.Failure) *sip.Request {
+	if b.withoutNetworkLocation(ctx, c, f) {
+		return b.attempt(ctx, c)
+	}
+
 	if !f.ServerFailed() {
 		return nil
 	}

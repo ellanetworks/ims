@@ -238,3 +238,67 @@ func between(s, start, end string) string {
 
 	return v
 }
+
+func networkProvided(r *sip.Request) {
+	r.Header.Add("P-Access-Network-Info", "3GPP-E-UTRAN;utran-cell-id-3gpp=0010100010000007;network-provided")
+	r.Header.Add("Geolocation", "<cid:ue@example.org>")
+	r.SetBodies(ua.SDP([]byte("offer-1")), ueLocation())
+}
+
+func badLocation() ua.Reply {
+	return ua.Reply{Code: 424, Header: sip.Header{{Name: "Geolocation-Error", Value: "100"}}}
+}
+
+// RFC 6442 section 4.1
+// RFC 6442 section 4.3
+func TestEmergencyExitBadNetworkLocation(t *testing.T) {
+	s, ecscf := newEmergencyScene(t)
+
+	s.emergencyCall(ecscf, psapRoute, networkProvided)
+
+	first := s.carrier.next("invite").req
+	_ = first.Respond(badLocation())
+
+	again := s.carrier.until("invite").req
+	m := again.Message()
+
+	if got := m.Header.Values("Geolocation"); !slices.Equal(got, []string{"<cid:ue@example.org>"}) {
+		t.Errorf("Geolocation = %q, want only the UE location", got)
+	}
+
+	parts, _ := m.Content().Split()
+
+	var pidfs int
+
+	for _, p := range parts {
+		if p.MediaType() == pidf.ContentType {
+			pidfs++
+		}
+	}
+
+	if pidfs != 1 || len(parts) != 4 || m.Header.CallID() == first.Message().Header.CallID() {
+		t.Errorf("%d parts with %d locations, Call-ID %s, want a new call with only the UE location", len(parts), pidfs, m.Header.CallID())
+	}
+
+	_ = again.Respond(badLocation())
+
+	if res := ecscf.next("failed").res; res == nil || res.StatusCode != 500 {
+		t.Fatalf("final %v, want 500 rather than the 424", res)
+	}
+}
+
+// RFC 6442 section 4.3
+func TestEmergencyExitBadUELocation(t *testing.T) {
+	s, ecscf := newEmergencyScene(t)
+
+	s.emergencyCall(ecscf, psapRoute, func(r *sip.Request) {
+		r.Header.Add("Geolocation", "<cid:ue@example.org>")
+		r.SetBodies(ua.SDP([]byte("offer-1")), ueLocation())
+	})
+
+	_ = s.carrier.next("invite").req.Respond(badLocation())
+
+	if res := ecscf.next("failed").res; res == nil || res.StatusCode != 424 || res.Header.Get("Geolocation-Error") != "100" {
+		t.Fatalf("final %v, want the 424 relayed", res)
+	}
+}

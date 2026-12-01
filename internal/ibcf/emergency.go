@@ -8,6 +8,7 @@ import (
 	"github.com/ellanetworks/ims/internal/emergency"
 	"github.com/ellanetworks/ims/internal/settings"
 	"github.com/ellanetworks/ims/sip"
+	"github.com/ellanetworks/ims/sip/b2bua"
 	"github.com/ellanetworks/ims/sip/pidf"
 	"github.com/ellanetworks/ims/sip/ua"
 	"github.com/ellanetworks/ims/sip/xmltree"
@@ -23,13 +24,25 @@ const anonymousEntity = "pres:anonymous@anonymous.invalid"
 // RFC 6442 section 3.1
 var towardsPSAP = []string{"geolocation", "geolocation-routing", "p-access-network-info"}
 
+// RFC 6442 section 4.3
+// RFC 6442 section 4.4
+var fromPSAP = []string{"geolocation-error"}
+
 type emergencyCall struct {
 	route       settings.EmergencyRoute
 	uncertainty float64
 	asserted    []sip.Address
-	parts       []sip.BodyPart
+	locations   []sip.BodyPart
 	geolocation []string
+	network     *networkLocation
+	located     bool
+	data        []sip.BodyPart
 	callInfo    []string
+}
+
+type networkLocation struct {
+	part        sip.BodyPart
+	geolocation string
 }
 
 // TS 24.229 clause 5.11.2
@@ -130,7 +143,7 @@ func (b *IBCF) additionalData(in *sip.Request, st settings.Settings, asserted []
 
 	for _, p := range parts {
 		if p.MediaType() == pidf.ContentType {
-			e.parts = append(e.parts, p)
+			e.locations = append(e.locations, p)
 		}
 	}
 
@@ -144,9 +157,8 @@ func (b *IBCF) additionalData(in *sip.Request, st settings.Settings, asserted []
 			}
 
 			id := sip.NewContentID(home)
-			e.parts = append(e.parts, emergency.Part(pidf.ContentType, body, id))
-			e.geolocation = append(e.geolocation, "<cid:"+id+">;loc-src="+home)
-			e.uncertainty = loc.Radius
+			e.network = &networkLocation{part: emergency.Part(pidf.ContentType, body, id), geolocation: "<cid:" + id + ">;loc-src=" + home}
+			e.uncertainty, e.located = loc.Radius, true
 		}
 	}
 
@@ -163,7 +175,7 @@ func (b *IBCF) additionalData(in *sip.Request, st settings.Settings, asserted []
 		}
 
 		id := sip.NewContentID(home)
-		e.parts = append(e.parts, emergency.Part(block.contentType, body, id))
+		e.data = append(e.data, emergency.Part(block.contentType, body, id))
 		e.callInfo = append(e.callInfo, "<cid:"+id+">;purpose="+block.purpose)
 	}
 
@@ -222,19 +234,49 @@ func (b *IBCF) toPSAP(c *call, next target, callID, fromTag string) (*sip.Reques
 	out.Header.Add("Contact", b.contact(next.local, next.server.Transport).String())
 	out.Header.Add("Resource-Priority", emergencyPriority)
 
+	parts := append([]sip.BodyPart{ua.SDP(nil)}, e.locations...)
+
 	for _, v := range e.geolocation {
 		out.Header.Add("Geolocation", v)
+	}
+
+	if e.network != nil {
+		out.Header.Add("Geolocation", e.network.geolocation)
+		parts = append(parts, e.network.part)
 	}
 
 	for _, v := range e.callInfo {
 		out.Header.Add("Call-Info", v)
 	}
 
-	out.SetBodies(append([]sip.BodyPart{ua.SDP(nil)}, e.parts...)...)
+	out.SetBodies(append(parts, e.data...)...)
 
 	if err := forwards(in, out); err != nil {
 		return nil, err
 	}
 
 	return out, nil
+}
+
+// RFC 6442 section 4.1
+// RFC 6442 section 4.3
+func (b *IBCF) withoutNetworkLocation(ctx context.Context, c *call, f b2bua.Failure) bool {
+	e := c.exit.emergency
+	if e == nil || e.network == nil || f.Response == nil || f.Response.StatusCode != 424 {
+		return false
+	}
+
+	e.network, e.uncertainty = nil, 0
+
+	b.cfg.Records.Located(c.icid, "", 0)
+	c.route.again()
+
+	c.mu.Lock()
+	c.callID = ""
+	c.mu.Unlock()
+
+	b.log.WarnContext(ctx, "the PSAP rejected the network location: calling again without it",
+		slog.String("route", e.route.Name), slog.String("geolocation_error", f.Response.Header.Get("Geolocation-Error")))
+
+	return true
 }

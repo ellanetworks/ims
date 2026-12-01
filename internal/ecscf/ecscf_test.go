@@ -353,9 +353,56 @@ func TestWithinTheDialog(t *testing.T) {
 		t.Fatalf("got %s with Route %q, want the BYE without routes", fwd.StartLine(), fwd.Header.Values("Route"))
 	}
 
-	h.ibcf.Send(f.Transport, f.Remote, sip.NewResponse(fwd, 200, ""))
+	byeOK := sip.NewResponse(fwd, 200, "")
+	byeOK.Header.Add("P-Asserted-Identity", "<sip:psap@psap.example.org>")
+	h.ibcf.Send(f.Transport, f.Remote, byeOK)
 
-	if res := h.final(); res.StatusCode != 200 {
-		t.Fatalf("got %s, want 200", res.StartLine())
+	if res := h.final(); res.StatusCode != 200 || !slices.Equal(res.Header.Values("P-Asserted-Identity"), []string{"<tel:112>"}) {
+		t.Fatalf("got %s with P-Asserted-Identity %q, want 200 with tel:112", res.StartLine(), res.Header.Values("P-Asserted-Identity"))
+	}
+}
+
+// TS 24.229 clause 5.11.2
+func TestWithinTheDialogFromThePSAP(t *testing.T) {
+	h := newHarness(t, emergencySettings())
+
+	invite := h.invite("urn:service:sos")
+	h.send(invite)
+
+	got, f := h.atIBCF()
+	ok := respond(got, 200)
+	h.ibcf.Send(f.Transport, f.Remote, ok)
+	h.final()
+
+	to, _ := ok.Header.To()
+	from, _ := invite.Header.From()
+
+	bye := siptest.NewRequest("BYE", "sip:"+h.pcscf.Addr().String()+";transport=tcp", sip.TCP, h.ibcf.Addr())
+	bye.Header.Set("Call-ID", invite.Header.CallID())
+	bye.Header.Set("From", to.String())
+	bye.Header.Set("To", from.String())
+	bye.Header.Add("Route", h.route())
+	h.ibcf.Send(sip.TCP, h.ecscf, bye)
+
+	fwd, pf := h.pcscf.RecvRequest()
+	if fwd.Method != "BYE" {
+		t.Fatalf("got %s, want the BYE", fwd.StartLine())
+	}
+
+	byeOK := sip.NewResponse(fwd, 200, "")
+	byeOK.Header.Add("P-Asserted-Identity", "<"+caller+">")
+	h.pcscf.Send(pf.Transport, pf.Remote, byeOK)
+
+	for {
+		res, _ := h.ibcf.RecvResponse()
+		if res.IsProvisional() {
+			continue
+		}
+
+		if !slices.Equal(res.Header.Values("P-Asserted-Identity"), []string{"<" + caller + ">"}) {
+			t.Fatalf("P-Asserted-Identity = %q, want the caller's", res.Header.Values("P-Asserted-Identity"))
+		}
+
+		return
 	}
 }

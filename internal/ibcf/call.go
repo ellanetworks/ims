@@ -249,9 +249,14 @@ func (c *call) cancelled() bool {
 }
 
 // RFC 3261 section 9.2
+// RFC 6442 section 4.1
 func (c *call) final(res *sip.Response, err error) ua.Reply {
 	if c.cancelled() {
 		return ua.Reply{Code: 487}
+	}
+
+	if res != nil && res.StatusCode == 424 && c.exit.emergency != nil && c.exit.emergency.located {
+		return ua.Reply{Code: 500}
 	}
 
 	return final(res, err)
@@ -388,6 +393,8 @@ func (c *call) crosses(_, to *b2bua.Leg, m sip.Message, f sip.Field) bool {
 	case name == "privacy" && c.outbound && m == sip.Message(c.initial):
 		return false
 	case c.exit.emergency != nil && c.towardsTrunk(to) && slices.Contains(towardsPSAP, name):
+		return true
+	case c.exit.emergency != nil && !c.towardsTrunk(to) && slices.Contains(fromPSAP, name):
 		return true
 	case !c.towardsTrunk(to):
 		return c.fromTrunk(name, trusted)

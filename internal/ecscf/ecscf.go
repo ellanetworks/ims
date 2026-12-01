@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/ellanetworks/ims/internal/callrecords"
@@ -128,13 +129,41 @@ func (e *ECSCF) subsequent(ctx context.Context, tx *transaction.ServerTransactio
 		return
 	}
 
+	number, toUE := e.dialledNumber(tx.Request())
+
 	e.forward(ctx, tx, out, to, proxy.Options{OnReply: func(_ context.Context, r proxy.Reply) proxy.Verdict {
-		if r.Response != nil {
-			withoutIOI(r.Response)
+		if res := r.Response; res != nil {
+			withoutIOI(res)
+
+			if toUE {
+				assertNumber(res, number)
+			}
 		}
 
 		return proxy.Relay
 	}})
+}
+
+// TS 24.229 clause 5.11.2
+func (e *ECSCF) dialledNumber(req *sip.Request) (string, bool) {
+	src := req.Flow.Remote
+	if slices.Contains(e.cfg.IBCF, netip.AddrPortFrom(src.Addr().Unmap(), src.Port())) {
+		return "", false
+	}
+
+	l := e.emergencyList(e.cfg.Settings())
+
+	urn := settings.SOSURN
+
+	if to, err := req.Header.To(); err == nil {
+		if m, ok := l.Match(to.URI); ok {
+			urn = m.URN
+		}
+	}
+
+	number, _ := l.Number(urn)
+
+	return number, true
 }
 
 func (e *ECSCF) nextHop(out *sip.Request) (proxy.Target, bool) {
