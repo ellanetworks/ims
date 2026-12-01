@@ -27,6 +27,7 @@ type call struct {
 	rec   *callRecord
 	impi  string
 	owner regKey
+	lent  string
 
 	invite trace.SpanContext
 }
@@ -65,7 +66,7 @@ func (p *PCSCF) unregisteredOrigin(req *sip.Request) bool {
 
 	_, ok := p.ueRegistration(req)
 
-	return !ok
+	return !ok && !p.unregisteredEmergency(req)
 }
 
 // TS 24.229 clause 5.2.6.3.3
@@ -75,6 +76,11 @@ func (p *PCSCF) unregisteredOrigin(req *sip.Request) bool {
 // TS 24.229 clause 5.2.10.4
 func (p *PCSCF) originating(ctx context.Context, tx *transaction.ServerTransaction, req *sip.Request) {
 	reg, ok := p.ueRegistration(req)
+	if !ok && p.unregisteredEmergency(req) {
+		p.unregisteredCall(ctx, tx, req)
+		return
+	}
+
 	if !ok {
 		p.log.DebugContext(ctx, "initial request from an unregistered UE", slog.String("method", req.Method),
 			slog.String("source", req.Flow.Remote.String()))
@@ -383,6 +389,10 @@ func (p *PCSCF) callEvent(c *call) func(context.Context, proxy.DialogEvent) {
 
 		if e.Kind == proxy.EventEnded {
 			p.callEnded(ctx, c)
+
+			if c.lent != "" {
+				p.regs.giveBack(c.lent)
+			}
 		}
 	}
 }

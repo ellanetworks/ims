@@ -30,6 +30,12 @@ func (c *callRecord) emergency(urn string) {
 	}
 }
 
+func (c *callRecord) asserted(ids []string) {
+	if c != nil {
+		c.attempt.Asserted = ids
+	}
+}
+
 func (c *callRecord) open() {
 	if c == nil || c.opened {
 		return

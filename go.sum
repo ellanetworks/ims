@@ -12,6 +12,8 @@ github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSs
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/ellanetworks/core/diameter v0.0.0-20261125133852-58ad1bec9fd9 h1:TRH8yh0pKoRnRcGwuRgXCT2Q24muRu8PYyAZainNvMk=
 github.com/ellanetworks/core/diameter v0.0.0-20261125133852-58ad1bec9fd9/go.mod h1:gskT7CTW6KQlLge0De8okxdR57vW0mKB60QjQwjS18U=
+github.com/ellanetworks/core/diameter v0.0.0-20261201221430-1cfd5f6737e5 h1:0Gw5IY8haeFLSiMVlR32RQY0Eh6HczXkTdmA31G7U1U=
+github.com/ellanetworks/core/diameter v0.0.0-20261201221430-1cfd5f6737e5/go.mod h1:jBZzkfmuQx6qQwzL3e1vfZDkTl/8dIxof+YWns5T1bg=
 github.com/ellanetworks/core/nas v0.0.0-20261125133852-58ad1bec9fd9 h1:FR5FoYEMjZLK+5/XPlAK4j9l3g3f2p9pYG1IFuScjCw=
 github.com/ellanetworks/core/nas v0.0.0-20261125133852-58ad1bec9fd9/go.mod h1:+m1zZW4SV5qyBNZeVupiMMaP+7eXCd6EcHzHeEY2qsM=
 github.com/ellanetworks/core/sctp v0.0.0-20261125133852-58ad1bec9fd9 h1:KODS9ktiH9JOoeLIi62hLVfOkjxLN5fVhAlhkAoQn1k=

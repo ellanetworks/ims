@@ -167,6 +167,7 @@ func (c *Client) Close() {
 type Result struct {
 	URI          string
 	Features     SupportedFeatures
+	UEIDs        []UEIdentityInfo
 	Notification *EventsNotification
 	BodyErr      error
 }
@@ -544,6 +545,18 @@ func (r *response) result(create bool) Result {
 		}
 
 		out.Features = f
+
+		if body.AscRespData != nil {
+			var resp struct {
+				UEIDs []UEIdentityInfo `json:"ueIds"`
+			}
+
+			if err := json.Unmarshal(body.AscRespData, &resp); err != nil {
+				errs = append(errs, fmt.Errorf("ascRespData: %w", err))
+			} else {
+				out.UEIDs = resp.UEIDs
+			}
+		}
 	}
 
 	if len(errs) > 0 {

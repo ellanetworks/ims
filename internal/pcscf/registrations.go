@@ -106,6 +106,7 @@ type registrations struct {
 	causes   map[regKey]trace.SpanContext
 	retired  map[string]retired
 	pending  map[regKey]retired
+	lent     map[string]flow
 }
 
 func newRegistrations(ctx context.Context, store RegistrationStore, clock Clock, grace time.Duration, logger *slog.Logger,
@@ -126,6 +127,7 @@ func newRegistrations(ctx context.Context, store RegistrationStore, clock Clock,
 		causes:   make(map[regKey]trace.SpanContext),
 		retired:  make(map[string]retired),
 		pending:  make(map[regKey]retired),
+		lent:     make(map[string]flow),
 	}
 }
 
@@ -588,6 +590,10 @@ func (rs *registrations) flow(token string) (flow, bool) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 
+	if f, ok := rs.lent[token]; ok {
+		return f, true
+	}
+
 	if r, ok := rs.byToken[token]; ok && r.ExpiresAt.Add(rs.grace).After(rs.clock.Now()) {
 		return flowOf(r), true
 	}
@@ -603,6 +609,23 @@ func (rs *registrations) flow(token string) (flow, bool) {
 	}
 
 	return ret.f, true
+}
+
+// TS 24.229 clause 5.2.10.2
+func (rs *registrations) lend(f flow) string {
+	token := strings.ToLower(rand.Text())
+
+	rs.mu.Lock()
+	rs.lent[token] = f
+	rs.mu.Unlock()
+
+	return token
+}
+
+func (rs *registrations) giveBack(token string) {
+	rs.mu.Lock()
+	delete(rs.lent, token)
+	rs.mu.Unlock()
 }
 
 func (f flow) key() regKey {

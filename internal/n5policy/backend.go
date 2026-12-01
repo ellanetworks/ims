@@ -233,6 +233,10 @@ func (b *Backend) Authorize(ctx context.Context, id, ref string, r policy.Reques
 			req.SuppFeat = locationFeatures
 		}
 
+		if r.Identities {
+			req.AFReqData = n5.AFRequestedUEIdentity
+		}
+
 		ue(&req, r.UE)
 
 		return b.create(ctx, id, &req, next, r.Location)
@@ -345,6 +349,10 @@ func (b *Backend) create(ctx context.Context, id string, req *n5.AppSessionConte
 	b.keep(id, res.URI, res.Features, next)
 
 	g := policy.Grant{Ref: res.URI}
+
+	if req.AFReqData == n5.AFRequestedUEIdentity {
+		g.Identities = identities(res.UEIDs)
+	}
 
 	if wantLocation && res.Notification != nil {
 		g.LocationUnsupported = locationUnsupported(res.Notification)
@@ -513,4 +521,32 @@ func digits(s string) bool {
 	}
 
 	return true
+}
+
+// TS 29.514 clause 4.2.2.18
+// TS 29.571 clause 5.3.2
+func identities(ids []n5.UEIdentityInfo) *policy.Identities {
+	var out policy.Identities
+
+	for _, id := range ids {
+		if v, ok := strings.CutPrefix(id.GPSI, "msisdn-"); ok {
+			out.MSISDN = v
+		}
+
+		if v, ok := strings.CutPrefix(id.SUPI, "imsi-"); ok {
+			out.IMSI = v
+		}
+
+		for _, prefix := range []string{"imeisv-", "imei-"} {
+			if v, ok := strings.CutPrefix(id.PEI, prefix); ok {
+				out.IMEI = v
+			}
+		}
+	}
+
+	if out == (policy.Identities{}) {
+		return nil
+	}
+
+	return &out
 }

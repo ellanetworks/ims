@@ -17,6 +17,7 @@ type AppSessionContext struct {
 type AppSessionContextReqData struct {
 	AFAppID       string                    `json:"afAppId,omitempty"`
 	AFChargID     string                    `json:"afChargId,omitempty"`
+	AFReqData     AFRequestedData           `json:"afReqData,omitempty"`
 	DNN           string                    `json:"dnn,omitempty"`
 	EvSubsc       *EventsSubscReqData       `json:"evSubsc,omitempty"`
 	MedComponents map[string]MediaComponent `json:"medComponents,omitempty"`
@@ -34,7 +35,20 @@ type AppSessionContextReqData struct {
 
 // TS 29.514 clause 5.6.2.4
 type AppSessionContextRespData struct {
+	UEIDs    []UEIdentityInfo  `json:"ueIds,omitempty"`
 	SuppFeat SupportedFeatures `json:"suppFeat,omitempty"`
+}
+
+// TS 29.514 clause 5.6.3.18
+type AFRequestedData string
+
+const AFRequestedUEIdentity AFRequestedData = "UE_IDENTITY"
+
+// TS 29.514 clause 5.6.2.31
+type UEIdentityInfo struct {
+	GPSI string `json:"gpsi,omitempty"`
+	PEI  string `json:"pei,omitempty"`
+	SUPI string `json:"supi,omitempty"`
 }
 
 // TS 29.514 clause 5.6.2.5

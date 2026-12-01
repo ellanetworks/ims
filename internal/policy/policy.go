@@ -114,6 +114,7 @@ type Request struct {
 	Service     string
 	ServiceURN  string
 	Location    bool
+	Identities  bool
 	Components  []MediaComponent
 	Subscribers []Subscriber
 	Forking     Forking
@@ -133,6 +134,16 @@ type Grant struct {
 
 	Location            *Location
 	LocationUnsupported bool
+
+	Identities *Identities
+}
+
+// TS 29.214 clause A.5
+// TS 29.514 clause B.5
+type Identities struct {
+	MSISDN string
+	IMSI   string
+	IMEI   string
 }
 
 // TS 29.061 clause 16.4.7.2

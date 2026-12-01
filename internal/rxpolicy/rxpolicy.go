@@ -315,6 +315,10 @@ func (b *Backend) Authorize(ctx context.Context, id, ref string, r policy.Reques
 		requestLocation(&aar)
 	}
 
+	if r.Identities {
+		aar.AFRequestedData = rx.AFRequestedEPCLevelIdentities
+	}
+
 	framed(&aar, r.UE)
 
 	if r.Initial {
@@ -354,7 +358,37 @@ func (b *Backend) Authorize(ctx context.Context, id, ref string, r policy.Reques
 	g := policy.Grant{Ref: next, Charging: AnswerCharging(a)}
 	g.LocationUnsupported = r.Location && a.NetLocAccessSupport != nil && *a.NetLocAccessSupport == rx.NetLocAccessNotSupported
 
+	if r.Identities {
+		g.Identities = identities(a)
+	}
+
 	return g, nil
+}
+
+// TS 29.214 clause A.5
+// TS 29.214 clause 5.3.50
+// RFC 8506 section 8.50
+func identities(a rx.AAAnswer) *policy.Identities {
+	var ids policy.Identities
+
+	for _, s := range a.SubscriptionIDs {
+		switch s.Type {
+		case rx.SubscriptionIDE164:
+			ids.MSISDN = s.Data
+		case rx.SubscriptionIDIMSI:
+			ids.IMSI = s.Data
+		}
+	}
+
+	if u := a.UserEquipmentInfo; u != nil && u.Type == rx.UserEquipmentIMEISV {
+		ids.IMEI = string(u.Value)
+	}
+
+	if ids == (policy.Identities{}) {
+		return nil
+	}
+
+	return &ids
 }
 
 const serviceURNPrefix = "urn:service:"

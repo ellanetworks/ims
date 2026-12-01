@@ -44,6 +44,7 @@ type callPolicy struct {
 	service    string
 	serviceURN string
 	located    chan *policy.Location
+	identify   bool
 
 	call   *call
 	dialog *proxy.Dialog
@@ -61,6 +62,7 @@ type callPolicy struct {
 	priority   *policy.MCPTTPriority
 	granted    *policy.MCPTTPriority
 	charging   string
+	ids        *policy.Identities
 	access     policy.Access
 	loss       transaction.Timer
 	lost       []uint32
@@ -83,6 +85,24 @@ func (cr *callPolicy) emergency(urn string) {
 	if cr != nil {
 		cr.serviceURN, cr.located = urn, make(chan *policy.Location, 1)
 	}
+}
+
+// TS 24.229 clause 5.2.10.2
+func (cr *callPolicy) unregistered() {
+	if cr != nil {
+		cr.identify = true
+	}
+}
+
+func (cr *callPolicy) networkIdentities() *policy.Identities {
+	if cr == nil {
+		return nil
+	}
+
+	cr.mu.Lock()
+	defer cr.mu.Unlock()
+
+	return cr.ids
 }
 
 func (cr *callPolicy) deliver(loc *policy.Location) {
@@ -615,6 +635,7 @@ func (p *PCSCF) callAARBy(ctx context.Context, c *call, d *proxy.Dialog, job *an
 		Service:     service,
 		ServiceURN:  cr.serviceURN,
 		Location:    locating,
+		Identities:  locating && cr.identify,
 		Components:  components,
 		Subscribers: subscribers(cr.identities),
 		Forking:     fork,
@@ -699,6 +720,10 @@ func (p *PCSCF) callAARBy(ctx context.Context, c *call, d *proxy.Dialog, job *an
 	cr.components = slices.DeleteFunc(slices.Clone(components), func(m policy.MediaComponent) bool { return m.Status == policy.FlowRemoved })
 	cr.granted = priority
 	cr.chargingLocked(res.grant.Charging)
+
+	if res.grant.Identities != nil {
+		cr.ids = res.grant.Identities
+	}
 
 	cr.mu.Unlock()
 

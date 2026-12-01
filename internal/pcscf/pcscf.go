@@ -18,6 +18,7 @@ import (
 	"github.com/ellanetworks/ims/internal/ipsec"
 	"github.com/ellanetworks/ims/internal/policy"
 	"github.com/ellanetworks/ims/internal/regmetrics"
+	"github.com/ellanetworks/ims/internal/settings"
 	"github.com/ellanetworks/ims/internal/tracing"
 	"github.com/ellanetworks/ims/internal/trust"
 	"github.com/ellanetworks/ims/sip"
@@ -72,6 +73,7 @@ type Config struct {
 	RefusingRegistrations func() bool
 
 	Emergency func() emergency.List
+	HomePLMN  func() settings.PLMN
 
 	Fallback transaction.Handler
 	Clock    Clock

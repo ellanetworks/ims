@@ -18,6 +18,7 @@ import (
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/imsxml"
 	"github.com/ellanetworks/ims/sip/pidf"
+	"github.com/ellanetworks/ims/sip/ua"
 	"github.com/ellanetworks/ims/testue"
 	"github.com/ellanetworks/ims/ue"
 )
@@ -325,4 +326,83 @@ func between(s, start, end string) string {
 	v, _, _ := strings.Cut(rest, end)
 
 	return v
+}
+
+const (
+	unregisteredIMSI   = "001010000000009"
+	unregisteredMSISDN = "15550009"
+	unregisteredIMEISV = "3569380356438901"
+)
+
+var unregisteredUE = n5.UEIdentityInfo{
+	SUPI: "imsi-" + unregisteredIMSI, GPSI: "msisdn-" + unregisteredMSISDN, PEI: "imeisv-" + unregisteredIMEISV,
+}
+
+func (s *scene) unregisteredPhone(i int) *carrier {
+	s.t.Helper()
+
+	var phone *carrier
+
+	s.host(i).ns.Do(func() { phone = newCarrier(s.t, netip.AddrPortFrom(ueAddrsAt(i)[0].Addr(), 5060)) })
+
+	return phone
+}
+
+// TS 24.229 clause 5.1.6.8.2
+func (c *carrier) anonymousEmergencyCall() *ua.Outgoing {
+	c.t.Helper()
+
+	pcscf := netip.AddrPortFrom(imsAddrs[0].Addr(), pcscfPort)
+
+	req := sip.NewRequest("INVITE", sip.URI{Scheme: "urn", Opaque: "service:sos"})
+	req.Header.Add("Route", "<sip:"+pcscf.String()+";lr>")
+	req.Header.Add("From", "<sip:anonymous@anonymous.invalid>")
+	req.Header.Add("To", "<urn:service:sos>")
+	req.Header.Add("Contact", `<sip:`+c.addr.String()+`>;+sip.instance="<urn:gsma:imei:35693803-564389-0>"`)
+	ip := c.addr.Addr().String()
+	req.SetBodies(ua.SDP([]byte("v=0\r\no=- 1 1 IN IP4 " + ip + "\r\ns=-\r\nc=IN IP4 " + ip +
+		"\r\nt=0 0\r\nm=audio 4000 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\n")))
+
+	o, err := c.a.Invite(context.Background(), req, c.handler())
+	if err != nil {
+		c.t.Fatal(err)
+	}
+
+	return o
+}
+
+// TS 24.229 clause 5.2.10.2
+// TS 23.167 clause 7.4
+func TestUnregisteredEmergencyCallToThePSAP(t *testing.T) {
+	for name, iface := range map[string]string{"Rx": policyRx, "N5": policyN5} {
+		t.Run(name, func(t *testing.T) {
+			s, psap := newPSAPScene(t, iface)
+			phone := s.unregisteredPhone(3)
+
+			phone.anonymousEmergencyCall()
+
+			in := psap.next("invite").req
+			m := in.Message()
+
+			want := []string{"<tel:+" + unregisteredMSISDN + ">", "<sip:" + unregisteredIMSI + "@ims.mnc001.mcc001.3gppnetwork.org>"}
+			if got := m.Header.Values("P-Asserted-Identity"); !slices.Equal(got, want) {
+				t.Errorf("P-Asserted-Identity %q, want %q", got, want)
+			}
+
+			if m.URI.String() != settings.SOSURN || len(m.Header.Values("Geolocation")) != 1 {
+				t.Errorf("Request-URI %s, Geolocation %q, want the URN and the network location", m.URI, m.Header.Values("Geolocation"))
+			}
+
+			answerWithOffer(t, in)
+
+			e := phone.next("established")
+			psap.next("established")
+
+			if err := e.s.Bye(s.ctx(), ua.Change{}, nil); err != nil {
+				t.Fatalf("Bye: %v", err)
+			}
+
+			psap.next("bye")
+		})
+	}
 }

@@ -55,6 +55,8 @@ type Config struct {
 	Location   *n5.UserLocation
 	UETimeZone string
 
+	UEIdentity *n5.UEIdentityInfo
+
 	Logger *slog.Logger
 }
 
@@ -706,6 +708,11 @@ func (p *PCF) create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	features := c.SuppFeat.Intersect(p.cfg.Features)
+	resp := n5.AppSessionContextRespData{SuppFeat: features}
+
+	if p.cfg.UEIdentity != nil && c.AFReqData == n5.AFRequestedUEIdentity && emergencyURN(c.ServURN) && features.Has(n5.FeatureIMSSBI) {
+		resp.UEIDs = []n5.UEIdentityInfo{*p.cfg.UEIdentity}
+	}
 
 	p.mu.Lock()
 	p.sessions[id] = &appSession{id: id, doc: raw.AscReqData}
@@ -714,7 +721,7 @@ func (p *PCF) create(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Location", req.URI)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"ascReqData":  raw.AscReqData,
-		"ascRespData": n5.AppSessionContextRespData{SuppFeat: features},
+		"ascRespData": resp,
 		"evsNotif":    evs,
 	})
 }
@@ -1190,4 +1197,9 @@ func (p *PCF) abandonedAnswers() int {
 	defer p.mu.Unlock()
 
 	return p.abandoned
+}
+
+// TS 29.514 clause 4.2.2.18
+func emergencyURN(urn string) bool {
+	return urn == "sos" || strings.HasPrefix(urn, "sos.")
 }

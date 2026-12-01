@@ -254,6 +254,10 @@ func startSIP(ctx context.Context, cfg config.Config, st settings.Settings, live
 		Emergency: func() emergency.List {
 			return emergency.NewList(live().Emergency, homeDomains)
 		},
+		HomePLMN: func() settings.PLMN {
+			o := live().Operator
+			return settings.PLMN{MCC: o.MCC, MNC: o.MNC}
+		},
 		Fallback: ph,
 		Logger:   logger,
 	})

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -33,6 +34,9 @@ type Config struct {
 	UEs []netip.Addr
 
 	Location *rx.UserLocation
+
+	Identities []rx.SubscriptionID
+	IMEISV     string
 
 	Logger *slog.Logger
 }
@@ -236,6 +240,14 @@ func (p *PCRF) aa(ctx context.Context, c *diameter.Conn, req *diameter.Message) 
 	}
 
 	a.Class = [][]byte{[]byte(session)}
+
+	if aar.AFRequestedData&rx.AFRequestedEPCLevelIdentities != 0 && emergencyURN(aar.ServiceURN) {
+		a.SubscriptionIDs = p.cfg.Identities
+
+		if p.cfg.IMEISV != "" {
+			a.UserEquipmentInfo = &rx.UserEquipmentInfo{Type: rx.UserEquipmentIMEISV, Value: []byte(p.cfg.IMEISV)}
+		}
+	}
 
 	p.mu.Lock()
 	p.sessions[session] = true
@@ -476,4 +488,9 @@ func imsAddresses(a netip.Addr) []netip.Addr {
 	}
 
 	return []netip.Addr{a}
+}
+
+// TS 29.214 clause A.5
+func emergencyURN(urn string) bool {
+	return urn == "sos" || strings.HasPrefix(urn, "sos.")
 }
