@@ -237,6 +237,8 @@ This path sets the display name of a member.
 
 ## Drain a Member
 
+This path takes a member out of service before maintenance, or returns it to service.
+
 | Method | Path                                       |
 | ------ | ------------------------------------------ |
 | POST   | `/api/v1/cluster/members/{node_id}/drain`  |

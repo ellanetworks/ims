@@ -279,7 +279,7 @@ This path changes how long call records are kept, from their next pruning.
 | Field  | Type | Required | Description |
 | ------ | ---- | -------- | ----------- |
 | `days` | int  | Yes      | 1–3650. |
-| `emergency_days` | int | Yes | 1–3650. Default 731. A US mobile operator must keep emergency call records at least 730 days (47 CFR § 9.10(k)). |
+| `emergency_days` | int | Yes | 1–3650. Default 731. |
 
 ### Sample Request
 

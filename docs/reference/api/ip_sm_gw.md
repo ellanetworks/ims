@@ -99,6 +99,8 @@ This path returns the SMS routes, ordered by identifier. An SMS route sends the 
 
 ## Get an SMS Route
 
+This path returns an SMS route.
+
 | Method | Path                           |
 | ------ | ------------------------------ |
 | GET    | `/api/v1/ip-sm-gw/routes/{id}` |
@@ -106,6 +108,8 @@ This path returns the SMS routes, ordered by identifier. An SMS route sends the 
 The response has the fields of [List SMS Routes](#list-sms-routes).
 
 ## Create an SMS Route
+
+This path creates an SMS route.
 
 | Method | Path                      |
 | ------ | ------------------------- |
@@ -135,6 +139,8 @@ The response has the fields of [List SMS Routes](#list-sms-routes).
 
 ## Update an SMS Route
 
+This path replaces an SMS route.
+
 | Method | Path                           |
 | ------ | ------------------------------ |
 | PUT    | `/api/v1/ip-sm-gw/routes/{id}` |
@@ -142,6 +148,8 @@ The response has the fields of [List SMS Routes](#list-sms-routes).
 The request body and response codes are those of [Create an SMS Route](#create-an-sms-route).
 
 ## Delete an SMS Route
+
+This path deletes an SMS route.
 
 | Method | Path                           |
 | ------ | ------------------------------ |

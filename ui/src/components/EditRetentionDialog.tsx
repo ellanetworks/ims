@@ -86,7 +86,7 @@ export default function EditRetentionDialog({
         error={!validEmergency}
         helperText={
           validEmergency
-            ? "Emergency call records older than this are deleted. A US mobile operator must keep them at least 730 days."
+            ? "Emergency call records older than this are deleted."
             : `A whole number of days, ${MIN_DAYS} to ${MAX_DAYS}.`
         }
         slotProps={{ htmlInput: { min: MIN_DAYS, max: MAX_DAYS, step: 1 } }}

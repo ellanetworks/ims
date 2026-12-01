@@ -23,7 +23,7 @@ A SIP trunk connects Ella IMS to a carrier, for calls to and from numbers outsid
 2. Ella IMS takes the route with the longest matching prefix, else the default route.
 3. It tries the route's trunks in order, skipping those that are down or disabled.
 
-Short codes never go to a trunk.
+Short codes never go to a trunk. Emergency calls go to emergency trunks instead, chosen by the caller's cell: see [Emergency Calls](emergency_calls.md).
 
 ## Calls in
 
@@ -43,7 +43,6 @@ Ella IMS sends OPTIONS requests to each trunk. A trunk that stops answering is d
 
 ## Not supported
 
-- Emergency calls
 - Video, fax and messages
 - Registration with the carrier
 - SRTP

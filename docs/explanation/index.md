@@ -8,4 +8,5 @@ These explanations provide context on how Ella IMS works.
 - [Push-to-Talk](push_to_talk.md)
 - [SMS over IP](sms_over_ip.md)
 - [SIP Trunks](sip_trunks.md)
+- [Emergency Calls](emergency_calls.md)
 - [High Availability](high_availability.md)

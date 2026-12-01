@@ -6,6 +6,8 @@ description: RESTful API reference for the emergency call settings, emergency ro
 
 ## Get the Emergency Settings
 
+This path returns the emergency call settings.
+
 | Method | Path                |
 | ------ | ------------------- |
 | GET    | `/api/v1/emergency` |
@@ -90,6 +92,8 @@ The response is the same as for [Get the Emergency Settings](#get-the-emergency-
 
 ## List the Emergency Routes
 
+This path returns the emergency routes, which choose the PSAP trunks of a call.
+
 | Method | Path                       |
 | ------ | -------------------------- |
 | GET    | `/api/v1/emergency-routes` |
@@ -124,6 +128,8 @@ A route without `cell` is the default route. A call takes the route of its cell,
 
 ## Get an Emergency Route
 
+This path returns an emergency route.
+
 | Method | Path                            |
 | ------ | ------------------------------- |
 | GET    | `/api/v1/emergency-routes/{id}` |
@@ -131,6 +137,8 @@ A route without `cell` is the default route. A call takes the route of its cell,
 The response is one item of [List the Emergency Routes](#list-the-emergency-routes).
 
 ## Create or Update an Emergency Route
+
+This path creates an emergency route, or replaces one.
 
 | Method | Path                            |
 | ------ | ------------------------------- |
@@ -149,6 +157,8 @@ No two routes may cover the same cell, and there is at most one default route (4
 
 ## Delete an Emergency Route
 
+This path deletes an emergency route.
+
 | Method | Path                            |
 | ------ | ------------------------------- |
 | DELETE | `/api/v1/emergency-routes/{id}` |
@@ -156,6 +166,8 @@ No two routes may cover the same cell, and there is at most one default route (4
 Deleting the last usable default route while emergency calls are enabled gets 409.
 
 ## List the Cell Locations
+
+This path returns the cell locations, which emergency calls carry to the PSAP.
 
 | Method | Path                     |
 | ------ | ------------------------ |
@@ -184,11 +196,15 @@ Deleting the last usable default route while emergency calls are enabled gets 40
 
 ## Get a Cell Location
 
+This path returns a cell location.
+
 | Method | Path                          |
 | ------ | ----------------------------- |
 | GET    | `/api/v1/cell-locations/{id}` |
 
 ## Create or Update a Cell Location
+
+This path creates the location of a cell, or replaces it.
 
 | Method | Path                          |
 | ------ | ----------------------------- |
@@ -209,6 +225,8 @@ Deleting the last usable default route while emergency calls are enabled gets 40
 A cell has at most one location (409). At most 50000 locations.
 
 ## Delete a Cell Location
+
+This path deletes a cell location.
 
 | Method | Path                          |
 | ------ | ----------------------------- |

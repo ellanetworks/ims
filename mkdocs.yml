@@ -118,6 +118,7 @@ nav:
     - Push-to-Talk: explanation/push_to_talk.md
     - SMS over IP: explanation/sms_over_ip.md
     - SIP Trunks: explanation/sip_trunks.md
+    - Emergency Calls: explanation/emergency_calls.md
     - High Availability: explanation/high_availability.md
 plugins:
   - search
