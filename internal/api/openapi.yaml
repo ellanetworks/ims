@@ -749,6 +749,11 @@ paths:
           schema:
             type: string
             format: date-time
+        - name: emergency
+          in: query
+          description: Only emergency calls.
+          schema:
+            type: boolean
         - name: outcome
           in: query
           description: Outcomes to include.
@@ -825,6 +830,11 @@ paths:
           schema:
             type: string
             format: date-time
+        - name: emergency
+          in: query
+          description: Only emergency calls.
+          schema:
+            type: boolean
         - name: outcome
           in: query
           description: Outcomes to include.
@@ -4420,6 +4430,30 @@ components:
         out_trunk_name:
           type: string
           description: Name of that SIP trunk at the time of the call.
+        emergency:
+          $ref: "#/components/schemas/EmergencyCall"
+
+    EmergencyCall:
+      type: object
+      description: Present for an emergency call. Kept at least 731 days (47 CFR § 9.10(k)).
+      required: [service_urn]
+      properties:
+        service_urn:
+          type: string
+          description: Emergency service URN the call was routed as.
+        cell:
+          type: string
+          description: Serving cell, MCC-MNC-cell identity. Absent when no cell was reported.
+        route:
+          type: string
+          description: Name of the emergency route at the time of the call.
+        location_method:
+          type: string
+          enum: [Cell]
+          description: Method of the location the network sent to the PSAP. Absent when it sent none.
+        location_uncertainty_m:
+          type: number
+          description: Radius of that location at 90 % confidence, in metres.
 
     CallRecordRetention:
       type: object

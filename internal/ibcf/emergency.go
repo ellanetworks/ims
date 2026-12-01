@@ -25,6 +25,7 @@ var towardsPSAP = []string{"geolocation", "geolocation-routing", "p-access-netwo
 
 type emergencyCall struct {
 	route       settings.EmergencyRoute
+	uncertainty float64
 	asserted    []sip.Address
 	parts       []sip.BodyPart
 	geolocation []string
@@ -69,6 +70,10 @@ func (b *IBCF) emergencyExit(ctx context.Context, r *ua.Request, privacy sip.Pri
 
 	e.route = route
 
+	if e.uncertainty > 0 {
+		b.cfg.Records.Located(icidOf(in.Header), emergency.MethodCell, e.uncertainty)
+	}
+
 	x := exit{number: in.URI, privacy: privacy, emergency: e}
 
 	if len(asserted) > 0 {
@@ -85,7 +90,7 @@ func (b *IBCF) emergencyExit(ctx context.Context, r *ua.Request, privacy sip.Pri
 	}
 
 	b.log.InfoContext(ctx, "emergency call to the PSAP trunks", slog.String("route", route.Name), slog.Int("trunks", len(trunks)),
-		slog.Bool("network_location", len(e.geolocation) > len(in.Header.Values("Geolocation"))))
+		slog.Bool("network_location", e.uncertainty > 0))
 
 	return trunks, x, true
 }
@@ -141,6 +146,7 @@ func (b *IBCF) additionalData(in *sip.Request, st settings.Settings, asserted []
 			id := sip.NewContentID(home)
 			e.parts = append(e.parts, emergency.Part(pidf.ContentType, body, id))
 			e.geolocation = append(e.geolocation, "<cid:"+id+">;loc-src="+home)
+			e.uncertainty = loc.Radius
 		}
 	}
 

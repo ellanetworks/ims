@@ -350,7 +350,7 @@ func TestPruneCallRecords(t *testing.T) {
 
 	before := callT0.Add(time.Duration(callRecordBatch+2) * time.Second)
 
-	deleted, err := d.PruneCallRecords(t.Context(), before, n)
+	deleted, err := d.PruneCallRecords(t.Context(), before, before, n)
 	if err != nil {
 		t.Fatalf("PruneCallRecords: %v", err)
 	}
@@ -359,7 +359,7 @@ func TestPruneCallRecords(t *testing.T) {
 		t.Fatalf("deleted %d, want %d", deleted, callRecordBatch+2)
 	}
 
-	if deleted, err = d.PruneCallRecords(t.Context(), before, 3); err != nil || deleted != 5 {
+	if deleted, err = d.PruneCallRecords(t.Context(), before, before, 3); err != nil || deleted != 5 {
 		t.Fatalf("PruneCallRecords = %d, %v; want 5 deleted", deleted, err)
 	}
 
@@ -370,6 +370,29 @@ func TestPruneCallRecords(t *testing.T) {
 
 	if want := records[n-3:]; total != 3 || ids(got) != idsOf([]*CallRecord{want[2], want[1], want[0]}) {
 		t.Fatalf("left %s, want the 3 newest", ids(got))
+	}
+}
+
+// 47 CFR 9.10(k)
+func TestPruneKeepsEmergencyRecords(t *testing.T) {
+	d := openTestDB(t)
+
+	old, older := attempt("OLD", callT0), attempt("OLDER", callT0)
+	older.Emergency = &EmergencyCall{ServiceURN: "urn:service:sos"}
+	recent := attempt("RECENT", callT0.Add(time.Hour))
+	recent.Emergency = &EmergencyCall{
+		ServiceURN: "urn:service:sos", Cell: "001-01-0000007", Route: "Default", LocationMethod: "Cell", LocationUncertainty: 300,
+	}
+
+	saveCalls(t, d, old, older, recent)
+
+	if deleted, err := d.PruneCallRecords(t.Context(), callT0.Add(2*time.Hour), callT0.Add(time.Minute), 0); err != nil || deleted != 2 {
+		t.Fatalf("PruneCallRecords = %d, %v; want the normal record and the emergency record past its retention", deleted, err)
+	}
+
+	got, total, err := d.ListCallRecords(t.Context(), CallRecordFilter{Emergency: true}, 1, 25)
+	if err != nil || total != 1 || got[0].ICID != "RECENT" || *got[0].Emergency != *recent.Emergency {
+		t.Fatalf("ListCallRecords = %+v, %d, %v; want the recent emergency record, kept beyond the row limit", got, total, err)
 	}
 }
 

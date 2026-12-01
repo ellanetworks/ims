@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -48,6 +49,7 @@ type Config struct {
 
 type Attempt struct {
 	ICID       string
+	ServiceURN string
 	CallID     string
 	RequestURI string
 	IMPI       string
@@ -204,6 +206,11 @@ func (r *Recorder) Attempt(a Attempt) {
 		RequestedParty: a.RequestURI, RequestedAt: r.clock.Now(), InTrunk: a.InTrunk, InTrunkName: trunkName(a.InTrunk, a.InName),
 		NodeID: r.nodeID,
 	}}
+
+	if a.ServiceURN != "" {
+		c.rec.Emergency = &db.EmergencyCall{ServiceURN: a.ServiceURN}
+	}
+
 	r.calls[a.ICID] = c
 	r.metrics.active.Inc()
 
@@ -257,6 +264,29 @@ func (r *Recorder) Routed(icid string, rt Routing) {
 	r.update(icid, func(c *call, _ time.Time) bool {
 		c.rec.CallingParty = asserted
 		c.rec.CalledParty = rt.RequestURI
+
+		return false
+	})
+}
+
+// 47 CFR 9.10(k)
+func (r *Recorder) EmergencyRoute(icid, cell, route string) {
+	r.update(icid, func(c *call, _ time.Time) bool {
+		if c.rec.Emergency != nil {
+			c.rec.Emergency.Cell, c.rec.Emergency.Route = cell, route
+		}
+
+		return false
+	})
+}
+
+// 47 CFR 9.10(j)
+// 47 CFR 9.10(k)
+func (r *Recorder) Located(icid, method string, uncertainty float64) {
+	r.update(icid, func(c *call, _ time.Time) bool {
+		if c.rec.Emergency != nil {
+			c.rec.Emergency.LocationMethod, c.rec.Emergency.LocationUncertainty = method, uncertainty
+		}
 
 		return false
 	})
@@ -441,7 +471,7 @@ func (r *Recorder) endLocked(c *call, code int, by db.CallParty, now time.Time) 
 
 	c.rec.EndedBy = by
 	c.rec.Outcome = Outcome(c.rec.SIPStatus, by, c.rec.Alerted)
-	r.metrics.calls.WithLabelValues(string(c.rec.Outcome)).Inc()
+	r.metrics.calls.WithLabelValues(string(c.rec.Outcome), strconv.FormatBool(c.rec.Emergency != nil)).Inc()
 }
 
 func (r *Recorder) changeLocked(c *call) {
@@ -614,6 +644,11 @@ func (r *Recorder) save() (more bool, err error) {
 		rec := c.rec
 		rec.CallingParty, rec.Media, rec.Codecs = slices.Clone(rec.CallingParty), slices.Clone(rec.Media),
 			slices.Clone(rec.Codecs)
+
+		if e := rec.Emergency; e != nil {
+			copied := *e
+			rec.Emergency = &copied
+		}
 
 		batch = append(batch, c)
 		records = append(records, &rec)

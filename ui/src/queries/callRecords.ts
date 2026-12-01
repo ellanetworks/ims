@@ -58,6 +58,16 @@ export interface CallRecord {
   in_trunk_name?: string;
   out_trunk_id?: string;
   out_trunk_name?: string;
+  emergency?: EmergencyCall;
+}
+
+// 47 CFR 9.10(k)
+export interface EmergencyCall {
+  service_urn: string;
+  cell?: string;
+  route?: string;
+  location_method?: string;
+  location_uncertainty_m?: number;
 }
 
 export interface ListCallRecordsParams extends PageParams {
@@ -65,6 +75,7 @@ export interface ListCallRecordsParams extends PageParams {
   start?: string;
   end?: string;
   outcomes?: CallOutcome[];
+  emergency?: boolean;
 }
 
 export type CallRecordCounts = Record<CallOutcome, number>;
@@ -84,6 +95,7 @@ export const listCallRecords = (
       start: params.start,
       end: params.end,
       outcome: params.outcomes,
+      emergency: params.emergency ? "true" : undefined,
     }),
   );
 

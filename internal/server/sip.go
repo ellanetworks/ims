@@ -317,6 +317,7 @@ func startSIP(ctx context.Context, cfg config.Config, st settings.Settings, live
 			Trust:    pcscfDomain,
 			IBCF:     s.bound(roleIBCF),
 			Settings: live,
+			Records:  records,
 			Logger:   logger,
 		})
 

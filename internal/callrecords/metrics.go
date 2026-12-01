@@ -23,12 +23,13 @@ func newMetrics() metrics {
 		}),
 		calls: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "ellaims_calls_total",
-			Help: "Calls that ended, by outcome, as their call records show it.",
-		}, []string{"outcome"}),
+			Help: "Calls that ended, by outcome and whether they were emergency calls, as their call records show it.",
+		}, []string{"outcome", "emergency"}),
 	}
 
 	for _, o := range Outcomes {
-		m.calls.WithLabelValues(string(o))
+		m.calls.WithLabelValues(string(o), "false")
+		m.calls.WithLabelValues(string(o), "true")
 	}
 
 	return m

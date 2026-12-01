@@ -16,7 +16,7 @@ Ella IMS exposes Prometheus metrics at `GET /api/v1/metrics`.
 | `ellaims_registered_subscribers` | Gauge | Subscribers registered now on this node. |
 | `ellaims_registration_attempts_total` | Counter | Registrations and re-registrations, by result: `accept`, `auth_failure`, `reject`. |
 | `ellaims_active_calls` | Gauge | Calls in progress. |
-| `ellaims_calls_total` | Counter | Calls that ended, by outcome: `answered`, `cancelled`, `busy`, `rejected`, `no_answer`, `unavailable`, `failed`. |
+| `ellaims_calls_total` | Counter | Calls that ended, by outcome (`answered`, `cancelled`, `busy`, `rejected`, `no_answer`, `unavailable`, `failed`) and `emergency` (`true`, `false`). |
 | `ellaims_sip_responses_total` | Counter | Final responses the P-CSCF sent to phones, by method and status class. |
 | `ellaims_sip_request_duration_seconds` | Histogram | Time from a request of a phone to the final response the P-CSCF sent, by method and status class, the answer of the far end included when the request is forwarded. `INVITE` is left out: its final response waits for the callee. |
 | `ellaims_diameter_peer_up` | Gauge | 1 if the connection to a Diameter peer is open, by peer and application. |

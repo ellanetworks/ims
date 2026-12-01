@@ -44,6 +44,16 @@ type CallRecordResponse struct {
 	InTrunkName     string            `json:"in_trunk_name,omitempty"`
 	OutTrunkID      string            `json:"out_trunk_id,omitempty"`
 	OutTrunkName    string            `json:"out_trunk_name,omitempty"`
+	Emergency       *EmergencyCall    `json:"emergency,omitempty"`
+}
+
+// 47 CFR 9.10(k)
+type EmergencyCall struct {
+	ServiceURN           string  `json:"service_urn"`
+	Cell                 string  `json:"cell,omitempty"`
+	Route                string  `json:"route,omitempty"`
+	LocationMethod       string  `json:"location_method,omitempty"`
+	LocationUncertaintyM float64 `json:"location_uncertainty_m,omitempty"`
 }
 
 // RFC 8866 section 6.6
@@ -207,6 +217,15 @@ func callRecordFilter(w http.ResponseWriter, r *http.Request, cfg Config) (db.Ca
 		return db.CallRecordFilter{}, false
 	}
 
+	switch v := q.Get("emergency"); v {
+	case "", "false":
+	case "true":
+		f.Emergency = true
+	default:
+		writeError(r.Context(), w, http.StatusBadRequest, "emergency must be true or false", nil, cfg.Logger)
+		return db.CallRecordFilter{}, false
+	}
+
 	for _, v := range q["outcome"] {
 		o, ok := outcomes[v]
 		if !ok {
@@ -230,6 +249,13 @@ func callRecordResponse(r db.CallRecord) CallRecordResponse {
 		EndedBy: string(r.EndedBy), Alerted: r.Alerted, Media: nonNil(r.Media),
 		InProgress: r.EndedBy == "" && !r.Incomplete, Incomplete: r.Incomplete, InTrunkID: r.InTrunk,
 		InTrunkName: r.InTrunkName, OutTrunkID: r.OutTrunk, OutTrunkName: r.OutTrunkName,
+	}
+
+	if e := r.Emergency; e != nil {
+		resp.Emergency = &EmergencyCall{
+			ServiceURN: e.ServiceURN, Cell: e.Cell, Route: e.Route, LocationMethod: e.LocationMethod,
+			LocationUncertaintyM: e.LocationUncertainty,
+		}
 	}
 
 	resp.Codecs = make([]CallRecordCodec, 0, len(r.Codecs))

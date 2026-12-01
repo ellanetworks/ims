@@ -475,7 +475,13 @@ var migrations = []string{
 		civic_validated_at INTEGER,
 		updated_at INTEGER NOT NULL,
 		UNIQUE (mcc, mnc, cell_identity)
-	);`,
+	);
+	ALTER TABLE call_records ADD COLUMN service_urn TEXT;
+	ALTER TABLE call_records ADD COLUMN cell TEXT;
+	ALTER TABLE call_records ADD COLUMN emergency_route TEXT;
+	ALTER TABLE call_records ADD COLUMN location_method TEXT;
+	ALTER TABLE call_records ADD COLUMN location_uncertainty_m REAL CHECK (location_uncertainty_m > 0);
+	CREATE INDEX call_records_emergency ON call_records (requested_at, id) WHERE service_urn IS NOT NULL;`,
 }
 
 var localMigrations = []string{
@@ -982,6 +988,10 @@ func checkAffected(res sql.Result) error {
 
 func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
+}
+
+func nullableFloat(f float64) sql.NullFloat64 {
+	return sql.NullFloat64{Float64: f, Valid: f != 0}
 }
 
 func nullableString(s string) sql.NullString {

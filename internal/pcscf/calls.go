@@ -120,6 +120,10 @@ func (p *PCSCF) originating(ctx context.Context, tx *transaction.ServerTransacti
 	}
 
 	res, sos := p.emergencyRequest(ctx, req, out, reg)
+	if sos != nil {
+		rec.emergency(sos.URN)
+	}
+
 	if res != nil {
 		reject(res)
 		return

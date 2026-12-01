@@ -101,7 +101,12 @@ func TestEmergencyWhileDisabled(t *testing.T) {
 		"sip:112@" + domain + ";user=phone":   settings.SOSURN,
 		"urn:service:sos.unknown-sub-service": settings.SOSURN,
 	} {
-		alternativeService(t, ctx, invite(t, a, target, testue.CallOptions{}), urn)
+		c := invite(t, a, target, testue.CallOptions{})
+		alternativeService(t, ctx, c, urn)
+
+		if rec := s.callRecord(c); rec.Emergency == nil || rec.Emergency.ServiceURN != urn || rec.SIPStatus != 380 {
+			t.Errorf("call record %+v, want a refused emergency call to %s", rec, urn)
+		}
 	}
 
 	e := s.emergencyUE(1, subscriberAt(0))
@@ -228,14 +233,18 @@ func TestEmergencyCallToThePSAP(t *testing.T) {
 		emergency bool
 		target    string
 		pani      string
+		cell      string
 	}{
 		"emergency registration": {
-			policyRx, true, "urn:service:sos", "3GPP-E-UTRAN;utran-cell-id-3gpp=0010100010000007;network-provided",
+			policyRx, true, "urn:service:sos", "3GPP-E-UTRAN;utran-cell-id-3gpp=0010100010000007;network-provided", "001-01-0000007",
 		},
 		"normal registration": {
 			policyRx, false, "tel:911;phone-context=" + domain, "3GPP-E-UTRAN;utran-cell-id-3gpp=0010100010000007;network-provided",
+			"001-01-0000007",
 		},
-		"N5": {policyN5, true, "urn:service:sos", "3GPP-NR;utran-cell-id-3gpp=0010100000100000001A;network-provided"},
+		"N5": {
+			policyN5, true, "urn:service:sos", "3GPP-NR;utran-cell-id-3gpp=0010100000100000001A;network-provided", "001-01-00000001A",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, psap := newPSAPScene(t, tc.iface)
@@ -296,6 +305,13 @@ func TestEmergencyCallToThePSAP(t *testing.T) {
 
 			psap.next("bye")
 			ended(t, c, testue.LocalBye)
+
+			want := api.EmergencyCall{
+				ServiceURN: settings.SOSURN, Cell: tc.cell, Route: "Default", LocationMethod: "Cell", LocationUncertaintyM: 300,
+			}
+			if rec := s.callRecord(c); rec.Emergency == nil || *rec.Emergency != want || rec.OutTrunkName != "PSAP" {
+				t.Errorf("call record %+v, emergency %+v, want %+v through the PSAP trunk", rec, rec.Emergency, want)
+			}
 		})
 	}
 }

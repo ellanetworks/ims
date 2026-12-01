@@ -56,13 +56,13 @@ func (p *PCSCF) emergencyRequest(ctx context.Context, req, out *sip.Request, reg
 	switch {
 	case !l.Enabled():
 		p.log.WarnContext(ctx, "emergency request refused: emergency calls are disabled", attrs...)
-		return p.alternativeService(req, reg, l.Reason(), m, ""), nil
+		return p.alternativeService(req, reg, l.Reason(), m, ""), &m
 	case !reg.Emergency && m.Action == settings.EmergencyAlternativeService:
 		p.log.InfoContext(ctx, "emergency number answered with a request for an emergency registration", attrs...)
-		return p.alternativeService(req, reg, l.Reason(), m, imsxml.ActionEmergencyRegistration), nil
+		return p.alternativeService(req, reg, l.Reason(), m, imsxml.ActionEmergencyRegistration), &m
 	case p.cfg.ECSCFPort == 0:
 		p.log.WarnContext(ctx, "emergency request refused: no E-CSCF", attrs...)
-		return p.alternativeService(req, reg, l.Reason(), m, ""), nil
+		return p.alternativeService(req, reg, l.Reason(), m, ""), &m
 	}
 
 	p.log.InfoContext(ctx, "emergency request", attrs...)

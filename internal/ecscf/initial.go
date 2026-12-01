@@ -52,6 +52,14 @@ func (e *ECSCF) initial(ctx context.Context, tx *transaction.ServerTransaction, 
 	}
 
 	route, ok := routeFor(st.EmergencyRoutes, cell)
+
+	var cellID string
+	if cell != nil {
+		cellID = cell.String()
+	}
+
+	e.cfg.Records.EmergencyRoute(out.Header.ICID(), cellID, route.Name)
+
 	if !ok {
 		e.log.ErrorContext(ctx, "emergency call refused: no emergency route", attrs...)
 		e.respond(ctx, tx, sip.NewResponse(req, 480, ""))

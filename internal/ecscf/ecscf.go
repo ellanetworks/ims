@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/ellanetworks/ims/internal/callrecords"
 	"github.com/ellanetworks/ims/internal/emergency"
 	"github.com/ellanetworks/ims/internal/homedomain"
 	"github.com/ellanetworks/ims/internal/settings"
@@ -28,6 +29,7 @@ type Config struct {
 	Trust    *trust.Domain
 	IBCF     []netip.AddrPort
 	Settings func() settings.Settings
+	Records  *callrecords.Recorder
 
 	Logger *slog.Logger
 }

@@ -34,7 +34,7 @@ const (
 	wgs84  = "urn:ogc:def:crs:EPSG::4326"
 	metres = "urn:ogc:def:uom:EPSG::9001"
 
-	methodCell = "Cell"
+	MethodCell = "Cell"
 
 	typeOfProvider = "Telecom Provider"
 
@@ -168,7 +168,7 @@ func (n NetworkLocation) Encode() ([]byte, error) {
 	geopriv := xmltree.New(geoprivNS, "geopriv",
 		info,
 		xmltree.New(geoprivNS, "usage-rules"),
-		xmltree.New(geoprivNS, "method", xmltree.Text(methodCell)),
+		xmltree.New(geoprivNS, "method", xmltree.Text(MethodCell)),
 		providedBy(n.Provider, n.Reference),
 	)
 

@@ -357,6 +357,37 @@ describe("Calls", () => {
     ]);
   });
 
+  it("filters emergency calls and shows what was sent to the PSAP", async () => {
+    const sos = callRecord({
+      id: 6,
+      icid: "F6",
+      requested_party: "tel:911",
+      called_party: undefined,
+      emergency: {
+        service_urn: "urn:service:sos",
+        cell: "001-01-0000007",
+        route: "Default",
+        location_method: "Cell",
+        location_uncertainty_m: 300,
+      },
+    });
+    const { urls } = serve([sos]);
+
+    renderCalls();
+    fireEvent.click(await screen.findByLabelText("Emergency only"));
+    await waitFor(() => expect(lastQuery(urls).get("emergency")).toBe("true"));
+
+    fireEvent.click(await screen.findByText(shown(sos)));
+
+    const drawer = await screen.findByRole("dialog");
+    expect(fields(drawer, "Emergency")).toEqual([
+      ["Service", "urn:service:sos"],
+      ["Cell", "001-01-0000007"],
+      ["Route", "Default"],
+      ["Location", "Cell, 300 m"],
+    ]);
+  });
+
   it("edits the retention", async () => {
     const { puts } = serve([]);
 

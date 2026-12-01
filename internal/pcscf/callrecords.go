@@ -23,6 +23,13 @@ func (p *PCSCF) attempt(req *sip.Request, impi string, asserted []string, icid s
 	}}
 }
 
+// 47 CFR 9.10(k)
+func (c *callRecord) emergency(urn string) {
+	if c != nil {
+		c.attempt.ServiceURN = urn
+	}
+}
+
 func (c *callRecord) open() {
 	if c == nil || c.opened {
 		return

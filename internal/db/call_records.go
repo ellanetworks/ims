@@ -59,6 +59,16 @@ type CallRecord struct {
 	OutTrunk        string
 	OutTrunkName    string
 	NodeID          string
+	Emergency       *EmergencyCall
+}
+
+// 47 CFR 9.10(k)
+type EmergencyCall struct {
+	ServiceURN          string
+	Cell                string
+	Route               string
+	LocationMethod      string
+	LocationUncertainty float64
 }
 
 // RFC 8866 section 6.6
@@ -73,6 +83,7 @@ type CallRecordFilter struct {
 	Search     string
 	Start, End time.Time
 	Outcomes   []CallOutcome
+	Emergency  bool
 }
 
 const (
@@ -87,9 +98,14 @@ func callRecordColumns(schema int) string {
 		codecs = "codecs"
 	}
 
+	emergency := "NULL, NULL, NULL, NULL, NULL"
+	if schema >= emergencySchema {
+		emergency = "service_urn, cell, emergency_route, location_method, location_uncertainty_m"
+	}
+
 	return `id, icid, session_id, calling_party, caller_impi, requested_party, called_party, callee_impi,
 		requested_at, delivery_start_at, delivery_end_at, sip_status, outcome, ended_by, alerted, media, incomplete, in_trunk_id,
-		in_trunk_name, out_trunk_id, out_trunk_name, node_id, ` + codecs
+		in_trunk_name, out_trunk_id, out_trunk_name, node_id, ` + codecs + ", " + emergency
 }
 
 type saveCallRecordsCmd struct {
@@ -213,6 +229,13 @@ func saveCallRecord(ctx context.Context, tx *sql.Tx, r *CallRecord, schema int) 
 		set, insert = ", codecs = ?", ", codecs"
 	}
 
+	if e := r.Emergency; e != nil && schema >= emergencySchema {
+		mutable = append(mutable, e.ServiceURN, nullableString(e.Cell), nullableString(e.Route),
+			nullableString(e.LocationMethod), nullableFloat(e.LocationUncertainty))
+		set += ", service_urn = ?, cell = ?, emergency_route = ?, location_method = ?, location_uncertainty_m = ?"
+		insert += ", service_urn, cell, emergency_route, location_method, location_uncertainty_m"
+	}
+
 	if r.ID != 0 {
 		res, err := tx.ExecContext(ctx, `UPDATE call_records SET calling_party = ?, called_party = ?, callee_impi = ?,
 			delivery_start_at = ?, delivery_end_at = ?, sip_status = ?, outcome = ?, ended_by = ?, alerted = ?,
@@ -329,16 +352,18 @@ func (d *DB) CountCallRecords(ctx context.Context, f CallRecordFilter) (_ map[Ca
 }
 
 type pruneCallRecords struct {
-	Before  int64
-	MaxRows int
+	Before          int64
+	EmergencyBefore int64
+	MaxRows         int
 }
 
-func (d *DB) PruneCallRecords(ctx context.Context, before time.Time, maxRows int) (_ int64, err error) {
+// 47 CFR 9.10(k)
+func (d *DB) PruneCallRecords(ctx context.Context, before, emergencyBefore time.Time, maxRows int) (_ int64, err error) {
 	ctx, done := d.observe(ctx, "PruneCallRecords", poolWrite)
 	defer done(&err)
 
 	return run[int64](ctx, d, cmdPruneCallRecords, "prune call records", pruneCallRecords{
-		Before: before.UTC().UnixNano(), MaxRows: maxRows,
+		Before: before.UTC().UnixNano(), EmergencyBefore: emergencyBefore.UTC().UnixNano(), MaxRows: maxRows,
 	})
 }
 
@@ -362,8 +387,14 @@ func applyPruneCallRecords(a *applyCtx, p pruneCallRecords) (int64, error) {
 		return n, nil
 	}
 
+	expired, args, capped := `requested_at < ?`, []any{p.Before}, `1`
+	if a.schema >= emergencySchema {
+		args = append(args, min(p.Before, p.EmergencyBefore))
+		expired, capped = `requested_at < ? AND (service_urn IS NULL OR requested_at < ?)`, `service_urn IS NULL`
+	}
+
 	for {
-		n, err := deleteOldest(`requested_at < ?`, callRecordBatch, p.Before)
+		n, err := deleteOldest(expired, callRecordBatch, args...)
 		if err != nil {
 			return 0, err
 		}
@@ -374,12 +405,12 @@ func applyPruneCallRecords(a *applyCtx, p pruneCallRecords) (int64, error) {
 	}
 
 	var count int
-	if err := a.tx.QueryRowContext(a.ctx, `SELECT COUNT(*) FROM call_records`).Scan(&count); err != nil {
+	if err := a.tx.QueryRowContext(a.ctx, `SELECT COUNT(*) FROM call_records WHERE `+capped).Scan(&count); err != nil {
 		return 0, err
 	}
 
 	for excess := count - p.MaxRows; excess > 0; {
-		n, err := deleteOldest(`1`, min(excess, callRecordBatch))
+		n, err := deleteOldest(capped, min(excess, callRecordBatch))
 		if err != nil {
 			return 0, err
 		}
@@ -457,6 +488,10 @@ func (f CallRecordFilter) where() (string, []any) {
 		args = append(args, f.End.UTC().UnixNano())
 	}
 
+	if f.Emergency {
+		conds = append(conds, `service_urn IS NOT NULL`)
+	}
+
 	if len(f.Outcomes) > 0 {
 		conds = append(conds, `outcome IN (`+placeholders(len(f.Outcomes))+`)`)
 		for _, o := range f.Outcomes {
@@ -499,12 +534,22 @@ func scanCallRecord(row scanner) (CallRecord, error) {
 		outTrunk, outTrunkName                    sql.NullString
 		requestedAt                               int64
 		deliveryStartAt, deliveryEndAt, sipStatus sql.NullInt64
+		urn, cell, route, method                  sql.NullString
+		uncertainty                               sql.NullFloat64
 	)
 
 	if err := row.Scan(&r.ID, &r.ICID, &r.SessionID, &calling, &callerIMPI, &r.RequestedParty, &calledParty,
 		&calleeIMPI, &requestedAt, &deliveryStartAt, &deliveryEndAt, &sipStatus, &outcome, &endedBy, &r.Alerted, &media,
-		&r.Incomplete, &inTrunk, &inTrunkName, &outTrunk, &outTrunkName, &r.NodeID, &codecs); err != nil {
+		&r.Incomplete, &inTrunk, &inTrunkName, &outTrunk, &outTrunkName, &r.NodeID, &codecs, &urn, &cell, &route, &method,
+		&uncertainty); err != nil {
 		return CallRecord{}, err
+	}
+
+	if urn.Valid {
+		r.Emergency = &EmergencyCall{
+			ServiceURN: urn.String, Cell: cell.String, Route: route.String, LocationMethod: method.String,
+			LocationUncertainty: uncertainty.Float64,
+		}
 	}
 
 	r.CallerIMPI, r.CalledParty, r.CalleeIMPI = callerIMPI.String, calledParty.String, calleeIMPI.String

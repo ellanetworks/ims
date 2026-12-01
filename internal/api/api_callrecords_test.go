@@ -41,6 +41,9 @@ func callRecordsDB(t *testing.T) (*db.DB, []*db.CallRecord) {
 		ICID: "BBBB", SessionID: "c2", CallerIMPI: "carol@example.org", RequestedParty: "tel:+15551230003",
 		RequestedAt: callT0.Add(time.Hour), DeliveryStartAt: callT0.Add(time.Hour + time.Second), SIPStatus: 486,
 		Outcome: db.OutcomeBusy, EndedBy: db.PartyCallee,
+		Emergency: &db.EmergencyCall{
+			ServiceURN: "urn:service:sos", Cell: "001-01-0000007", Route: "Default", LocationMethod: "Cell", LocationUncertainty: 300,
+		},
 	}
 	ringing := &db.CallRecord{
 		ICID: "CCCC", SessionID: "c3", CallerIMPI: "alice@example.org", RequestedParty: "tel:+15551230003",
@@ -70,6 +73,7 @@ func TestListCallRecords(t *testing.T) {
 		{"?outcome=busy&outcome=answered", []int64{busy, answered}, 2},
 		{"?search=alice", []int64{ringing, answered}, 2},
 		{"?search=bbbb", []int64{busy}, 1},
+		{"?emergency=true", []int64{busy}, 1},
 		{"?start=" + callT0.Add(time.Hour).Format(time.RFC3339) + "&end=" + callT0.Add(2*time.Hour).Format(time.RFC3339), []int64{busy}, 1},
 		{"?per_page=1&page=2", []int64{busy}, 3},
 	}
@@ -104,6 +108,7 @@ func TestListCallRecordsRejected(t *testing.T) {
 		"?end=9999-01-01T00:00:00Z": "end must be from 1678 to 2262",
 		"?start=2026-10-08T12:00:00Z&end=2026-10-08T12:00:00Z": "end must be after start",
 		"?outcome=engaged": "outcome must be answered, cancelled, busy, rejected, no_answer, unavailable or failed",
+		"?emergency=yes":   "emergency must be true or false",
 		"?per_page=0":      "per_page must be an integer between 1 and 100",
 		"?page=0":          "page must be an integer >= 1",
 	} {
@@ -205,5 +210,17 @@ func TestCallRecordRetention(t *testing.T) {
 			decodeError(t, resp) != want {
 			t.Errorf("PUT %s = %d %s, want 400 %q", body, code, resp, want)
 		}
+	}
+}
+
+// 47 CFR 9.10(k)
+func TestEmergencyCallRecord(t *testing.T) {
+	d, recs := callRecordsDB(t)
+
+	code, body := serve(t, Config{CallRecords: d}, http.MethodGet, "/api/v1/call-records/"+strconv.FormatInt(recs[1].ID, 10), "")
+
+	want := EmergencyCall{ServiceURN: "urn:service:sos", Cell: "001-01-0000007", Route: "Default", LocationMethod: "Cell", LocationUncertaintyM: 300}
+	if got := decodeResult[CallRecordResponse](t, body); code != http.StatusOK || got.Emergency == nil || *got.Emergency != want {
+		t.Fatalf("GET = %d %s, want the emergency fields", code, body)
 	}
 }
