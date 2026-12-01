@@ -13,7 +13,8 @@ const emergencyUK = `{"enabled": true, "reason": "Use a mobile network",
 	"service_urns": ["urn:service:sos", "urn:service:sos.police"],
 	"numbers": [{"number": "999", "service_urn": "urn:service:sos", "action": "accept"},
 		{"number": "112", "service_urn": "urn:service:sos", "action": "accept"},
-		{"number": "101", "service_urn": "urn:service:sos.police", "action": "alternative_service"}]}`
+		{"number": "101", "service_urn": "urn:service:sos.police", "action": "alternative_service"}],
+	"provider": {"name": "Example Mobile", "id": "", "id_series": "", "contact": "tel:+15550100", "languages": ["en"]}}`
 
 func readyForEmergency() settings.Settings {
 	s := defaultSettings()
@@ -23,8 +24,8 @@ func readyForEmergency() settings.Settings {
 	}}
 	s.EmergencyRoutes = []settings.EmergencyRoute{{
 		ID: "0192a000-0000-7000-8000-000000000092", Name: "Default", Trunks: []string{psapTrunkID},
-		RequestURI: settings.EmergencyRequestNumber, Number: "5550100",
 	}}
+	s.Emergency.Provider = settings.ProviderInfo{Name: "Example Mobile", Contact: "tel:+15550100", Languages: []string{"en"}}
 
 	return s
 }
@@ -36,7 +37,7 @@ func TestEmergency(t *testing.T) {
 
 	code, body := serve(t, cfg, http.MethodGet, "/api/v1/emergency", "")
 	if got := decodeResult[Emergency](t, body); code != http.StatusOK ||
-		!reflect.DeepEqual(got, emergencyResponse(settings.DefaultEmergency())) || got.Enabled {
+		!reflect.DeepEqual(got, emergencyResponse(readyForEmergency().Emergency)) || got.Enabled {
 		t.Fatalf("GET = %d %s, want the defaults", code, body)
 	}
 
@@ -49,6 +50,7 @@ func TestEmergency(t *testing.T) {
 			{Number: "112", ServiceURN: settings.SOSURN, Action: settings.EmergencyAccept},
 			{Number: "101", ServiceURN: settings.SOSURN + ".police", Action: settings.EmergencyAlternativeService},
 		},
+		Provider: readyForEmergency().Emergency.Provider,
 	}
 
 	if got := decodeResult[Emergency](t, body); code != http.StatusOK || !reflect.DeepEqual(got, emergencyResponse(want)) ||

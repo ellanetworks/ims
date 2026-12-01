@@ -59,8 +59,6 @@ const defaultRoute: EmergencyRoute = {
   name: "County",
   cell: null,
   trunks: [psap.id],
-  request_uri: "number",
-  number: "5550100",
 };
 
 const office: CellLocation = {
@@ -316,7 +314,7 @@ describe("Emergency", () => {
 
     renderAt("routes");
 
-    expect(await row("County")).toHaveTextContent("CountyDefault5550100PSAP");
+    expect(await row("County")).toHaveTextContent("CountyDefaultPSAP");
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Create Route" }),
@@ -358,8 +356,6 @@ describe("Emergency", () => {
               cell_identity: "019C501",
             },
             trunks: [psap.id],
-            request_uri: "urn",
-            number: "",
           },
         },
       ]),

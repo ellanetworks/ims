@@ -42,6 +42,8 @@ type callPolicy struct {
 	key        regKey
 	identities []string
 	service    string
+	serviceURN string
+	located    chan *policy.Location
 
 	call   *call
 	dialog *proxy.Dialog
@@ -74,6 +76,23 @@ func (p *PCSCF) newCallPolicy(k regKey, identities []string, service string) *ca
 	return &callPolicy{
 		key: k, identities: identities, service: service,
 		done: make(map[int]bool), early: make(map[string]bool), flows: make(map[int]flowNumbers), active: make(map[uint32]policy.MediaType),
+	}
+}
+
+func (cr *callPolicy) emergency(urn string) {
+	if cr != nil {
+		cr.serviceURN, cr.located = urn, make(chan *policy.Location, 1)
+	}
+}
+
+func (cr *callPolicy) deliver(loc *policy.Location) {
+	if cr.located == nil {
+		return
+	}
+
+	select {
+	case cr.located <- loc:
+	default:
 	}
 }
 
@@ -399,9 +418,19 @@ func (p *PCSCF) authorize(ctx context.Context, c *call, d *proxy.Dialog, job ans
 		return true
 	}
 
+	if c.policy.serviceURN != "" {
+		p.log.WarnContext(ctx, "media authorization refused for an emergency call: continuing without it", attrs...)
+		return true
+	}
+
 	p.log.WarnContext(ctx, "media authorization refused: releasing the call", attrs...)
 
-	if err := d.Release(ctx, proxy.Release{Toward: proxy.Both, Code: 500}); err != nil {
+	code := 500
+	if errors.Is(err, policy.ErrNonEmergency) {
+		code = 403
+	}
+
+	if err := d.Release(ctx, proxy.Release{Toward: proxy.Both, Code: code}); err != nil {
 		p.log.DebugContext(ctx, "releasing the call failed", slog.String("dialog", d.ID()), slog.Any("error", err))
 	}
 
@@ -512,7 +541,10 @@ func (p *PCSCF) callAARBy(ctx context.Context, c *call, d *proxy.Dialog, job *an
 		return errCallEnded
 	}
 
-	if job == nil && (len(cr.components) == 0 || !recovery && (cr.session == nil || samePriority(cr.granted, cr.priority))) {
+	locating := job == nil && !recovery && cr.serviceURN != "" && cr.session == nil
+
+	if !locating && job == nil && (len(cr.components) == 0 || !recovery && (cr.session == nil ||
+		samePriority(cr.granted, cr.priority))) {
 		cr.mu.Unlock()
 		return nil
 	}
@@ -570,7 +602,7 @@ func (p *PCSCF) callAARBy(ctx context.Context, c *call, d *proxy.Dialog, job *an
 
 	initial := !s.opened
 
-	if job == nil && initial && !recovery {
+	if job == nil && initial && !recovery && !locating {
 		s.mu.Unlock()
 		s.pending.Store(false)
 
@@ -581,6 +613,8 @@ func (p *PCSCF) callAARBy(ctx context.Context, c *call, d *proxy.Dialog, job *an
 		UE:          cr.key.ue,
 		Initial:     initial,
 		Service:     service,
+		ServiceURN:  cr.serviceURN,
+		Location:    locating,
 		Components:  components,
 		Subscribers: subscribers(cr.identities),
 		Forking:     fork,
@@ -668,9 +702,15 @@ func (p *PCSCF) callAARBy(ctx context.Context, c *call, d *proxy.Dialog, job *an
 
 	cr.mu.Unlock()
 
+	if g := res.grant; g.Location != nil || g.LocationUnsupported {
+		cr.deliver(g.Location)
+	}
+
 	request := "update"
 
 	switch {
+	case locating:
+		request = "location"
 	case initial:
 		request = "initial"
 	case job == nil:
@@ -1046,6 +1086,13 @@ func (p *PCSCF) callNotify(ctx context.Context, s *policySession, e policy.Event
 		cr.mu.Lock()
 		cr.chargingLocked(*e.Charging)
 		cr.mu.Unlock()
+	}
+
+	switch {
+	case e.Has(policy.EventAccessNetworkInfo):
+		cr.deliver(e.Location)
+	case e.Has(policy.EventAccessNetworkInfoFailure):
+		cr.deliver(nil)
 	}
 
 	if !e.Has(policy.EventBearerLost, policy.EventBearerReleased, policy.EventResourcesFailed) {

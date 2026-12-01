@@ -693,3 +693,27 @@ func TestNotifURISlash(t *testing.T) {
 		t.Fatalf("path %q", n.path)
 	}
 }
+
+// TS 29.514 clause 4.2.2.18
+func TestCreateReportsTheLocation(t *testing.T) {
+	plmn := n5.PlmnIDNid{MCC: "001", MNC: "01"}
+	loc := &n5.UserLocation{NrLocation: &n5.NrLocation{
+		TAI: n5.Tai{PlmnID: plmn, TAC: "000001"}, NCGI: n5.Ncgi{PlmnID: plmn, NrCellID: "00000001A"},
+	}}
+	c := newConsumer(t, Config{Location: loc, UETimeZone: "-05:00+1"})
+
+	asc := c.call("c1")
+	asc.AscReqData.EvSubsc.Events = append(asc.AscReqData.EvSubsc.Events, n5.AfEventSubscription{
+		Event: n5.EventANIReport, NotifMethod: n5.NotifOneTime,
+	})
+
+	created := c.create(asc)
+	if n := created.Notification; n == nil || n.UELoc == nil || n.UELoc.NrLocation.NCGI.NrCellID != "00000001A" ||
+		n.UETimeZone != "-05:00+1" || n.EvSubsURI != created.URI+eventsSubscriptionSuffix {
+		t.Fatalf("notification %+v, want the location", created.Notification)
+	}
+
+	if created := c.create(c.call("c2")); created.Notification != nil {
+		t.Fatalf("notification %+v without an ANI_REPORT subscription, want none", created.Notification)
+	}
+}

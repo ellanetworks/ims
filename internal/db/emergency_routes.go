@@ -43,20 +43,18 @@ func emergencyRoutes(ctx context.Context, q querier, schema int) ([]settings.Eme
 		index  = map[string]int{}
 	)
 
-	err := queryEach(ctx, q, "get emergency routes", `SELECT id, name, rat, mcc, mnc, cell_identity, request_uri,
-		number FROM emergency_routes ORDER BY id`, func(rows *sql.Rows) error {
+	err := queryEach(ctx, q, "get emergency routes", `SELECT id, name, rat, mcc, mnc, cell_identity FROM emergency_routes
+		ORDER BY id`, func(rows *sql.Rows) error {
 		var (
-			r          settings.EmergencyRoute
-			a          areaColumns
-			requestURI string
+			r settings.EmergencyRoute
+			a areaColumns
 		)
 
-		if err := rows.Scan(&r.ID, &r.Name, &a.rat, &a.mcc, &a.mnc, &a.identity, &requestURI,
-			&r.Number); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &a.rat, &a.mcc, &a.mnc, &a.identity); err != nil {
 			return err
 		}
 
-		r.Cell, r.RequestURI = a.cell(), settings.EmergencyRequestURI(requestURI)
+		r.Cell = a.cell()
 		index[r.ID] = len(routes)
 		routes = append(routes, r)
 
@@ -100,9 +98,8 @@ func (d *DB) CreateEmergencyRoute(ctx context.Context, r settings.EmergencyRoute
 func applyCreateEmergencyRoute(a *applyCtx, r settings.EmergencyRoute) (struct{}, error) {
 	c := columnsOf(r.Cell)
 
-	if _, err := a.tx.ExecContext(a.ctx, `INSERT INTO emergency_routes (id, name, rat, mcc, mnc, cell_identity,
-		request_uri, number) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.Name, c.rat, c.mcc, c.mnc, c.identity,
-		string(r.RequestURI), r.Number); err != nil {
+	if _, err := a.tx.ExecContext(a.ctx, `INSERT INTO emergency_routes (id, name, rat, mcc, mnc, cell_identity)
+		VALUES (?, ?, ?, ?, ?, ?)`, r.ID, r.Name, c.rat, c.mcc, c.mnc, c.identity); err != nil {
 		return struct{}{}, err
 	}
 
@@ -120,8 +117,7 @@ func applyUpdateEmergencyRoute(a *applyCtx, r settings.EmergencyRoute) (struct{}
 	c := columnsOf(r.Cell)
 
 	res, err := a.tx.ExecContext(a.ctx, `UPDATE emergency_routes SET name = ?, rat = ?, mcc = ?, mnc = ?,
-		cell_identity = ?, request_uri = ?, number = ? WHERE id = ?`, r.Name, c.rat, c.mcc, c.mnc, c.identity,
-		string(r.RequestURI), r.Number, r.ID)
+		cell_identity = ? WHERE id = ?`, r.Name, c.rat, c.mcc, c.mnc, c.identity, r.ID)
 	if err != nil {
 		return struct{}{}, err
 	}

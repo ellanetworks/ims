@@ -4525,7 +4525,7 @@ components:
       type: object
       description: >-
         The operator, as sent to the PSAP in the provider information (RFC 7852). Required to enable emergency
-        calls with a route whose request_uri is urn.
+        calls.
       required: [name, contact, languages]
       properties:
         name:
@@ -4539,7 +4539,7 @@ components:
           examples: ["urn:nena:companyid:EXMPL"]
         id_series:
           type: string
-          enum: ["", NENA, EENA, domain]
+          enum: ["", NENA, domain]
           description: The issuer of id. Required with id.
         contact:
           type: string
@@ -4577,7 +4577,7 @@ components:
 
     EmergencyRouteParams:
       type: object
-      required: [name, trunks, request_uri]
+      required: [name, trunks]
       properties:
         name:
           type: string
@@ -4598,23 +4598,12 @@ components:
           items:
             type: string
             format: uuid
-        request_uri:
-          type: string
-          enum: [urn, number]
-          description: >-
-            urn sends the emergency service URN as the Request-URI. number sends number at the trunk's domain.
-        number:
-          type: string
-          pattern: "^(\\+?[0-9]{1,15})?$"
-          default: ""
-          description: The PSAP's number. Required when request_uri is number.
-          examples: ["5550100"]
 
     EmergencyRoute:
       allOf:
         - $ref: "#/components/schemas/EmergencyRouteParams"
         - type: object
-          required: [id, cell, number]
+          required: [id, cell]
           properties:
             id:
               type: string

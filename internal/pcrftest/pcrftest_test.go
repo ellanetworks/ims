@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,14 +25,20 @@ type client struct {
 	pcrf *PCRF
 	node *diameter.Node
 	asrs chan string
-	rars chan []rx.SpecificAction
+	rars chan rx.ReAuthRequest
 }
 
 func newClient(t *testing.T) *client {
 	t.Helper()
 
-	p := New(t, Config{Realm: realm, IMSHost: imsHost, Logger: slog.New(slog.DiscardHandler)})
-	c := &client{t: t, pcrf: p, asrs: make(chan string, 4), rars: make(chan []rx.SpecificAction, 4)}
+	return newClientWith(t, nil)
+}
+
+func newClientWith(t *testing.T, location *rx.UserLocation) *client {
+	t.Helper()
+
+	p := New(t, Config{Realm: realm, IMSHost: imsHost, Location: location, Logger: slog.New(slog.DiscardHandler)})
+	c := &client{t: t, pcrf: p, asrs: make(chan string, 4), rars: make(chan rx.ReAuthRequest, 4)}
 
 	mux := diameter.NewMux()
 	mux.Handle(rx.ApplicationID, rx.CommandAbortSession, diameter.HandlerFunc(
@@ -53,7 +60,7 @@ func newClient(t *testing.T) *client {
 				return rx.NewErrorAnswer(req, conn.LocalIdentity(), err, 0)
 			}
 
-			c.rars <- rar.SpecificActions
+			c.rars <- rar
 
 			ans, _ := rx.NewReAuthAnswer(req, conn.LocalIdentity(), rx.ReAuthAnswer{})
 
@@ -125,7 +132,7 @@ func TestSession(t *testing.T) {
 		t.Fatalf("RAR: %v", err)
 	}
 
-	if got := <-c.rars; len(got) != 1 || got[0] != rx.ActionIndicationOfLossOfBearer {
+	if got := (<-c.rars).SpecificActions; len(got) != 1 || got[0] != rx.ActionIndicationOfLossOfBearer {
 		t.Fatalf("RAR actions = %v", got)
 	}
 
@@ -243,5 +250,24 @@ func TestHoldAndRefuse(t *testing.T) {
 
 	if got := <-done; got != tgpp.ResultRequestedServiceNotAuthorized {
 		t.Fatalf("result %d, want the refusal", got)
+	}
+}
+
+// TS 29.214 clause A.10.2
+func TestLocationReport(t *testing.T) {
+	loc := &rx.UserLocation{UserLocationInfo: []byte{130, 0x00, 0xf1, 0x10, 0x00, 0x01, 0x00, 0xf1, 0x10, 0x00, 0x00, 0x00, 0x07}}
+	c := newClientWith(t, loc)
+	session := c.node.NewSessionID()
+
+	c.do(rx.NewAARequest(c.envelope(session), rx.AARequest{
+		FramedIPAddress: netip.MustParseAddr("10.0.0.2"), ServiceURN: "sos",
+		SpecificActions:    []rx.SpecificAction{rx.ActionAccessNetworkInfoReport},
+		RequiredAccessInfo: []rx.RequiredAccessInfo{rx.RequiredUserLocation},
+	}))
+
+	rar := <-c.rars
+	if !slices.Equal(rar.SpecificActions, []rx.SpecificAction{rx.ActionAccessNetworkInfoReport}) ||
+		!slices.Equal(rar.Location.UserLocationInfo, loc.UserLocationInfo) {
+		t.Fatalf("RAR %+v, want the access network information report with the location", rar)
 	}
 }

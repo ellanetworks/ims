@@ -66,14 +66,6 @@ export function RoutesTab() {
       valueGetter: (_value, row) => coverage(row),
     },
     {
-      field: "request_uri",
-      headerName: "Request-URI",
-      flex: 0.6,
-      minWidth: 140,
-      valueGetter: (_value, row) =>
-        row.request_uri === "urn" ? "Service URN" : row.number,
-    },
-    {
       field: "trunks",
       headerName: "Trunks",
       flex: 1,

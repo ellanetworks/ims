@@ -410,7 +410,7 @@ var migrations = []string{
 		reason TEXT NOT NULL CHECK (reason != ''),
 		provider_name TEXT NOT NULL,
 		provider_id TEXT NOT NULL,
-		provider_id_series TEXT NOT NULL CHECK (provider_id_series IN ('', 'NENA', 'EENA', 'domain')),
+		provider_id_series TEXT NOT NULL CHECK (provider_id_series IN ('', 'NENA', 'domain')),
 		provider_contact TEXT NOT NULL,
 		provider_languages TEXT NOT NULL
 	);
@@ -440,8 +440,6 @@ var migrations = []string{
 		mcc TEXT,
 		mnc TEXT,
 		cell_identity TEXT,
-		request_uri TEXT NOT NULL CHECK (request_uri IN ('urn', 'number')),
-		number TEXT NOT NULL,
 		CHECK ((cell_identity IS NULL) = (rat IS NULL)),
 		CHECK ((cell_identity IS NULL) = (mcc IS NULL)),
 		CHECK ((cell_identity IS NULL) = (mnc IS NULL)),

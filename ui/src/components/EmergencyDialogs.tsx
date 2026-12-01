@@ -105,7 +105,6 @@ const CONTACT = /^(tel|sip):\S+$/;
 const ID_SERIES: { value: ProviderIDSeries; label: string }[] = [
   { value: "", label: "Home domain" },
   { value: "NENA", label: "NENA Company ID" },
-  { value: "EENA", label: "EENA" },
   { value: "domain", label: "Domain name" },
 ];
 

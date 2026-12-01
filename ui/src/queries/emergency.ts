@@ -8,7 +8,7 @@ export interface EmergencyNumber {
   action: EmergencyAction;
 }
 
-export type ProviderIDSeries = "" | "NENA" | "EENA" | "domain";
+export type ProviderIDSeries = "" | "NENA" | "domain";
 
 export interface ProviderInfo {
   name: string;
@@ -35,14 +35,10 @@ export interface Cell {
   cell_identity: string;
 }
 
-export type EmergencyRequestURI = "urn" | "number";
-
 export interface EmergencyRouteParams {
   name: string;
   cell: Cell | null;
   trunks: string[];
-  request_uri: EmergencyRequestURI;
-  number: string;
 }
 
 export interface EmergencyRoute extends EmergencyRouteParams {

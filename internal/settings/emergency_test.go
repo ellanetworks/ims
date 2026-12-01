@@ -152,7 +152,7 @@ func TestUpdateEmergency(t *testing.T) {
 	l := NewLive(store, readySettings(), nil)
 
 	e := DefaultEmergency()
-	e.Enabled = true
+	e.Enabled, e.Provider = true, validProvider()
 	e.Numbers = append(e.Numbers, EmergencyNumber{Number: "999", ServiceURN: SOSURN, Action: EmergencyAlternativeService})
 
 	if err := l.UpdateEmergency(t.Context(), e); err != nil {

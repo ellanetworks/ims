@@ -30,13 +30,14 @@ func (s *scene) enableEmergency() {
 		"domain": "psap." + carrierDomain, "trusted": true, "emergency": true, "keepalive_interval": 0,
 	}, &trunk)
 	s.post("/api/v1/emergency-routes", map[string]any{
-		"name": "Default", "trunks": []string{trunk.Result.ID}, "request_uri": "number", "number": "5550100",
+		"name": "Default", "trunks": []string{trunk.Result.ID},
 	}, nil)
 
 	e := settings.DefaultEmergency()
 
 	body := api.Emergency{
 		Enabled: true, Reason: e.Reason, ServiceURNs: e.ServiceURNs,
+		Provider: &api.ProviderInfo{Name: "Example Mobile", Contact: "tel:+15550100", Languages: []string{"en"}},
 	}
 
 	for _, n := range e.Numbers {

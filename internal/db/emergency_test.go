@@ -36,6 +36,7 @@ func TestEmergencyBeforeMigration(t *testing.T) {
 
 	e := settings.DefaultEmergency()
 	e.Enabled = true
+	e.Provider = settings.ProviderInfo{Name: "Example Mobile", Contact: "tel:+15550100", Languages: []string{"en"}}
 
 	if err := d.UpdateEmergency(t.Context(), e); !errors.Is(err, ErrUpgradePending) {
 		t.Fatalf("UpdateEmergency at schema %d = %v, want ErrUpgradePending", d.Schema(), err)
@@ -71,7 +72,6 @@ func readyForEmergency(t *testing.T, d *DB) {
 
 	r := settings.EmergencyRoute{
 		ID: "0192a000-0000-7000-8000-000000000092", Name: "Default", Trunks: []string{testPSAPTrunk().ID},
-		RequestURI: settings.EmergencyRequestNumber, Number: "5550100",
 	}
 
 	if err := d.CreateEmergencyRoute(t.Context(), r); err != nil {

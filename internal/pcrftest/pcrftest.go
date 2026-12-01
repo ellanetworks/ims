@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -30,6 +31,8 @@ type Config struct {
 	IMSAddress netip.Addr
 
 	UEs []netip.Addr
+
+	Location *rx.UserLocation
 
 	Logger *slog.Logger
 }
@@ -238,7 +241,25 @@ func (p *PCRF) aa(ctx context.Context, c *diameter.Conn, req *diameter.Message) 
 	p.sessions[session] = true
 	p.mu.Unlock()
 
+	if p.cfg.Location != nil && slices.Contains(aar.SpecificActions, rx.ActionAccessNetworkInfoReport) {
+		go p.reportLocation(session)
+	}
+
 	return must(rx.NewAAAnswer(req, c.LocalIdentity(), a))
+}
+
+// TS 29.214 clause 4.4.6.7
+// TS 29.214 clause A.10.2
+func (p *PCRF) reportLocation(session string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := p.ReAuth(ctx, session, rx.ReAuthRequest{
+		SpecificActions: []rx.SpecificAction{rx.ActionAccessNetworkInfoReport}, Location: *p.cfg.Location,
+	}); err != nil {
+		p.cfg.Logger.WarnContext(ctx, "pcrftest: location report failed", slog.String("session", session),
+			slog.Any("error", err))
+	}
 }
 
 func (p *PCRF) binding(r rx.AARequest) (netip.Addr, bool) {

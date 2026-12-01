@@ -53,6 +53,7 @@ type Config struct {
 	Proxy      *proxy.Proxy
 	Port       uint16
 	ICSCFPort  uint16
+	ECSCFPort  uint16
 	HomeDomain string
 	NetworkID  string
 	SCSCF      SCSCF

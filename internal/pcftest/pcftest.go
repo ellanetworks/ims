@@ -52,6 +52,9 @@ type Config struct {
 
 	AllowViolations bool
 
+	Location   *n5.UserLocation
+	UETimeZone string
+
 	Logger *slog.Logger
 }
 
@@ -698,6 +701,10 @@ func (p *PCF) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if evs == nil {
+		evs = p.locationReport(req.URI, c.AppSessionContextReqData)
+	}
+
 	features := c.SuppFeat.Intersect(p.cfg.Features)
 
 	p.mu.Lock()
@@ -942,6 +949,20 @@ func (p *PCF) wait(r *http.Request) bool {
 		p.mu.Unlock()
 
 		return false
+	}
+}
+
+// TS 29.514 clause 4.2.2.18
+func (p *PCF) locationReport(uri string, c n5.AppSessionContextReqData) *n5.EventsNotification {
+	if p.cfg.Location == nil || c.EvSubsc == nil || !slices.ContainsFunc(c.EvSubsc.Events, func(s n5.AfEventSubscription) bool {
+		return s.Event == n5.EventANIReport
+	}) {
+		return nil
+	}
+
+	return &n5.EventsNotification{
+		EvSubsURI: uri + eventsSubscriptionSuffix, EvNotifs: []n5.AfEventNotification{{Event: n5.EventANIReport}},
+		UELoc: p.cfg.Location, UETimeZone: p.cfg.UETimeZone,
 	}
 }
 

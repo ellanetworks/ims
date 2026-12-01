@@ -44,7 +44,6 @@ type ProviderIDSeries string
 
 const (
 	ProviderIDSeriesNENA   ProviderIDSeries = "NENA"
-	ProviderIDSeriesEENA   ProviderIDSeries = "EENA"
 	ProviderIDSeriesDomain ProviderIDSeries = "domain"
 )
 
@@ -169,17 +168,12 @@ func (p ProviderInfo) validateID() error {
 		if id, ok := strings.CutPrefix(p.ID, nenaCompanyIDPrefix); !ok || !validText(id, maxProviderText) {
 			return invalidf("emergency.provider.id must be %s followed by the NENA Company ID", nenaCompanyIDPrefix)
 		}
-	case ProviderIDSeriesEENA:
-		if !validText(p.ID, maxProviderText) {
-			return invalidf("emergency.provider.id must be 1 to %d printable characters", maxProviderText)
-		}
 	case ProviderIDSeriesDomain:
 		if err := ValidDomain(p.ID); err != nil {
 			return invalidf("emergency.provider.id %s", err)
 		}
 	default:
-		return invalidf("emergency.provider.id_series must be %s, %s or %s", ProviderIDSeriesNENA, ProviderIDSeriesEENA,
-			ProviderIDSeriesDomain)
+		return invalidf("emergency.provider.id_series must be %s or %s", ProviderIDSeriesNENA, ProviderIDSeriesDomain)
 	}
 
 	return nil

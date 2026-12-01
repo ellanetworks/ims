@@ -24,7 +24,7 @@ description: RESTful API reference for the emergency call settings, emergency ro
 | `provider`                | object  | The operator, as sent to the PSAP. Absent when not set. |
 | `provider.name`           | string  | Operator name. |
 | `provider.id`             | string  | Operator identifier. |
-| `provider.id_series`      | string  | Issuer of `id`: `NENA`, `EENA`, `domain`, or empty. |
+| `provider.id_series`      | string  | Issuer of `id`: `NENA`, `domain`, or empty. |
 | `provider.contact`        | string  | `tel` or `sip` URI of the operator's 24/7 support for PSAPs. |
 | `provider.languages`      | array   | Language tags spoken at `contact`, preferred first. |
 
@@ -63,14 +63,14 @@ This path replaces all the emergency settings.
 | `numbers[].number`      | string  | Yes      | 2 to 15 digits. |
 | `numbers[].service_urn` | string  | Yes      | One of `service_urns`. |
 | `numbers[].action`      | string  | Yes      | `accept` or `alternative_service`. |
-| `provider`              | object  | No       | Required to enable with a route whose `request_uri` is `urn`. |
+| `provider`              | object  | No       | Required to enable. |
 | `provider.name`         | string  | Yes      | 1 to 200 characters. |
 | `provider.id`           | string  | No       | With `id_series` `NENA`, `urn:nena:companyid:` and the NENA Company ID. With `domain`, a domain name. Default: the home domain. |
-| `provider.id_series`    | string  | No       | `NENA`, `EENA` or `domain`. Required with `id`. |
+| `provider.id_series`    | string  | No       | `NENA` or `domain`. Required with `id`. |
 | `provider.contact`      | string  | Yes      | A `tel` or `sip` URI. |
 | `provider.languages`    | array   | Yes      | 1 to 8 language tags. |
 
-Enabling requires a default route with at least one enabled trunk. Otherwise the response is 409.
+Enabling requires `provider` and a default route with at least one enabled trunk. Otherwise the response is 409.
 
 The response is the same as for [Get the Emergency Settings](#get-the-emergency-settings).
 
@@ -102,8 +102,6 @@ The response is the same as for [Get the Emergency Settings](#get-the-emergency-
 | `items[].name`              | string | Route name. |
 | `items[].cell`              | object | Cell the route covers: `rat` (`eutra` or `nr`), `mcc`, `mnc`, `cell_identity`. `null` otherwise. |
 | `items[].trunks`            | array  | Emergency SIP trunk identifiers, in the order calls try them. |
-| `items[].request_uri`       | string | `urn` sends the service URN. `number` sends `number` at the trunk's domain. |
-| `items[].number`            | string | PSAP number, for `number` routes. |
 
 A route without `cell` is the default route. A call takes the route of its cell, else the default route.
 
@@ -117,9 +115,7 @@ A route without `cell` is the default route. A call takes the route of its cell,
                 "id": "0192a000-0000-7000-8000-000000000093",
                 "name": "County PSAP",
                 "cell": {"rat": "eutra", "mcc": "310", "mnc": "410", "cell_identity": "019C501"},
-                "trunks": ["0192a000-0000-7000-8000-000000000091"],
-                "request_uri": "urn",
-                "number": ""
+                "trunks": ["0192a000-0000-7000-8000-000000000091"]
             }
         ]
     }
@@ -148,8 +144,6 @@ The response is one item of [List the Emergency Routes](#list-the-emergency-rout
 | `name`               | string | Yes      | 1 to 64 characters, unique ignoring case. |
 | `cell`               | object | No       | `rat`, `mcc`, `mnc`, and `cell_identity`: 7 hexadecimal digits for `eutra`, 9 for `nr`. |
 | `trunks`             | array  | Yes      | Emergency SIP trunk identifiers, each once. |
-| `request_uri`        | string | Yes      | `urn` or `number`. |
-| `number`             | string | No       | Required for `number` routes: 1 to 15 digits, optionally after `+`. |
 
 No two routes may cover the same cell, and there is at most one default route (409). The response is the route as stored.
 

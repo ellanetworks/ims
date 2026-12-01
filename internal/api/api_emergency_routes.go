@@ -15,11 +15,9 @@ type CellParams struct {
 }
 
 type EmergencyRouteParams struct {
-	Name       string      `json:"name"`
-	Cell       *CellParams `json:"cell"`
-	Trunks     []string    `json:"trunks"`
-	RequestURI string      `json:"request_uri"`
-	Number     string      `json:"number"`
+	Name   string      `json:"name"`
+	Cell   *CellParams `json:"cell"`
+	Trunks []string    `json:"trunks"`
 }
 
 type EmergencyRoute struct {
@@ -52,14 +50,12 @@ func cellResponse(c *settings.Cell) *CellParams {
 func (p EmergencyRouteParams) settings(id string) settings.EmergencyRoute {
 	return settings.EmergencyRoute{
 		ID: id, Name: p.Name, Cell: p.Cell.settings(), Trunks: p.Trunks,
-		RequestURI: settings.EmergencyRequestURI(p.RequestURI), Number: p.Number,
 	}
 }
 
 func emergencyRouteResponse(r settings.EmergencyRoute) EmergencyRoute {
 	return EmergencyRoute{ID: r.ID, EmergencyRouteParams: EmergencyRouteParams{
-		Name: r.Name, Cell: cellResponse(r.Cell),
-		Trunks: append([]string{}, r.Trunks...), RequestURI: string(r.RequestURI), Number: r.Number,
+		Name: r.Name, Cell: cellResponse(r.Cell), Trunks: append([]string{}, r.Trunks...),
 	}}
 }
 

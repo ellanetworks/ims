@@ -12,7 +12,7 @@ func TestEmergencyRoutes(t *testing.T) {
 	cfg := Config{Settings: settings.NewLive(&memStore{}, readyForEmergency(), nil)}
 
 	code, body := serve(t, cfg, http.MethodPost, "/api/v1/emergency-routes", `{"name": "Office", "cell": {"rat": "nr", "mcc": "001", "mnc": "01", "cell_identity": "00000001a"},
-		"trunks": ["`+psapTrunkID+`"], "request_uri": "urn"}`)
+		"trunks": ["`+psapTrunkID+`"]}`)
 	if code != http.StatusCreated {
 		t.Fatalf("POST = %d %s", code, body)
 	}
@@ -26,7 +26,7 @@ func TestEmergencyRoutes(t *testing.T) {
 	want := settings.EmergencyRoute{
 		ID: created.ID, Name: "Office",
 		Cell:   &settings.Cell{RAT: settings.RATNR, PLMN: settings.PLMN{MCC: "001", MNC: "01"}, Identity: "00000001A"},
-		Trunks: []string{psapTrunkID}, RequestURI: settings.EmergencyRequestURN,
+		Trunks: []string{psapTrunkID},
 	}
 
 	if !reflect.DeepEqual(got, want) {
@@ -34,8 +34,7 @@ func TestEmergencyRoutes(t *testing.T) {
 	}
 
 	code, body = serve(t, cfg, http.MethodPut, "/api/v1/emergency-routes/"+created.ID, `{"name": "Office",
-		"cell": {"rat": "eutra", "mcc": "001", "mnc": "01", "cell_identity": "00000ab"}, "trunks": ["`+psapTrunkID+`"],
-		"request_uri": "urn"}`)
+		"cell": {"rat": "eutra", "mcc": "001", "mnc": "01", "cell_identity": "00000ab"}, "trunks": ["`+psapTrunkID+`"]}`)
 	if got := decodeResult[EmergencyRoute](t, body); code != http.StatusOK || got.Cell.CellIdentity != "00000AB" {
 		t.Fatalf("PUT = %d %s, want the E-UTRAN cell", code, body)
 	}
@@ -61,19 +60,15 @@ func TestEmergencyRoutesInvalid(t *testing.T) {
 		code int
 		msg  string
 	}{
-		`{"name": "Default", "trunks": ["` + psapTrunkID + `"], "request_uri": "number", "number": "1"}`: {
+		`{"name": "Default", "trunks": ["` + psapTrunkID + `"]}`: {
 			http.StatusConflict, "An emergency route already has name Default",
 		},
-		`{"name": "B", "trunks": ["` + psapTrunkID + `"], "request_uri": "number", "number": "1"}`: {
+		`{"name": "B", "trunks": ["` + psapTrunkID + `"]}`: {
 			http.StatusConflict, "Emergency route Default already covers the default route",
 		},
-		`{"name": "C", "trunks": ["` + psapTrunkID + `"], "request_uri": "number"}`: {
-			http.StatusBadRequest, "number must be 1 to 15 digits, optionally after +, when request_uri is number",
-		},
 		`{"name": "D", "cell": {"rat": "nr", "mcc": "001", "mnc": "01", "cell_identity": "1"}, "trunks": ["` + psapTrunkID +
-			`"], "request_uri": "urn"}`: {http.StatusBadRequest, "cell.cell_identity must be the 36-bit NR cell identity in 9 hexadecimal digits"},
-		`{"name": "E", "cell": {"rat": "nr", "mcc": "001", "mnc": "01", "cell_identity": "000000001"}, "trunks": ["0192a000-0000-7000-8000-000000000099"],
-			"request_uri": "urn"}`: {http.StatusBadRequest, "trunks lists 0192a000-0000-7000-8000-000000000099, which is not a SIP trunk"},
+			`"]}`: {http.StatusBadRequest, "cell.cell_identity must be the 36-bit NR cell identity in 9 hexadecimal digits"},
+		`{"name": "E", "cell": {"rat": "nr", "mcc": "001", "mnc": "01", "cell_identity": "000000001"}, "trunks": ["0192a000-0000-7000-8000-000000000099"]}`: {http.StatusBadRequest, "trunks lists 0192a000-0000-7000-8000-000000000099, which is not a SIP trunk"},
 	} {
 		if code, resp := serve(t, cfg, http.MethodPost, "/api/v1/emergency-routes", body); code != want.code ||
 			decodeError(t, resp) != want.msg {

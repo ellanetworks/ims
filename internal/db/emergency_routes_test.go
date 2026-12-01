@@ -19,12 +19,12 @@ func TestEmergencyRoutes(t *testing.T) {
 	cell := settings.EmergencyRoute{
 		ID: "0192a000-0000-7000-8000-0000000000a1", Name: "Cell",
 		Cell:   &settings.Cell{RAT: settings.RATNR, PLMN: plmn, Identity: "00000001A"},
-		Trunks: []string{psap}, RequestURI: settings.EmergencyRequestURN,
+		Trunks: []string{psap},
 	}
 	lte := settings.EmergencyRoute{
 		ID: "0192a000-0000-7000-8000-0000000000a2", Name: "LTE",
 		Cell:   &settings.Cell{RAT: settings.RATEUTRA, PLMN: plmn, Identity: "0000001"},
-		Trunks: []string{psap}, RequestURI: settings.EmergencyRequestNumber, Number: "+15550101",
+		Trunks: []string{psap},
 	}
 
 	for _, r := range []settings.EmergencyRoute{cell, lte} {
@@ -42,8 +42,7 @@ func TestEmergencyRoutes(t *testing.T) {
 		t.Fatalf("emergency routes = %+v, want the default, %+v and %+v", got.EmergencyRoutes, cell, lte)
 	}
 
-	cell.Cell, cell.Number, cell.RequestURI = &settings.Cell{RAT: settings.RATNR, PLMN: plmn, Identity: "00000002B"}, "911",
-		settings.EmergencyRequestNumber
+	cell.Cell = &settings.Cell{RAT: settings.RATNR, PLMN: plmn, Identity: "00000002B"}
 	if err := d.UpdateEmergencyRoute(t.Context(), cell); err != nil {
 		t.Fatalf("UpdateEmergencyRoute: %v", err)
 	}
@@ -72,7 +71,6 @@ func TestEmergencyRouteNeedsAnEmergencyTrunk(t *testing.T) {
 
 	r := settings.EmergencyRoute{
 		ID: "0192a000-0000-7000-8000-0000000000a3", Name: "Default", Trunks: []string{sbc.ID},
-		RequestURI: settings.EmergencyRequestNumber, Number: "5550100",
 	}
 
 	if err := d.CreateEmergencyRoute(t.Context(), r); !errors.Is(err, settings.ErrConflict) {

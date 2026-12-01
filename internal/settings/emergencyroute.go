@@ -9,27 +9,15 @@ import (
 	"github.com/google/uuid"
 )
 
-type EmergencyRequestURI string
-
-const (
-	EmergencyRequestURN    EmergencyRequestURI = "urn"
-	EmergencyRequestNumber EmergencyRequestURI = "number"
-)
-
-const (
-	maxEmergencyRouteName = 64
-	maxPSAPNumberDigits   = 15
-)
+const maxEmergencyRouteName = 64
 
 // TS 23.167 clause 4.3.1
 // TS 24.229 clause 5.11.2
 type EmergencyRoute struct {
-	ID         string
-	Name       string
-	Cell       *Cell
-	Trunks     []string
-	RequestURI EmergencyRequestURI
-	Number     string
+	ID     string
+	Name   string
+	Cell   *Cell
+	Trunks []string
 }
 
 func (r EmergencyRoute) Default() bool {
@@ -53,20 +41,6 @@ func (r EmergencyRoute) Validate() error {
 		if err := r.Cell.Validate("cell"); err != nil {
 			return err
 		}
-	}
-
-	switch r.RequestURI {
-	case EmergencyRequestURN:
-		if r.Number != "" {
-			return invalidf("number must be empty when request_uri is %s", EmergencyRequestURN)
-		}
-	case EmergencyRequestNumber:
-		if digits := strings.TrimPrefix(r.Number, "+"); !isDigits(digits) || len(digits) > maxPSAPNumberDigits {
-			return invalidf("number must be 1 to %d digits, optionally after +, when request_uri is %s",
-				maxPSAPNumberDigits, EmergencyRequestNumber)
-		}
-	default:
-		return invalidf("request_uri must be %s or %s", EmergencyRequestURN, EmergencyRequestNumber)
 	}
 
 	for i, id := range r.Trunks {
@@ -162,10 +136,8 @@ func (s Settings) emergencyReady() error {
 			s.EmergencyRoutes[i].Name)
 	}
 
-	if !s.Emergency.Provider.Configured() && slices.ContainsFunc(s.EmergencyRoutes, func(r EmergencyRoute) bool {
-		return r.RequestURI == EmergencyRequestURN
-	}) {
-		return conflictf("Emergency routes with request_uri %s need emergency.provider", EmergencyRequestURN)
+	if !s.Emergency.Provider.Configured() {
+		return conflictf("Emergency calls need emergency.provider")
 	}
 
 	return nil
