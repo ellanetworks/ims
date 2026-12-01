@@ -41,18 +41,54 @@ func TestEmergencyBeforeMigration(t *testing.T) {
 		t.Fatalf("UpdateEmergency at schema %d = %v, want ErrUpgradePending", d.Schema(), err)
 	}
 
+	psap := testPSAPTrunk()
+	if err := d.CreateTrunk(t.Context(), psap); !errors.Is(err, ErrUpgradePending) {
+		t.Fatalf("CreateTrunk of an emergency trunk at schema %d = %v, want ErrUpgradePending", d.Schema(), err)
+	}
+
 	migrateAll(t, d)
+	readyForEmergency(t, d)
 
 	if err := d.UpdateEmergency(t.Context(), e); err != nil {
 		t.Fatalf("UpdateEmergency after the migration: %v", err)
 	}
 }
 
+func testPSAPTrunk() settings.Trunk {
+	return settings.Trunk{
+		ID: "0192a000-0000-7000-8000-000000000091", Name: "PSAP",
+		Addresses: []settings.TrunkAddress{{Host: "psap.example.org", Transport: settings.SIPTransportTCP}},
+		Domain:    "psap.example.org", Trusted: true, Enabled: true, Emergency: true,
+	}
+}
+
+func readyForEmergency(t *testing.T, d *DB) {
+	t.Helper()
+
+	if err := d.CreateTrunk(t.Context(), testPSAPTrunk()); err != nil {
+		t.Fatalf("CreateTrunk: %v", err)
+	}
+
+	r := settings.EmergencyRoute{
+		ID: "0192a000-0000-7000-8000-000000000092", Name: "Default", Trunks: []string{testPSAPTrunk().ID},
+		RequestURI: settings.EmergencyRequestNumber, Number: "5550100",
+	}
+
+	if err := d.CreateEmergencyRoute(t.Context(), r); err != nil {
+		t.Fatalf("CreateEmergencyRoute: %v", err)
+	}
+}
+
 func TestUpdateEmergency(t *testing.T) {
 	d := openTestDB(t)
+	readyForEmergency(t, d)
 
 	e := settings.Emergency{
-		Enabled:     true,
+		Enabled: true,
+		Provider: settings.ProviderInfo{
+			Name: "Example Mobile", ID: "urn:nena:companyid:EXMPL", IDSeries: settings.ProviderIDSeriesNENA,
+			Contact: "tel:+15550100", Languages: []string{"en", "es"},
+		},
 		Reason:      "Call 999 from a mobile network",
 		ServiceURNs: []string{settings.SOSURN + ".police", settings.SOSURN, settings.SOSURN + ".fire"},
 		Numbers: []settings.EmergencyNumber{

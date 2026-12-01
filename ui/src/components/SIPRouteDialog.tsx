@@ -1,21 +1,8 @@
 import { useState } from "react";
-import {
-  FormLabel,
-  IconButton,
-  List,
-  ListItem,
-  ListItemText,
-  MenuItem,
-  Stack,
-  TextField,
-} from "@mui/material";
-import {
-  ArrowDownward as ArrowDownwardIcon,
-  ArrowUpward as ArrowUpwardIcon,
-  Delete as DeleteIcon,
-} from "@mui/icons-material";
+import { TextField } from "@mui/material";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import EditDialog from "@/components/EditDialog";
+import OrderedPicker from "@/components/OrderedPicker";
 import { useSnackbar } from "@/contexts/SnackbarContext";
 import {
   createSIPRoute,
@@ -24,15 +11,8 @@ import {
   type SIPTrunk,
   updateSIPRoute,
 } from "@/queries/sipTrunks";
-import { TABLE_CONTAINER_SX } from "@/utils/layout";
 
 const PREFIX = /^(\+[1-9]\d{0,14})?$/;
-
-const move = (ids: string[], from: number, to: number): string[] => {
-  const next = [...ids];
-  [next[from], next[to]] = [next[to], next[from]];
-  return next;
-};
 
 export default function SIPRouteDialog({
   route,
@@ -60,9 +40,6 @@ export default function SIPRouteDialog({
       onClose();
     },
   });
-
-  const nameOf = (id: string) => trunks.find((t) => t.id === id)?.name ?? id;
-  const available = trunks.filter((t) => !selected.includes(t.id));
 
   const prefixError = PREFIX.test(prefix)
     ? undefined
@@ -92,73 +69,15 @@ export default function SIPRouteDialog({
         helperText={prefixError}
         slotProps={{ inputLabel: { shrink: true } }}
       />
-      <Stack spacing={1}>
-        <FormLabel id="route-trunks-label" required>
-          Trunks
-        </FormLabel>
-        {selected.length > 0 && (
-          <List
-            dense
-            aria-labelledby="route-trunks-label"
-            sx={{ ...TABLE_CONTAINER_SX, py: 0 }}
-          >
-            {selected.map((id, index) => (
-              <ListItem
-                key={id}
-                divider={index < selected.length - 1}
-                secondaryAction={
-                  <>
-                    <IconButton
-                      size="small"
-                      aria-label={`Move ${nameOf(id)} up`}
-                      disabled={index === 0}
-                      onClick={() =>
-                        setSelected((ids) => move(ids, index, index - 1))
-                      }
-                    >
-                      <ArrowUpwardIcon fontSize="small" />
-                    </IconButton>
-                    <IconButton
-                      size="small"
-                      aria-label={`Move ${nameOf(id)} down`}
-                      disabled={index === selected.length - 1}
-                      onClick={() =>
-                        setSelected((ids) => move(ids, index, index + 1))
-                      }
-                    >
-                      <ArrowDownwardIcon fontSize="small" />
-                    </IconButton>
-                    <IconButton
-                      size="small"
-                      aria-label={`Remove ${nameOf(id)}`}
-                      onClick={() =>
-                        setSelected((ids) => ids.filter((i) => i !== id))
-                      }
-                    >
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
-                  </>
-                }
-              >
-                <ListItemText primary={`${index + 1}. ${nameOf(id)}`} />
-              </ListItem>
-            ))}
-          </List>
-        )}
-        <TextField
-          select
-          label="Add Trunk"
-          value=""
-          onChange={(e) => setSelected((ids) => [...ids, e.target.value])}
-          disabled={available.length === 0}
-        >
-          {available.map((t) => (
-            <MenuItem key={t.id} value={t.id}>
-              {t.name}
-            </MenuItem>
-          ))}
-        </TextField>
-      </Stack>
+      <OrderedPicker
+        id="route-trunks-label"
+        label="Trunks"
+        itemLabel="Trunk"
+        required
+        items={trunks}
+        selected={selected}
+        onChange={setSelected}
+      />
     </EditDialog>
   );
 }

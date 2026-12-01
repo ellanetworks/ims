@@ -19,6 +19,20 @@ import (
 func (s *scene) enableEmergency() {
 	s.t.Helper()
 
+	var trunk struct {
+		Result struct {
+			ID string `json:"id"`
+		} `json:"result"`
+	}
+
+	s.post("/api/v1/sip-trunks", map[string]any{
+		"name": "PSAP", "addresses": []map[string]any{{"host": "192.0.2.91", "transport": "tcp"}},
+		"domain": "psap." + carrierDomain, "trusted": true, "emergency": true, "keepalive_interval": 0,
+	}, &trunk)
+	s.post("/api/v1/emergency-routes", map[string]any{
+		"name": "Default", "trunks": []string{trunk.Result.ID}, "request_uri": "number", "number": "5550100",
+	}, nil)
+
 	e := settings.DefaultEmergency()
 
 	body := api.Emergency{

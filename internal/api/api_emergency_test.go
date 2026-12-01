@@ -15,8 +15,24 @@ const emergencyUK = `{"enabled": true, "reason": "Use a mobile network",
 		{"number": "112", "service_urn": "urn:service:sos", "action": "accept"},
 		{"number": "101", "service_urn": "urn:service:sos.police", "action": "alternative_service"}]}`
 
+func readyForEmergency() settings.Settings {
+	s := defaultSettings()
+	s.Trunks = []settings.Trunk{{
+		ID: psapTrunkID, Name: "PSAP", Domain: "psap.example.org", Trusted: true, Enabled: true, Emergency: true,
+		Addresses: []settings.TrunkAddress{{Host: "psap.example.org", Transport: settings.SIPTransportTCP}},
+	}}
+	s.EmergencyRoutes = []settings.EmergencyRoute{{
+		ID: "0192a000-0000-7000-8000-000000000092", Name: "Default", Trunks: []string{psapTrunkID},
+		RequestURI: settings.EmergencyRequestNumber, Number: "5550100",
+	}}
+
+	return s
+}
+
+const psapTrunkID = "0192a000-0000-7000-8000-000000000091"
+
 func TestEmergency(t *testing.T) {
-	cfg := Config{Settings: newFakeSettings()}
+	cfg := Config{Settings: settings.NewLive(&memStore{}, readyForEmergency(), nil)}
 
 	code, body := serve(t, cfg, http.MethodGet, "/api/v1/emergency", "")
 	if got := decodeResult[Emergency](t, body); code != http.StatusOK ||
@@ -41,9 +57,20 @@ func TestEmergency(t *testing.T) {
 	}
 
 	code, body = serve(t, cfg, http.MethodPut, "/api/v1/emergency", `{"enabled": false, "reason": "No",
-		"service_urns": ["urn:service:sos"], "numbers": []}`)
-	if got := decodeResult[Emergency](t, body); code != http.StatusOK || got.Numbers == nil || len(got.Numbers) != 0 {
-		t.Fatalf("PUT without numbers = %d %s, want an empty list", code, body)
+		"service_urns": ["urn:service:sos"], "numbers": [],
+		"provider": {"name": "Example Mobile", "id": "", "id_series": "", "contact": "tel:+15550100", "languages": ["en"]}}`)
+	if got := decodeResult[Emergency](t, body); code != http.StatusOK || got.Numbers == nil || len(got.Numbers) != 0 ||
+		got.Provider == nil || got.Provider.Name != "Example Mobile" {
+		t.Fatalf("PUT without numbers = %d %s, want an empty list and the provider", code, body)
+	}
+}
+
+func TestEmergencyEnableNeedsADefaultRoute(t *testing.T) {
+	cfg := Config{Settings: newFakeSettings()}
+
+	if code, resp := serve(t, cfg, http.MethodPut, "/api/v1/emergency", emergencyUK); code != http.StatusConflict ||
+		decodeError(t, resp) != "Emergency calls need a default emergency route" {
+		t.Fatalf("PUT = %d %s, want 409", code, resp)
 	}
 }
 
@@ -71,7 +98,7 @@ func TestEmergencyInvalid(t *testing.T) {
 }
 
 func TestEmergencyUpgradePending(t *testing.T) {
-	cfg := Config{Settings: settings.NewLive(&memStore{err: db.ErrUpgradePending}, defaultSettings(), nil)}
+	cfg := Config{Settings: settings.NewLive(&memStore{err: db.ErrUpgradePending}, readyForEmergency(), nil)}
 
 	if code, resp := serve(t, cfg, http.MethodPut, "/api/v1/emergency", emergencyUK); code != http.StatusServiceUnavailable ||
 		decodeError(t, resp) != "The cluster has not been upgraded to support this yet" {

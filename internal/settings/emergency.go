@@ -1,10 +1,13 @@
 package settings
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/ellanetworks/ims/sip"
 )
 
 type EmergencyAction string
@@ -23,6 +26,8 @@ const (
 	minEmergencyNumberDigits = 2
 	maxEmergencyNumbers      = 64
 	maxEmergencyServiceURNs  = 64
+	maxProviderText          = 200
+	maxProviderLanguages     = 8
 )
 
 // TS 24.229 clause 5.2.10.1
@@ -32,6 +37,24 @@ type Emergency struct {
 	Reason      string
 	ServiceURNs []string
 	Numbers     []EmergencyNumber
+	Provider    ProviderInfo
+}
+
+type ProviderIDSeries string
+
+const (
+	ProviderIDSeriesNENA   ProviderIDSeries = "NENA"
+	ProviderIDSeriesEENA   ProviderIDSeries = "EENA"
+	ProviderIDSeriesDomain ProviderIDSeries = "domain"
+)
+
+// RFC 7852 section 4.1
+type ProviderInfo struct {
+	Name      string
+	ID        string
+	IDSeries  ProviderIDSeries
+	Contact   string
+	Languages []string
 }
 
 // TS 24.229 clause 5.2.10.1
@@ -73,7 +96,98 @@ func (e Emergency) Validate() error {
 		return err
 	}
 
-	return e.validateNumbers()
+	if err := e.validateNumbers(); err != nil {
+		return err
+	}
+
+	return e.Provider.Validate()
+}
+
+func (p ProviderInfo) Configured() bool {
+	return p.Name != ""
+}
+
+// RFC 7852 section 4.1.2
+func (p ProviderInfo) Effective(homeDomain string) ProviderInfo {
+	if p.ID == "" {
+		p.ID, p.IDSeries = homeDomain, ProviderIDSeriesDomain
+	}
+
+	return p
+}
+
+const nenaCompanyIDPrefix = "urn:nena:companyid:"
+
+// RFC 5646 section 2.1
+var languageTag = regexp.MustCompile(`^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$`)
+
+// RFC 7852 section 4.1
+func (p ProviderInfo) Validate() error {
+	if !p.Configured() {
+		if p.ID != "" || p.IDSeries != "" || p.Contact != "" || len(p.Languages) > 0 {
+			return invalidf("emergency.provider.name is required when another emergency.provider field is set")
+		}
+
+		return nil
+	}
+
+	if !validText(p.Name, maxProviderText) {
+		return invalidf("emergency.provider.name must be 1 to %d printable characters", maxProviderText)
+	}
+
+	if err := p.validateID(); err != nil {
+		return err
+	}
+
+	u, err := sip.ParseURI(p.Contact)
+	if err != nil || !u.IsTel() && !u.IsSIP() {
+		return invalidf("emergency.provider.contact must be a tel or sip URI, not %q", p.Contact)
+	}
+
+	if len(p.Languages) == 0 || len(p.Languages) > maxProviderLanguages {
+		return invalidf("emergency.provider.languages must list 1 to %d languages", maxProviderLanguages)
+	}
+
+	for _, l := range p.Languages {
+		if len(l) > 35 || !languageTag.MatchString(l) {
+			return invalidf("emergency.provider.languages lists %q, which is not a language tag", l)
+		}
+	}
+
+	return nil
+}
+
+// RFC 7852 section 4.1.2
+// RFC 7852 section 4.1.3
+func (p ProviderInfo) validateID() error {
+	switch p.IDSeries {
+	case "":
+		if p.ID != "" {
+			return invalidf("emergency.provider.id_series is required with emergency.provider.id")
+		}
+	case ProviderIDSeriesNENA:
+		if id, ok := strings.CutPrefix(p.ID, nenaCompanyIDPrefix); !ok || !validText(id, maxProviderText) {
+			return invalidf("emergency.provider.id must be %s followed by the NENA Company ID", nenaCompanyIDPrefix)
+		}
+	case ProviderIDSeriesEENA:
+		if !validText(p.ID, maxProviderText) {
+			return invalidf("emergency.provider.id must be 1 to %d printable characters", maxProviderText)
+		}
+	case ProviderIDSeriesDomain:
+		if err := ValidDomain(p.ID); err != nil {
+			return invalidf("emergency.provider.id %s", err)
+		}
+	default:
+		return invalidf("emergency.provider.id_series must be %s, %s or %s", ProviderIDSeriesNENA, ProviderIDSeriesEENA,
+			ProviderIDSeriesDomain)
+	}
+
+	return nil
+}
+
+func validText(s string, maxLen int) bool {
+	return s != "" && utf8.RuneCountInString(s) <= maxLen && utf8.ValidString(s) && strings.TrimSpace(s) == s &&
+		!strings.ContainsFunc(s, unicode.IsControl)
 }
 
 func validEmergencyReason(reason string) error {

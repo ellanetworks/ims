@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/ellanetworks/ims/internal/settings"
 )
@@ -15,11 +16,21 @@ func emergencySettings(ctx context.Context, q querier, schema int) (settings.Eme
 		return settings.DefaultEmergency(), nil
 	}
 
-	var e settings.Emergency
+	var (
+		e         settings.Emergency
+		series    string
+		languages string
+	)
 
-	if err := q.QueryRowContext(ctx, `SELECT enabled, reason FROM emergency WHERE id = 1`).Scan(
-		&e.Enabled, &e.Reason); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT enabled, reason, provider_name, provider_id,
+		provider_id_series, provider_contact, provider_languages FROM emergency WHERE id = 1`).Scan(&e.Enabled, &e.Reason,
+		&e.Provider.Name, &e.Provider.ID, &series, &e.Provider.Contact, &languages); err != nil {
 		return settings.Emergency{}, fmt.Errorf("get emergency settings: %w", err)
+	}
+
+	e.Provider.IDSeries = settings.ProviderIDSeries(series)
+	if languages != "" {
+		e.Provider.Languages = strings.Fields(languages)
 	}
 
 	err := queryEach(ctx, q, "get emergency service URNs", `SELECT urn FROM emergency_service_urns ORDER BY position`,
@@ -72,8 +83,10 @@ func applyUpdateEmergency(a *applyCtx, e settings.Emergency) (struct{}, error) {
 }
 
 func putEmergency(ctx context.Context, tx *sql.Tx, e settings.Emergency) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE emergency SET enabled = ?, reason = ? WHERE id = 1`,
-		e.Enabled, e.Reason); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE emergency SET enabled = ?, reason = ?, provider_name = ?,
+		provider_id = ?, provider_id_series = ?, provider_contact = ?, provider_languages = ? WHERE id = 1`, e.Enabled,
+		e.Reason, e.Provider.Name, e.Provider.ID, string(e.Provider.IDSeries),
+		e.Provider.Contact, strings.Join(e.Provider.Languages, " ")); err != nil {
 		return err
 	}
 
@@ -104,4 +117,9 @@ func putEmergency(ctx context.Context, tx *sql.Tx, e settings.Emergency) error {
 
 func init() {
 	register(cmdUpdateEmergency, handle(applyUpdateEmergency))
+	register(cmdCreateEmergencyRoute, handle(applyCreateEmergencyRoute))
+	register(cmdUpdateEmergencyRoute, handle(applyUpdateEmergencyRoute))
+	register(cmdDeleteEmergencyRoute, handle(applyDeleteEmergencyRoute))
+	register(cmdPutCellLocation, handle(applyPutCellLocation))
+	register(cmdDeleteCellLocation, handle(applyDeleteCellLocation))
 }

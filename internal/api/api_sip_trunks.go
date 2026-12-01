@@ -22,6 +22,7 @@ type SIPTrunkParams struct {
 	InboundCIDRs      []string           `json:"inbound_cidrs"`
 	Domain            string             `json:"domain"`
 	Trusted           bool               `json:"trusted"`
+	Emergency         bool               `json:"emergency"`
 	KeepaliveInterval *int               `json:"keepalive_interval,omitempty"`
 	Enabled           *bool              `json:"enabled"`
 	TLS               *SIPTrunkTLSParams `json:"tls,omitempty"`
@@ -157,6 +158,7 @@ func trunkSettings(params SIPTrunkParams) (settings.Trunk, error) {
 		Name:              params.Name,
 		Domain:            params.Domain,
 		Trusted:           params.Trusted,
+		Emergency:         params.Emergency,
 		KeepaliveInterval: settings.DefaultKeepaliveInterval,
 	}
 
@@ -269,6 +271,7 @@ func trunkResponse(t settings.Trunk, cfg Config) SIPTrunk {
 			InboundCIDRs:      []string{},
 			Domain:            t.Domain,
 			Trusted:           t.Trusted,
+			Emergency:         t.Emergency,
 			KeepaliveInterval: &keepalive,
 			Enabled:           &t.Enabled,
 		},

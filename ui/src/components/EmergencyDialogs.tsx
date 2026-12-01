@@ -8,6 +8,7 @@ import {
   type Emergency,
   type EmergencyAction,
   type EmergencyNumber,
+  type ProviderIDSeries,
   updateEmergency,
 } from "@/queries/emergency";
 
@@ -93,6 +94,135 @@ export function EmergencySettingDialog({
             reasonError ??
             "Shown to the phone in the 380 (Alternative Service) answer."
           }
+        />
+      )}
+    </EditDialog>
+  );
+}
+
+const LANGUAGE = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/;
+const CONTACT = /^(tel|sip):\S+$/;
+const ID_SERIES: { value: ProviderIDSeries; label: string }[] = [
+  { value: "", label: "Home domain" },
+  { value: "NENA", label: "NENA Company ID" },
+  { value: "EENA", label: "EENA" },
+  { value: "domain", label: "Domain name" },
+];
+
+export function ProviderDialog({
+  emergency,
+  onClose,
+}: {
+  emergency: Emergency;
+  onClose: () => void;
+}) {
+  const mutation = useEmergencyUpdate(
+    "Provider updated successfully.",
+    onClose,
+  );
+  const p = emergency.provider;
+  const [name, setName] = useState(p?.name ?? "");
+  const [contact, setContact] = useState(p?.contact ?? "");
+  const [languages, setLanguages] = useState(
+    (p?.languages ?? ["en"]).join(", "),
+  );
+  const [series, setSeries] = useState<ProviderIDSeries>(p?.id_series ?? "");
+  const [id, setID] = useState(p?.id ?? "");
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+
+  const languageList = languages
+    .split(",")
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+  const errors: Record<string, string | undefined> = {
+    name: name.trim() === "" ? "Required" : undefined,
+    contact: CONTACT.test(contact) ? undefined : "A tel or sip URI",
+    languages:
+      languageList.length > 0 &&
+      languageList.length <= 8 &&
+      languageList.every((l) => LANGUAGE.test(l))
+        ? undefined
+        : "1 to 8 language tags, as in en, es",
+    id: series !== "" && id.trim() === "" ? "Required" : undefined,
+  };
+  const field = (f: string) => ({
+    onBlur: () => setTouched((t) => ({ ...t, [f]: true })),
+    error: touched[f] === true && errors[f] !== undefined,
+    helperText: touched[f] ? errors[f] : undefined,
+  });
+
+  return (
+    <EditDialog
+      title="Edit Provider"
+      valid={Object.values(errors).every((e) => e === undefined)}
+      pending={mutation.isPending}
+      error={mutation.error}
+      onSubmit={() =>
+        mutation.mutate({
+          ...emergency,
+          provider: {
+            name: name.trim(),
+            contact,
+            languages: languageList,
+            id_series: series,
+            id: series === "" ? "" : id.trim(),
+          },
+        })
+      }
+      onClose={onClose}
+    >
+      <TextField
+        label="Name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        {...field("name")}
+      />
+      <TextField
+        label="Contact"
+        value={contact}
+        onChange={(e) => setContact(e.target.value.trim())}
+        placeholder="tel:+15550100"
+        {...field("contact")}
+        helperText={
+          (touched.contact && errors.contact) ||
+          "Your 24/7 support line for PSAPs."
+        }
+      />
+      <TextField
+        label="Languages"
+        value={languages}
+        onChange={(e) => setLanguages(e.target.value)}
+        {...field("languages")}
+        helperText={
+          (touched.languages && errors.languages) ||
+          "Spoken at the contact, preferred first."
+        }
+      />
+      <TextField
+        select
+        label="Identifier"
+        value={series}
+        onChange={(e) => setSeries(e.target.value as ProviderIDSeries)}
+      >
+        {ID_SERIES.map((s) => (
+          <MenuItem key={s.value} value={s.value}>
+            {s.label}
+          </MenuItem>
+        ))}
+      </TextField>
+      {series !== "" && (
+        <TextField
+          label="ID"
+          value={id}
+          onChange={(e) => setID(e.target.value)}
+          placeholder={
+            series === "NENA"
+              ? "urn:nena:companyid:EXMPL"
+              : series === "domain"
+                ? "example.org"
+                : ""
+          }
+          {...field("id")}
         />
       )}
     </EditDialog>

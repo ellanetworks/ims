@@ -53,6 +53,11 @@ const pages: { path: string; element: ReactElement; permission: Permission }[] =
     { path: "/sms", element: <SMS />, permission: "ip_sm_gw:read" },
     {
       path: "/emergency",
+      element: <Navigate to="/emergency/settings" replace />,
+      permission: "emergency:read",
+    },
+    {
+      path: "/emergency/:tab",
       element: <Emergency />,
       permission: "emergency:read",
     },

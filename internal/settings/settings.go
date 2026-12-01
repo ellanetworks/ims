@@ -28,6 +28,9 @@ type Settings struct {
 	Trunks      []Trunk
 	SIPRoutes   []SIPRoute
 	Emergency   Emergency
+
+	EmergencyRoutes []EmergencyRoute
+	CellLocations   []CellLocation
 }
 
 type Operator struct {
@@ -232,7 +235,15 @@ func (s Settings) Validate() error {
 		return err
 	}
 
-	return s.validateSIPTrunks()
+	if err := s.validateSIPTrunks(); err != nil {
+		return err
+	}
+
+	if err := s.validateCellLocations(); err != nil {
+		return err
+	}
+
+	return s.validateEmergencyRoutes()
 }
 
 func (s Settings) keepsPCRF(had bool) error {
@@ -300,6 +311,11 @@ type Store interface {
 	UpdateSIPRoute(ctx context.Context, r SIPRoute) error
 	DeleteSIPRoute(ctx context.Context, id string) error
 	UpdateEmergency(ctx context.Context, e Emergency) error
+	CreateEmergencyRoute(ctx context.Context, r EmergencyRoute) error
+	UpdateEmergencyRoute(ctx context.Context, r EmergencyRoute) error
+	DeleteEmergencyRoute(ctx context.Context, id string) error
+	PutCellLocation(ctx context.Context, l CellLocation) error
+	DeleteCellLocation(ctx context.Context, id string) error
 }
 
 type Live struct {

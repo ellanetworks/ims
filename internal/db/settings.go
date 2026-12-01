@@ -47,7 +47,7 @@ func getSettings(ctx context.Context, q querier, schema int) (_ settings.Setting
 		return settings.Settings{}, err
 	}
 
-	if s.Trunks, err = trunks(ctx, q); err != nil {
+	if s.Trunks, err = trunks(ctx, q, schema); err != nil {
 		return settings.Settings{}, err
 	}
 
@@ -74,6 +74,14 @@ func getSettings(ctx context.Context, q querier, schema int) (_ settings.Setting
 	}
 
 	if s.Emergency, err = emergencySettings(ctx, q, schema); err != nil {
+		return settings.Settings{}, err
+	}
+
+	if s.EmergencyRoutes, err = emergencyRoutes(ctx, q, schema); err != nil {
+		return settings.Settings{}, err
+	}
+
+	if s.CellLocations, err = cellLocations(ctx, q, schema); err != nil {
 		return settings.Settings{}, err
 	}
 

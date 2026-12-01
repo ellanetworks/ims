@@ -70,6 +70,12 @@ type Settings interface {
 	UpdateSIPRoute(ctx context.Context, r settings.SIPRoute) error
 	DeleteSIPRoute(ctx context.Context, id string) error
 	UpdateEmergency(ctx context.Context, e settings.Emergency) error
+	CreateEmergencyRoute(ctx context.Context, r settings.EmergencyRoute) (settings.EmergencyRoute, error)
+	UpdateEmergencyRoute(ctx context.Context, r settings.EmergencyRoute) error
+	DeleteEmergencyRoute(ctx context.Context, id string) error
+	CreateCellLocation(ctx context.Context, l settings.CellLocation) (settings.CellLocation, error)
+	UpdateCellLocation(ctx context.Context, l settings.CellLocation) (settings.CellLocation, error)
+	DeleteCellLocation(ctx context.Context, id string) error
 }
 
 func NewHandler(cfg Config) http.Handler {
@@ -261,6 +267,16 @@ func routes(cfg Config, a *auth) []route {
 		{"DELETE /api/v1/ip-sm-gw/routes/{id}", PermUpdateIPSMGW, DeleteSMSRoute(cfg)},
 		{"GET /api/v1/emergency", PermReadEmergency, GetEmergency(cfg)},
 		{"PUT /api/v1/emergency", PermUpdateEmergency, UpdateEmergency(cfg)},
+		{"GET /api/v1/emergency-routes", PermReadEmergency, ListEmergencyRoutes(cfg)},
+		{"POST /api/v1/emergency-routes", PermUpdateEmergency, CreateEmergencyRoute(cfg)},
+		{"GET /api/v1/emergency-routes/{id}", PermReadEmergency, GetEmergencyRoute(cfg)},
+		{"PUT /api/v1/emergency-routes/{id}", PermUpdateEmergency, UpdateEmergencyRoute(cfg)},
+		{"DELETE /api/v1/emergency-routes/{id}", PermUpdateEmergency, DeleteEmergencyRoute(cfg)},
+		{"GET /api/v1/cell-locations", PermReadEmergency, ListCellLocations(cfg)},
+		{"POST /api/v1/cell-locations", PermUpdateEmergency, CreateCellLocation(cfg)},
+		{"GET /api/v1/cell-locations/{id}", PermReadEmergency, GetCellLocation(cfg)},
+		{"PUT /api/v1/cell-locations/{id}", PermUpdateEmergency, UpdateCellLocation(cfg)},
+		{"DELETE /api/v1/cell-locations/{id}", PermUpdateEmergency, DeleteCellLocation(cfg)},
 		{"GET /api/v1/backup", PermBackup, Backup(a)},
 		{"GET /api/v1/oidc", PermReadOIDC, GetOIDC(cfg)},
 		{"PUT /api/v1/oidc", PermUpdateOIDC, a.needsLogin(UpdateOIDC(a))},

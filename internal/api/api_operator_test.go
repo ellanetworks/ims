@@ -52,6 +52,16 @@ func (m *memStore) DeleteSMSRoute(context.Context, string) error { return m.err 
 
 func (m *memStore) UpdateEmergency(context.Context, settings.Emergency) error { return m.err }
 
+func (m *memStore) CreateEmergencyRoute(context.Context, settings.EmergencyRoute) error { return m.err }
+
+func (m *memStore) UpdateEmergencyRoute(context.Context, settings.EmergencyRoute) error { return m.err }
+
+func (m *memStore) DeleteEmergencyRoute(context.Context, string) error { return m.err }
+
+func (m *memStore) PutCellLocation(context.Context, settings.CellLocation) error { return m.err }
+
+func (m *memStore) DeleteCellLocation(context.Context, string) error { return m.err }
+
 func defaultSettings() settings.Settings {
 	return settings.Settings{
 		Operator: settings.Operator{

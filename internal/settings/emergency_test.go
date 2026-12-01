@@ -14,23 +14,44 @@ func TestDefaultEmergencyIsValid(t *testing.T) {
 
 func TestEmergencyValidate(t *testing.T) {
 	tests := map[string]func(*Emergency){
-		"no reason":               func(e *Emergency) { e.Reason = "" },
-		"long reason":             func(e *Emergency) { e.Reason = strings.Repeat("a", 201) },
-		"control in reason":       func(e *Emergency) { e.Reason = "a\nb" },
-		"invalid UTF-8 reason":    func(e *Emergency) { e.Reason = "\xff" },
-		"no sos":                  func(e *Emergency) { e.ServiceURNs = e.ServiceURNs[1:] },
-		"other service":           func(e *Emergency) { e.ServiceURNs = append(e.ServiceURNs, "urn:service:counseling") },
-		"uppercase URN":           func(e *Emergency) { e.ServiceURNs = append(e.ServiceURNs, "urn:service:sos.Fire2") },
-		"duplicate URN":           func(e *Emergency) { e.ServiceURNs = append(e.ServiceURNs, SOSURN) },
-		"too many URNs":           func(e *Emergency) { e.ServiceURNs = append(e.ServiceURNs, manyURNs(55)...) },
-		"short number":            func(e *Emergency) { e.Numbers[0].Number = "1" },
-		"long number":             func(e *Emergency) { e.Numbers[0].Number = "1234567890123456" },
-		"non-digit number":        func(e *Emergency) { e.Numbers[0].Number = "*112" },
-		"duplicate number":        func(e *Emergency) { e.Numbers[1].Number = "112" },
-		"number to unlisted URN":  func(e *Emergency) { e.Numbers[0].ServiceURN = SOSURN + ".coast" },
-		"number with no action":   func(e *Emergency) { e.Numbers[0].Action = "" },
-		"number with bad action":  func(e *Emergency) { e.Numbers[0].Action = "reject" },
-		"number to a removed URN": func(e *Emergency) { e.ServiceURNs = []string{SOSURN}; e.Numbers[0].ServiceURN = SOSURN + ".fire" },
+		"no reason":                func(e *Emergency) { e.Reason = "" },
+		"long reason":              func(e *Emergency) { e.Reason = strings.Repeat("a", 201) },
+		"control in reason":        func(e *Emergency) { e.Reason = "a\nb" },
+		"invalid UTF-8 reason":     func(e *Emergency) { e.Reason = "\xff" },
+		"no sos":                   func(e *Emergency) { e.ServiceURNs = e.ServiceURNs[1:] },
+		"other service":            func(e *Emergency) { e.ServiceURNs = append(e.ServiceURNs, "urn:service:counseling") },
+		"uppercase URN":            func(e *Emergency) { e.ServiceURNs = append(e.ServiceURNs, "urn:service:sos.Fire2") },
+		"duplicate URN":            func(e *Emergency) { e.ServiceURNs = append(e.ServiceURNs, SOSURN) },
+		"too many URNs":            func(e *Emergency) { e.ServiceURNs = append(e.ServiceURNs, manyURNs(55)...) },
+		"short number":             func(e *Emergency) { e.Numbers[0].Number = "1" },
+		"long number":              func(e *Emergency) { e.Numbers[0].Number = "1234567890123456" },
+		"non-digit number":         func(e *Emergency) { e.Numbers[0].Number = "*112" },
+		"duplicate number":         func(e *Emergency) { e.Numbers[1].Number = "112" },
+		"number to unlisted URN":   func(e *Emergency) { e.Numbers[0].ServiceURN = SOSURN + ".coast" },
+		"number with no action":    func(e *Emergency) { e.Numbers[0].Action = "" },
+		"number with bad action":   func(e *Emergency) { e.Numbers[0].Action = "reject" },
+		"number to a removed URN":  func(e *Emergency) { e.ServiceURNs = []string{SOSURN}; e.Numbers[0].ServiceURN = SOSURN + ".fire" },
+		"provider without name":    func(e *Emergency) { e.Provider = validProvider(); e.Provider.Name = "" },
+		"provider without contact": func(e *Emergency) { e.Provider = validProvider(); e.Provider.Contact = "" },
+		"provider http contact": func(e *Emergency) {
+			e.Provider = validProvider()
+			e.Provider.Contact = "https://example.org"
+		},
+		"provider without language": func(e *Emergency) { e.Provider = validProvider(); e.Provider.Languages = nil },
+		"provider bad language": func(e *Emergency) {
+			e.Provider = validProvider()
+			e.Provider.Languages = []string{"en_US"}
+		},
+		"provider ID without series": func(e *Emergency) { e.Provider = validProvider(); e.Provider.IDSeries = "" },
+		"provider NENA ID not a URN": func(e *Emergency) { e.Provider = validProvider(); e.Provider.ID = "EXMPL" },
+		"provider unknown series": func(e *Emergency) {
+			e.Provider = validProvider()
+			e.Provider.IDSeries = "ITU"
+		},
+		"provider domain ID not a domain": func(e *Emergency) {
+			e.Provider = validProvider()
+			e.Provider.ID, e.Provider.IDSeries = "192.0.2.1", ProviderIDSeriesDomain
+		},
 	}
 
 	for name, mutate := range tests {
@@ -56,6 +77,19 @@ func TestEmergencyValidateAccepts(t *testing.T) {
 		},
 		"nested sub-service": func(e *Emergency) { e.ServiceURNs = append(e.ServiceURNs, SOSURN+".ecall.manual") },
 		"unicode reason":     func(e *Emergency) { e.Reason = strings.Repeat("é", 200) },
+		"provider":           func(e *Emergency) { e.Provider = validProvider() },
+		"provider without ID": func(e *Emergency) {
+			e.Provider = validProvider()
+			e.Provider.ID, e.Provider.IDSeries = "", ""
+		},
+		"provider domain ID": func(e *Emergency) {
+			e.Provider = validProvider()
+			e.Provider.ID, e.Provider.IDSeries = "example.org", ProviderIDSeriesDomain
+		},
+		"provider sip contact": func(e *Emergency) {
+			e.Provider = validProvider()
+			e.Provider.Contact = "sip:noc@example.org"
+		},
 	}
 
 	for name, mutate := range tests {
@@ -95,9 +129,27 @@ func TestValidSOSURN(t *testing.T) {
 	}
 }
 
+func validProvider() ProviderInfo {
+	return ProviderInfo{
+		Name: "Example Mobile", ID: "urn:nena:companyid:EXMPL", IDSeries: ProviderIDSeriesNENA, Contact: "tel:+15550100",
+		Languages: []string{"en", "es-MX"},
+	}
+}
+
+func TestProviderInfoEffective(t *testing.T) {
+	got := ProviderInfo{Name: "Example"}.Effective("ims.example.org")
+	if got.ID != "ims.example.org" || got.IDSeries != ProviderIDSeriesDomain {
+		t.Fatalf("Effective = %+v, want the home domain as a domain ID", got)
+	}
+
+	if got := validProvider().Effective("ims.example.org"); got.ID != validProvider().ID {
+		t.Fatalf("Effective = %+v, want the configured ID", got)
+	}
+}
+
 func TestUpdateEmergency(t *testing.T) {
 	store := &fakeStore{}
-	l := NewLive(store, validSettings(), nil)
+	l := NewLive(store, readySettings(), nil)
 
 	e := DefaultEmergency()
 	e.Enabled = true

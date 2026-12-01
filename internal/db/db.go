@@ -407,9 +407,14 @@ var migrations = []string{
 	`CREATE TABLE emergency (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
-		reason TEXT NOT NULL CHECK (reason != '')
+		reason TEXT NOT NULL CHECK (reason != ''),
+		provider_name TEXT NOT NULL,
+		provider_id TEXT NOT NULL,
+		provider_id_series TEXT NOT NULL CHECK (provider_id_series IN ('', 'NENA', 'EENA', 'domain')),
+		provider_contact TEXT NOT NULL,
+		provider_languages TEXT NOT NULL
 	);
-	INSERT INTO emergency VALUES (1, 0, 'Emergency calls are not supported on this network');
+	INSERT INTO emergency VALUES (1, 0, 'Emergency calls are not supported on this network', '', '', '', '', '');
 	CREATE TABLE emergency_service_urns (
 		urn TEXT PRIMARY KEY CHECK (urn = 'urn:service:sos' OR urn LIKE 'urn:service:sos.%'),
 		position INTEGER NOT NULL UNIQUE CHECK (position > 0)
@@ -426,7 +431,53 @@ var migrations = []string{
 	) WITHOUT ROWID;
 	CREATE INDEX emergency_numbers_urn ON emergency_numbers (urn);
 	INSERT INTO emergency_numbers VALUES ('112', 'urn:service:sos', 'accept', 1),
-		('911', 'urn:service:sos', 'accept', 2);`,
+		('911', 'urn:service:sos', 'accept', 2);
+	ALTER TABLE sip_trunks ADD COLUMN emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1));
+	CREATE TABLE emergency_routes (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (name != ''),
+		rat TEXT CHECK (rat IN ('eutra', 'nr')),
+		mcc TEXT,
+		mnc TEXT,
+		cell_identity TEXT,
+		request_uri TEXT NOT NULL CHECK (request_uri IN ('urn', 'number')),
+		number TEXT NOT NULL,
+		CHECK ((cell_identity IS NULL) = (rat IS NULL)),
+		CHECK ((cell_identity IS NULL) = (mcc IS NULL)),
+		CHECK ((cell_identity IS NULL) = (mnc IS NULL)),
+		UNIQUE (mcc, mnc, cell_identity)
+	);
+	CREATE TABLE emergency_route_trunks (
+		route_id TEXT NOT NULL REFERENCES emergency_routes (id) ON DELETE CASCADE,
+		position INTEGER NOT NULL,
+		trunk_id TEXT NOT NULL REFERENCES sip_trunks (id),
+		PRIMARY KEY (route_id, position),
+		UNIQUE (route_id, trunk_id)
+	) WITHOUT ROWID;
+	CREATE INDEX emergency_route_trunks_trunk ON emergency_route_trunks (trunk_id);
+	CREATE TABLE cell_locations (
+		id TEXT PRIMARY KEY,
+		rat TEXT NOT NULL CHECK (rat IN ('eutra', 'nr')),
+		mcc TEXT NOT NULL,
+		mnc TEXT NOT NULL,
+		cell_identity TEXT NOT NULL,
+		latitude REAL NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+		longitude REAL NOT NULL CHECK (longitude BETWEEN -180 AND 180),
+		radius_m REAL NOT NULL CHECK (radius_m > 0),
+		country TEXT NOT NULL,
+		a1 TEXT NOT NULL,
+		a3 TEXT NOT NULL,
+		rd TEXT NOT NULL,
+		hno TEXT NOT NULL,
+		pc TEXT NOT NULL,
+		bld TEXT NOT NULL,
+		flr TEXT NOT NULL,
+		unit TEXT NOT NULL,
+		room TEXT NOT NULL,
+		civic_validated_at INTEGER,
+		updated_at INTEGER NOT NULL,
+		UNIQUE (mcc, mnc, cell_identity)
+	);`,
 }
 
 var localMigrations = []string{

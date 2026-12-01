@@ -17,6 +17,17 @@ export const GRID_SX = {
   },
 } as const;
 
+export const AUTO_ROW_GRID_SX = {
+  ...GRID_SX,
+  "& .MuiDataGrid-cell": {
+    ...GRID_SX["& .MuiDataGrid-cell"],
+    display: "flex",
+    alignItems: "center",
+    py: 1,
+    overflowWrap: "anywhere",
+  },
+} as const;
+
 export const TABLE_CONTAINER_SX = {
   border: 1,
   borderColor: "divider",

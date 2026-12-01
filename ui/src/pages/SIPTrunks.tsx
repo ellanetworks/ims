@@ -35,20 +35,9 @@ import {
 } from "@/queries/sipTrunks";
 import { formatEndpoint } from "@/utils/addresses";
 import { sipTransportLabels } from "@/utils/labels";
-import { GRID_SX } from "@/utils/layout";
+import { AUTO_ROW_GRID_SX } from "@/utils/layout";
 
 export const SIP_TRUNKS_REFRESH_MS = 5000;
-
-const gridSx = {
-  ...GRID_SX,
-  "& .MuiDataGrid-cell": {
-    ...GRID_SX["& .MuiDataGrid-cell"],
-    display: "flex",
-    alignItems: "center",
-    py: 1,
-    overflowWrap: "anywhere",
-  },
-};
 
 const yesNo = (value: boolean) => (value ? "Yes" : "No");
 
@@ -192,6 +181,13 @@ export default function SIPTrunks() {
       valueGetter: (_value, row) => yesNo(row.trusted),
     },
     {
+      field: "emergency",
+      headerName: "Emergency",
+      flex: 0.3,
+      minWidth: 100,
+      valueGetter: (_value, row) => yesNo(row.emergency ?? false),
+    },
+    {
       field: "addresses",
       headerName: "Addresses",
       flex: 1,
@@ -301,7 +297,7 @@ export default function SIPTrunks() {
     hideFooter: true,
     getRowHeight: () => "auto" as const,
     autoHeight: true,
-    sx: gridSx,
+    sx: AUTO_ROW_GRID_SX,
   };
 
   return (

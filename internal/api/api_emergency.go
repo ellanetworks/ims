@@ -17,12 +17,29 @@ type Emergency struct {
 	Reason      string            `json:"reason"`
 	ServiceURNs []string          `json:"service_urns"`
 	Numbers     []EmergencyNumber `json:"numbers"`
+	Provider    *ProviderInfo     `json:"provider,omitempty"`
+}
+
+type ProviderInfo struct {
+	Name      string   `json:"name"`
+	ID        string   `json:"id"`
+	IDSeries  string   `json:"id_series"`
+	Contact   string   `json:"contact"`
+	Languages []string `json:"languages"`
 }
 
 func emergencyResponse(e settings.Emergency) Emergency {
 	resp := Emergency{
 		Enabled: e.Enabled, Reason: e.Reason, ServiceURNs: append([]string{}, e.ServiceURNs...),
 		Numbers: make([]EmergencyNumber, 0, len(e.Numbers)),
+	}
+
+	if e.Provider.Configured() {
+		p := e.Provider
+		resp.Provider = &ProviderInfo{
+			Name: p.Name, ID: p.ID, IDSeries: string(p.IDSeries), Contact: p.Contact,
+			Languages: append([]string{}, p.Languages...),
+		}
 	}
 
 	for _, n := range e.Numbers {
@@ -35,6 +52,13 @@ func emergencyResponse(e settings.Emergency) Emergency {
 func (p Emergency) settings() settings.Emergency {
 	e := settings.Emergency{
 		Enabled: p.Enabled, Reason: p.Reason, ServiceURNs: p.ServiceURNs,
+	}
+
+	if p.Provider != nil {
+		e.Provider = settings.ProviderInfo{
+			Name: p.Provider.Name, ID: p.Provider.ID, IDSeries: settings.ProviderIDSeries(p.Provider.IDSeries),
+			Contact: p.Provider.Contact, Languages: p.Provider.Languages,
+		}
 	}
 
 	for _, n := range p.Numbers {

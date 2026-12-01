@@ -63,6 +63,16 @@ func (f *fakeStore) DeleteSIPRoute(_ context.Context, id string) error { return 
 
 func (f *fakeStore) UpdateEmergency(_ context.Context, e Emergency) error { return f.save(e) }
 
+func (f *fakeStore) CreateEmergencyRoute(_ context.Context, r EmergencyRoute) error { return f.save(r) }
+
+func (f *fakeStore) UpdateEmergencyRoute(_ context.Context, r EmergencyRoute) error { return f.save(r) }
+
+func (f *fakeStore) DeleteEmergencyRoute(_ context.Context, id string) error { return f.save(id) }
+
+func (f *fakeStore) PutCellLocation(_ context.Context, l CellLocation) error { return f.save(l) }
+
+func (f *fakeStore) DeleteCellLocation(_ context.Context, id string) error { return f.save(id) }
+
 func validSettings() Settings {
 	return Settings{
 		Operator: validOperator(), Routes: []Route{{Application: ApplicationCx}, {Application: ApplicationRx}},

@@ -1,14 +1,16 @@
 import { useState } from "react";
-import { Box, Button, IconButton, Skeleton } from "@mui/material";
+import { Box, Button, IconButton, Skeleton, Tab, Tabs } from "@mui/material";
 import { Delete as DeleteIcon, Edit as EditIcon } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, Navigate, useParams } from "react-router-dom";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import {
   EmergencyNumberDialog,
   type EmergencySetting,
   EmergencySettingDialog,
   EmergencyURNDialog,
+  ProviderDialog,
 } from "@/components/EmergencyDialogs";
 import PageHeader from "@/components/PageHeader";
 import QueryAlert from "@/components/QueryAlert";
@@ -24,7 +26,13 @@ import {
   SOS_URN,
   updateEmergency,
 } from "@/queries/emergency";
+import { CellLocationsTab } from "@/pages/emergency/CellLocations";
+import { RoutesTab } from "@/pages/emergency/Routes";
 import { GRID_SX } from "@/utils/layout";
+
+export const TABS = ["settings", "routes", "cell-locations"] as const;
+
+type TabName = (typeof TABS)[number];
 
 type Deletion =
   { kind: "number"; number: EmergencyNumber } | { kind: "urn"; urn: string };
@@ -38,6 +46,51 @@ const deletionName = (d: Deletion) =>
   d.kind === "number" ? `number ${d.number.number}` : `service URN ${d.urn}`;
 
 export default function Emergency() {
+  const { tab } = useParams();
+
+  if (!TABS.includes(tab as TabName)) {
+    return <Navigate to="/emergency/settings" replace />;
+  }
+
+  return (
+    <Box component="section" aria-labelledby="emergency-title">
+      <PageHeader
+        id="emergency-title"
+        title="Emergency Calls"
+        description="Which calls are emergency calls, and where the IMS sends them."
+      />
+      <Box sx={{ borderBottom: 1, borderColor: "divider", mb: 3 }}>
+        <Tabs value={tab} aria-label="Emergency calls">
+          <Tab
+            value="settings"
+            label="Settings"
+            component={Link}
+            to="/emergency/settings"
+          />
+          <Tab
+            value="routes"
+            label="Routes"
+            component={Link}
+            to="/emergency/routes"
+          />
+          <Tab
+            value="cell-locations"
+            label="Cell Locations"
+            component={Link}
+            to="/emergency/cell-locations"
+          />
+        </Tabs>
+      </Box>
+      <Box role="tabpanel" aria-label={tab}>
+        {tab === "settings" && <SettingsTab />}
+        {tab === "routes" && <RoutesTab />}
+        {tab === "cell-locations" && <CellLocationsTab />}
+      </Box>
+    </Box>
+  );
+}
+
+function SettingsTab() {
   const queryClient = useQueryClient();
   const { showSnackbar } = useSnackbar();
   const editable = useAuth().can("emergency:update");
@@ -46,6 +99,7 @@ export default function Emergency() {
     number?: EmergencyNumber;
   } | null>(null);
   const [creatingURN, setCreatingURN] = useState(false);
+  const [editingProvider, setEditingProvider] = useState(false);
   const [deleting, setDeleting] = useState<Deletion | null>(null);
 
   const emergency = useQuery({
@@ -145,13 +199,7 @@ export default function Emergency() {
   };
 
   return (
-    <Box component="section" aria-labelledby="emergency-title">
-      <PageHeader
-        id="emergency-title"
-        title="Emergency Calls"
-        description="Which numbers and URNs are emergency calls, and how the IMS answers them."
-      />
-
+    <>
       <SectionHeader
         id="emergency-settings-title"
         title="Settings"
@@ -174,6 +222,16 @@ export default function Emergency() {
             help: "Shown to the phone in the 380 (Alternative Service) answer.",
             value: e?.reason,
             onEdit: edit("reason"),
+          },
+          {
+            label: "Provider",
+            help: "You, as the PSAP sees you: your name and your 24/7 support line.",
+            value:
+              e &&
+              (e.provider
+                ? `${e.provider.name}, ${e.provider.contact}`
+                : "Not set"),
+            onEdit: e && editable ? () => setEditingProvider(true) : undefined,
           },
         ]}
       />
@@ -252,6 +310,12 @@ export default function Emergency() {
           onClose={() => setCreatingURN(false)}
         />
       )}
+      {editingProvider && e && (
+        <ProviderDialog
+          emergency={e}
+          onClose={() => setEditingProvider(false)}
+        />
+      )}
       {deleting && (
         <ConfirmDialog
           title="Delete"
@@ -262,6 +326,6 @@ export default function Emergency() {
           onClose={() => setDeleting(null)}
         />
       )}
-    </Box>
+    </>
   );
 }

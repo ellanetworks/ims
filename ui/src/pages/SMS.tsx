@@ -34,19 +34,8 @@ import {
   type SMSRoute,
   smsRouteName,
 } from "@/queries/ipsmgw";
-import { GRID_SX } from "@/utils/layout";
+import { AUTO_ROW_GRID_SX } from "@/utils/layout";
 import { REFRESH_MS } from "@/pages/Cores";
-
-const gridSx = {
-  ...GRID_SX,
-  "& .MuiDataGrid-cell": {
-    ...GRID_SX["& .MuiDataGrid-cell"],
-    display: "flex",
-    alignItems: "center",
-    py: 1,
-    overflowWrap: "anywhere",
-  },
-};
 
 const byServiceCentre = (a: SMSRoute, b: SMSRoute) =>
   a.service_centre === "" || b.service_centre === ""
@@ -310,7 +299,7 @@ export default function SMS() {
           getRowHeight={() => "auto"}
           localeText={{ noRowsLabel: "No routes." }}
           autoHeight
-          sx={gridSx}
+          sx={AUTO_ROW_GRID_SX}
         />
       )}
 
