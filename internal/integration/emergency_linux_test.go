@@ -209,9 +209,16 @@ var (
 func newPSAPScene(t *testing.T, iface string) (*scene, *carrier) {
 	t.Helper()
 
-	s := newPolicyScene(t, iface, withIBCF(time.Minute))
 	psap := newCarrier(t, psapSIP)
 	psap.tr = sip.TCP
+
+	return newEmergencyCallScene(t, iface), psap
+}
+
+func newEmergencyCallScene(t *testing.T, iface string) *scene {
+	t.Helper()
+
+	s := newPolicyScene(t, iface, withIBCF(time.Minute))
 
 	s.enableEmergencyVia(map[string]any{"host": psapSIP.Addr().String(), "port": psapSIP.Port(), "transport": "tcp"})
 
@@ -222,7 +229,7 @@ func newPSAPScene(t *testing.T, iface string) (*scene, *carrier) {
 		}, nil)
 	}
 
-	return s, psap
+	return s
 }
 
 // TS 24.229 clause 5.2.10.3

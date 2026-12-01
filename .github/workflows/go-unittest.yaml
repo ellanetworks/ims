@@ -23,6 +23,8 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Unit tests
+        env:
+          ELLA_PSAP_IMAGE: ghcr.io/ellanetworks/ella-psap:sha-c32217c04718
         run: go test -race -cover ./...
 
       # The app binds mcptt/mobile (android/), which must not carry the database (SQLite, cgo) into the APK.
