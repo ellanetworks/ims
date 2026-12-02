@@ -24,7 +24,7 @@ jobs:
 
       - name: Unit tests
         env:
-          ELLA_PSAP_IMAGE: ghcr.io/ellanetworks/ella-psap:sha-c32217c04718
+          ELLA_PSAP_IMAGE: ghcr.io/ellanetworks/ella-psap:sha-372438e882fd
         run: go test -race -cover ./...
 
       # The app binds mcptt/mobile (android/), which must not carry the database (SQLite, cgo) into the APK.
