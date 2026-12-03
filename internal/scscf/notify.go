@@ -57,6 +57,27 @@ type change struct {
 	created map[string]bool
 
 	ended func(resource string) bool
+
+	emergency bool
+}
+
+// TS 24.229 clause 5.4.8.7
+// TS 24.229 clause 5.4.2.1.2
+func (ch change) withoutEmergency() (change, bool) {
+	out := ch
+	out.removed = nil
+	out.rejected.bindings = normal(ch.rejected.bindings)
+
+	for _, rm := range ch.removed {
+		if rm.bindings = normal(rm.bindings); len(rm.bindings) > 0 {
+			out.removed = append(out.removed, rm)
+		}
+	}
+
+	quiet := (ch.emergency || len(ch.removed) > 0) && len(out.removed) == 0 && ch.rejected.impi == "" &&
+		len(ch.created) == 0 && ch.shortened == ""
+
+	return out, quiet
 }
 
 type outgoing struct {
@@ -66,7 +87,13 @@ type outgoing struct {
 	final bool
 }
 
+// TS 24.229 clause 5.4.8.7
 func (r *Registrar) notifyChange(ctx context.Context, impi string, ch change) []*outgoing {
+	ch, quiet := ch.withoutEmergency()
+	if quiet {
+		return nil
+	}
+
 	r.notifySharing(ctx, impi, ch)
 
 	return r.notifySubscriptions(ctx, impi, ch)
@@ -193,7 +220,7 @@ func ueGone(s db.RegSubscription, st *state, ch change) (gone, byUE bool) {
 	}
 
 	for _, reg := range st.regs {
-		for _, b := range st.live(reg.Bindings) {
+		for _, b := range normal(st.live(reg.Bindings)) {
 			if sameUA(b.Contact.URI, target) {
 				return false, false
 			}
@@ -376,7 +403,7 @@ func (r *Registrar) reginfo(ctx context.Context, st *state, ch change) (reginfo.
 	var sets []db.Registration
 
 	for _, reg := range st.regs {
-		if st.registered(&reg) {
+		if st.normallyRegistered(&reg) {
 			sets = append(sets, reg)
 		}
 	}
@@ -442,7 +469,7 @@ func (r *Registrar) registrationElement(ctx context.Context, st *state, ch chang
 			continue
 		}
 
-		for _, b := range liveAt(set.Bindings, st.now) {
+		for _, b := range normal(liveAt(set.Bindings, st.now)) {
 			event := reginfo.Refreshed
 
 			switch {

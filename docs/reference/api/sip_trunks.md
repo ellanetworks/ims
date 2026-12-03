@@ -27,6 +27,7 @@ This path returns the list of SIP trunks, ordered by identifier.
 | `inbound_cidrs`        | array   | Networks that requests from the carrier come from. Empty if not set. |
 | `domain`               | string  | Host of the Request-URI of requests to the carrier. Empty if not set. |
 | `trusted`              | boolean | Whether the carrier is in the trust domain. |
+| `emergency`            | boolean | Whether emergency routes may use the trunk. |
 | `keepalive_interval`   | int     | Seconds between keepalives to the carrier. `0`: no OPTIONS requests. |
 | `enabled`              | boolean | Whether the trunk carries calls, in both directions. |
 | `tls`                  | object  | TLS with the carrier. See [TLS](#tls). |
@@ -176,6 +177,7 @@ This path creates a SIP trunk.
 | `inbound_cidrs`         | array   | No       | Networks, such as `198.51.100.0/24`, or single addresses. No two may overlap, in this trunk or across trunks. None may overlap `sip.addresses` or `sip.trusted_networks` of the [configuration file](../config_file.md). Not `0.0.0.0/0` or `::/0`. Default: the IP addresses among the hosts of `addresses`. |
 | `domain`                | string  | No       | Domain name, or specific IPv4 or IPv6 address, without brackets. Default: the first domain name among the hosts of `addresses`. Required if every host is an IP address. |
 | `trusted`               | boolean | No       | Default `false`. A trusted trunk never uses UDP: no address may have `udp` as transport. |
+| `emergency`             | boolean | No       | Default `false`. Requires `trusted`. |
 | `keepalive_interval`    | int     | No       | 5–3600 seconds, or `0` for no OPTIONS requests. Default `30`. |
 | `enabled`               | boolean | No       | Default `true`. |
 | `tls`                   | object  | No       | Absent for a trunk without TLS. See [TLS](#tls). |

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/ellanetworks/ims/internal/db"
 	"github.com/ellanetworks/ims/internal/settings"
 )
 
@@ -42,6 +43,8 @@ func writeSettingsError(ctx context.Context, w http.ResponseWriter, err error, f
 		writeError(ctx, w, http.StatusConflict, err.Error(), nil, logger)
 	case errors.Is(err, settings.ErrNotFound):
 		writeError(ctx, w, http.StatusNotFound, err.Error(), nil, logger)
+	case errors.Is(err, db.ErrUpgradePending):
+		writeError(ctx, w, http.StatusServiceUnavailable, "The cluster has not been upgraded to support this yet", nil, logger)
 	default:
 		writeError(ctx, w, http.StatusInternalServerError, failed, err, logger)
 	}

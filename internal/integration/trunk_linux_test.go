@@ -216,7 +216,11 @@ func newIBCFScene(t *testing.T) *scene {
 func newMediaScene(t *testing.T, timeout time.Duration) *scene {
 	t.Helper()
 
-	return newSceneWith(t, func(srv *server.Server) {
+	return newSceneWith(t, withIBCF(timeout))
+}
+
+func withIBCF(timeout time.Duration) func(*server.Server) {
+	return func(srv *server.Server) {
 		srv.Config.IBCF = &config.IBCF{
 			Port:     5085,
 			External: config.IBCFExternal{Addresses: []config.IBCFAddress{{Address: ibcfExternal.Addr()}}},
@@ -224,7 +228,7 @@ func newMediaScene(t *testing.T, timeout time.Duration) *scene {
 		}
 		srv.TrunkMediaTimeout = timeout
 		srv.TrunkKeepaliveFailures = 1
-	})
+	}
 }
 
 func newTrunkScene(t *testing.T, trusted bool) (*scene, *carrier) {

@@ -404,6 +404,85 @@ var migrations = []string{
 	);`,
 	`ALTER TABLE call_records ADD COLUMN codecs TEXT;`,
 	`ALTER TABLE users DROP COLUMN role_pinned;`,
+	`CREATE TABLE emergency (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+		reason TEXT NOT NULL CHECK (reason != ''),
+		provider_name TEXT NOT NULL,
+		provider_id TEXT NOT NULL,
+		provider_id_series TEXT NOT NULL CHECK (provider_id_series IN ('', 'NENA', 'domain')),
+		provider_contact TEXT NOT NULL,
+		provider_languages TEXT NOT NULL
+	);
+	INSERT INTO emergency VALUES (1, 0, 'Emergency calls are not supported on this network', '', '', '', '', '');
+	CREATE TABLE emergency_service_urns (
+		urn TEXT PRIMARY KEY CHECK (urn = 'urn:service:sos' OR urn LIKE 'urn:service:sos.%'),
+		position INTEGER NOT NULL UNIQUE CHECK (position > 0)
+	) WITHOUT ROWID;
+	INSERT INTO emergency_service_urns VALUES ('urn:service:sos', 1), ('urn:service:sos.ambulance', 2),
+		('urn:service:sos.animal-control', 3), ('urn:service:sos.fire', 4), ('urn:service:sos.gas', 5),
+		('urn:service:sos.marine', 6), ('urn:service:sos.mountain', 7), ('urn:service:sos.physician', 8),
+		('urn:service:sos.poison', 9), ('urn:service:sos.police', 10);
+	CREATE TABLE emergency_numbers (
+		number TEXT PRIMARY KEY CHECK (number != '' AND number NOT GLOB '*[^0-9]*'),
+		urn TEXT NOT NULL REFERENCES emergency_service_urns (urn),
+		action TEXT NOT NULL CHECK (action IN ('accept', 'alternative_service')),
+		position INTEGER NOT NULL UNIQUE CHECK (position > 0)
+	) WITHOUT ROWID;
+	CREATE INDEX emergency_numbers_urn ON emergency_numbers (urn);
+	INSERT INTO emergency_numbers VALUES ('112', 'urn:service:sos', 'accept', 1),
+		('911', 'urn:service:sos', 'accept', 2);
+	ALTER TABLE sip_trunks ADD COLUMN emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1));
+	CREATE TABLE emergency_routes (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (name != ''),
+		rat TEXT CHECK (rat IN ('eutra', 'nr')),
+		mcc TEXT,
+		mnc TEXT,
+		cell_identity TEXT,
+		CHECK ((cell_identity IS NULL) = (rat IS NULL)),
+		CHECK ((cell_identity IS NULL) = (mcc IS NULL)),
+		CHECK ((cell_identity IS NULL) = (mnc IS NULL)),
+		UNIQUE (mcc, mnc, cell_identity)
+	);
+	CREATE TABLE emergency_route_trunks (
+		route_id TEXT NOT NULL REFERENCES emergency_routes (id) ON DELETE CASCADE,
+		position INTEGER NOT NULL,
+		trunk_id TEXT NOT NULL REFERENCES sip_trunks (id),
+		PRIMARY KEY (route_id, position),
+		UNIQUE (route_id, trunk_id)
+	) WITHOUT ROWID;
+	CREATE INDEX emergency_route_trunks_trunk ON emergency_route_trunks (trunk_id);
+	CREATE TABLE cell_locations (
+		id TEXT PRIMARY KEY,
+		rat TEXT NOT NULL CHECK (rat IN ('eutra', 'nr')),
+		mcc TEXT NOT NULL,
+		mnc TEXT NOT NULL,
+		cell_identity TEXT NOT NULL,
+		latitude REAL NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+		longitude REAL NOT NULL CHECK (longitude BETWEEN -180 AND 180),
+		radius_m REAL NOT NULL CHECK (radius_m > 0),
+		country TEXT NOT NULL,
+		a1 TEXT NOT NULL,
+		a3 TEXT NOT NULL,
+		rd TEXT NOT NULL,
+		hno TEXT NOT NULL,
+		pc TEXT NOT NULL,
+		bld TEXT NOT NULL,
+		flr TEXT NOT NULL,
+		unit TEXT NOT NULL,
+		room TEXT NOT NULL,
+		civic_validated_at INTEGER,
+		updated_at INTEGER NOT NULL,
+		UNIQUE (mcc, mnc, cell_identity)
+	);
+	ALTER TABLE call_record_settings ADD COLUMN emergency_retention_days INTEGER NOT NULL DEFAULT 731;
+	ALTER TABLE call_records ADD COLUMN service_urn TEXT;
+	ALTER TABLE call_records ADD COLUMN cell TEXT;
+	ALTER TABLE call_records ADD COLUMN emergency_route TEXT;
+	ALTER TABLE call_records ADD COLUMN location_method TEXT;
+	ALTER TABLE call_records ADD COLUMN location_uncertainty_m REAL CHECK (location_uncertainty_m > 0);
+	CREATE INDEX call_records_emergency ON call_records (requested_at, id) WHERE service_urn IS NOT NULL;`,
 }
 
 var localMigrations = []string{
@@ -601,6 +680,18 @@ var localMigrations = []string{
 		UNIQUE (call_id, ue_tag, remote_tag)
 	);
 	CREATE INDEX pcscf_dialogs_flow_token ON pcscf_dialogs (flow_token);`,
+	`ALTER TABLE pcscf_registrations ADD COLUMN emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1));
+	DROP INDEX pcscf_registrations_flow;
+	DROP INDEX pcscf_registrations_ue;
+	CREATE UNIQUE INDEX pcscf_registrations_flow ON pcscf_registrations (impi, ue_address, emergency, instance_id, reg_id)
+		WHERE reg_id IS NOT NULL;
+	CREATE UNIQUE INDEX pcscf_registrations_ue ON pcscf_registrations (impi, ue_address, emergency) WHERE reg_id IS NULL;
+	ALTER TABLE security_associations ADD COLUMN emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1));
+	ALTER TABLE bindings ADD COLUMN emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1));
+	DROP INDEX bindings_flow;
+	DROP INDEX bindings_uri;
+	CREATE UNIQUE INDEX bindings_flow ON bindings (registration_id, emergency, instance_id, reg_id) WHERE reg_id IS NOT NULL;
+	CREATE UNIQUE INDEX bindings_uri ON bindings (registration_id, emergency, uri) WHERE reg_id IS NULL;`,
 }
 
 type Option func(*DB)
@@ -898,6 +989,10 @@ func checkAffected(res sql.Result) error {
 
 func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
+}
+
+func nullableFloat(f float64) sql.NullFloat64 {
+	return sql.NullFloat64{Float64: f, Valid: f != 0}
 }
 
 func nullableString(s string) sql.NullString {

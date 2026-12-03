@@ -62,7 +62,7 @@ func TestScreen(t *testing.T) {
 			req := sip.NewRequest("INVITE", sip.URI{Scheme: "sip", Host: "example.com"})
 			req.SetBodies(tt.parts...)
 
-			err := screen(req)
+			err := screen(req, false)
 
 			var serr *sip.StatusError
 

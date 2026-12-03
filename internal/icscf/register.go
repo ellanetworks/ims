@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ellanetworks/core/diameter/cx"
+	"github.com/ellanetworks/ims/internal/emergency"
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/proxy"
 	"github.com/ellanetworks/ims/sip/transaction"
@@ -46,6 +47,7 @@ func (i *ICSCF) register(ctx context.Context, tx *transaction.ServerTransaction,
 	i.spawn(ctx, tx, func(ctx context.Context) { i.queryRegistration(ctx, reg) })
 }
 
+// TS 29.228 clause 6.1.1
 func (i *ICSCF) parseRegister(tx *transaction.ServerTransaction, req *sip.Request) (*registration, *sip.Response) {
 	to, _ := req.Header.To()
 
@@ -64,6 +66,8 @@ func (i *ICSCF) parseRegister(tx *transaction.ServerTransaction, req *sip.Reques
 		PrivateIdentity:   privateIdentity(to.URI),
 		VisitedNetwork:    visitedNetwork(req.Header),
 		AuthorizationType: authType,
+
+		EmergencyRegistration: emergency.IsRegistration(req),
 	}}
 
 	if a, ok := credentials(req.Header, i.cfg.Home); ok {

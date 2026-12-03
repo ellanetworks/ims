@@ -487,3 +487,27 @@ func TestRegisterSCSCFRefuses(t *testing.T) {
 		})
 	}
 }
+
+// TS 29.228 clause 6.1.1
+func TestRegisterEmergencyFlag(t *testing.T) {
+	for contact, want := range map[string]bool{
+		"<sip:ue@127.0.0.1:5100;sos>":                          true,
+		"<sip:ue@127.0.0.1:5100>, <sip:ue@127.0.0.1:5101;sos>": true,
+		"<sip:ue@127.0.0.1:5100>":                              false,
+		"<sip:ue@127.0.0.1:5100>;sos":                          false,
+	} {
+		t.Run(contact, func(t *testing.T) {
+			h := newHarness(t, harnessOptions{})
+			u := h.newUE(loopback)
+
+			h.hss.answerUAR(&hssAnswer{result: tgpp.Experimental(tgpp.ResultErrorIdentityNotRegistered)})
+			u.send(u.register(func(r *sip.Request) { r.Header.Set("Contact", contact) }))
+
+			if got := h.hss.nextUAR(t).EmergencyRegistration; got != want {
+				t.Fatalf("IMS-Emergency-Registration = %t, want %t", got, want)
+			}
+
+			u.wantFinal(403)
+		})
+	}
+}

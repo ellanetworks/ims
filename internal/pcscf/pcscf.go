@@ -14,9 +14,11 @@ import (
 
 	"github.com/ellanetworks/ims/internal/callrecords"
 	"github.com/ellanetworks/ims/internal/db"
+	"github.com/ellanetworks/ims/internal/emergency"
 	"github.com/ellanetworks/ims/internal/ipsec"
 	"github.com/ellanetworks/ims/internal/policy"
 	"github.com/ellanetworks/ims/internal/regmetrics"
+	"github.com/ellanetworks/ims/internal/settings"
 	"github.com/ellanetworks/ims/internal/tracing"
 	"github.com/ellanetworks/ims/internal/trust"
 	"github.com/ellanetworks/ims/sip"
@@ -52,6 +54,7 @@ type Config struct {
 	Proxy      *proxy.Proxy
 	Port       uint16
 	ICSCFPort  uint16
+	ECSCFPort  uint16
 	HomeDomain string
 	NetworkID  string
 	SCSCF      SCSCF
@@ -68,6 +71,9 @@ type Config struct {
 	Trust *trust.Domain
 
 	RefusingRegistrations func() bool
+
+	Emergency func() emergency.List
+	HomePLMN  func() settings.PLMN
 
 	Fallback transaction.Handler
 	Clock    Clock
@@ -359,7 +365,16 @@ func (p *PCSCF) HandleRequest(ctx context.Context, tx *transaction.ServerTransac
 		return
 	}
 
-	if p.cfg.RefusingRegistrations != nil && p.cfg.RefusingRegistrations() {
+	sos := emergency.IsRegistration(req)
+
+	switch {
+	case sos && !p.emergencyList().Enabled():
+		p.log.WarnContext(ctx, "emergency REGISTER refused: emergency calls are disabled", slog.String("impi", privateIdentity(req)),
+			slog.String("source", req.Flow.Remote.String()))
+		p.respond(ctx, tx, sip.NewResponse(req, 403, ""))
+
+		return
+	case !sos && p.cfg.RefusingRegistrations != nil && p.cfg.RefusingRegistrations():
 		p.respond(ctx, tx, sip.NewResponse(req, 305, "Use Proxy"))
 		return
 	}
@@ -459,19 +474,23 @@ func (r *registration) key() regKey {
 	return regKey{r.impi, r.ue, r.flow}
 }
 
+// TS 24.229 clause 5.1.6.2
 func registrationFlow(req *sip.Request) flowID {
+	f := flowID{emergency: emergency.IsRegistration(req)}
+
 	contacts, err := req.Header.Contacts()
 	if err != nil {
-		return flowID{}
+		return f
 	}
 
 	for _, c := range contacts {
-		if f := contactFlow(c.Params); f != (flowID{}) {
-			return f
+		if cf := contactFlow(c.Params); cf.outbound() {
+			cf.emergency = f.emergency
+			return cf
 		}
 	}
 
-	return flowID{}
+	return f
 }
 
 // RFC 5626 section 4.2
@@ -624,7 +643,7 @@ func (p *PCSCF) reply(ctx context.Context, tx *transaction.ServerTransaction, re
 	ended, open := false, false
 	if res.IsSuccess() {
 		ended = p.registered(ctx, req, res, r)
-		open = !ended && p.policy != nil && !emergency(req, res) && p.regs.withoutPolicy(r.key())
+		open = !ended && p.policy != nil && !emergencyRegistered(req, res) && p.regs.withoutPolicy(r.key())
 	}
 
 	relay := func() proxy.Verdict {
@@ -751,6 +770,7 @@ func (p *PCSCF) registered(ctx context.Context, req *sip.Request, res *sip.Respo
 		Sets:         map[string][]string{},
 		ServiceRoute: res.Header.Elements("Service-Route"),
 		ExpiresAt:    p.clock.Now().Add(o.lifetime),
+		Emergency:    emergencyRegistered(req, res),
 	}
 
 	if known {
@@ -775,11 +795,11 @@ func (p *PCSCF) registered(ctx context.Context, req *sip.Request, res *sip.Respo
 
 	p.regs.save(ctx, reg)
 
-	if len(associated) == 0 || p.cfg.Layer == nil {
+	if len(associated) == 0 || p.cfg.Layer == nil || reg.Emergency {
 		return false
 	}
 
-	if !known && (r.flow == flowID{} || !others) {
+	if !known && (!r.flow.outbound() || !others) {
 		p.subs.stop(ctx, r.impi)
 	}
 
@@ -793,7 +813,7 @@ func (p *PCSCF) registered(ctx context.Context, req *sip.Request, res *sip.Respo
 // TS 24.229 clause 5.2.10.1
 // TS 29.214 clause A.4
 // TS 29.213 clause B.0
-func emergency(req *sip.Request, res *sip.Response) bool {
+func emergencyRegistered(req *sip.Request, res *sip.Response) bool {
 	requested, _ := req.Header.Contacts()
 	granted, _ := res.Header.Contacts()
 

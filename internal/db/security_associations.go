@@ -35,10 +35,11 @@ type SecurityAssociation struct {
 	Integrity    string
 	Encryption   string
 	ExpiresAt    time.Time
+	Emergency    bool
 }
 
 const securityAssociationColumns = `id, impi, state, pcscf_address, ue_address, instance_id, reg_id,
-	pcscf_port_c, pcscf_port_s, ue_port_c, ue_port_s, spi_pc, spi_ps, spi_uc, spi_us, alg, ealg, expires_at`
+	pcscf_port_c, pcscf_port_s, ue_port_c, ue_port_s, spi_pc, spi_ps, spi_uc, spi_us, alg, ealg, expires_at, emergency`
 
 func (d *DB) SaveSecurityAssociation(ctx context.Context, sa SecurityAssociation) (_ SecurityAssociation, err error) {
 	ctx, done := d.observe(ctx, "SaveSecurityAssociation", poolLocal)
@@ -47,7 +48,7 @@ func (d *DB) SaveSecurityAssociation(ctx context.Context, sa SecurityAssociation
 	args := []any{
 		sa.IMPI, sa.State, sa.PCSCFAddress.String(), sa.UEAddress.String(), nullableString(sa.Instance), nullableInt(sa.RegID),
 		sa.PCSCFPortC, sa.PCSCFPortS, sa.UEPortC, sa.UEPortS, sa.SPIPC, sa.SPIPS, sa.SPIUC, sa.SPIUS,
-		sa.Integrity, sa.Encryption, sa.ExpiresAt.UTC().UnixNano(),
+		sa.Integrity, sa.Encryption, sa.ExpiresAt.UTC().UnixNano(), sa.Emergency,
 	}
 
 	var saved SecurityAssociation
@@ -55,14 +56,15 @@ func (d *DB) SaveSecurityAssociation(ctx context.Context, sa SecurityAssociation
 	if sa.ID == 0 {
 		saved, err = scanSecurityAssociation(d.local.QueryRowContext(ctx,
 			`INSERT INTO security_associations (impi, state, pcscf_address, ue_address, instance_id, reg_id,
-				pcscf_port_c, pcscf_port_s, ue_port_c, ue_port_s, spi_pc, spi_ps, spi_uc, spi_us, alg, ealg, expires_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				pcscf_port_c, pcscf_port_s, ue_port_c, ue_port_s, spi_pc, spi_ps, spi_uc, spi_us, alg, ealg, expires_at,
+				emergency)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			RETURNING `+securityAssociationColumns, args...))
 	} else {
 		saved, err = scanSecurityAssociation(d.local.QueryRowContext(ctx,
 			`UPDATE security_associations SET impi = ?, state = ?, pcscf_address = ?, ue_address = ?, instance_id = ?, reg_id = ?,
 				pcscf_port_c = ?, pcscf_port_s = ?, ue_port_c = ?, ue_port_s = ?, spi_pc = ?, spi_ps = ?, spi_uc = ?, spi_us = ?,
-				alg = ?, ealg = ?, expires_at = ?
+				alg = ?, ealg = ?, expires_at = ?, emergency = ?
 			WHERE id = ?
 			RETURNING `+securityAssociationColumns, append(args, sa.ID)...))
 	}
@@ -134,7 +136,7 @@ func scanSecurityAssociation(row scanner) (SecurityAssociation, error) {
 
 	if err := row.Scan(&sa.ID, &sa.IMPI, &sa.State, &pcscfAddr, &ueAddr, &instance, &regID,
 		&sa.PCSCFPortC, &sa.PCSCFPortS, &sa.UEPortC, &sa.UEPortS, &sa.SPIPC, &sa.SPIPS, &sa.SPIUC, &sa.SPIUS,
-		&sa.Integrity, &sa.Encryption, &expiresAt); err != nil {
+		&sa.Integrity, &sa.Encryption, &expiresAt, &sa.Emergency); err != nil {
 		return SecurityAssociation{}, err
 	}
 

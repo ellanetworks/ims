@@ -47,6 +47,7 @@ type Trunk struct {
 	Trusted           bool
 	KeepaliveInterval time.Duration
 	Enabled           bool
+	Emergency         bool
 	TLS               TrunkTLS
 }
 
@@ -148,6 +149,10 @@ func (t Trunk) Validate() error {
 
 	if err := t.validateTLS(); err != nil {
 		return err
+	}
+
+	if t.Emergency && !t.Trusted {
+		return invalidf("emergency needs trusted")
 	}
 
 	if i := slices.IndexFunc(t.Addresses, func(a TrunkAddress) bool { return a.Transport == SIPTransportUDP }); t.Trusted && i >= 0 {
@@ -390,10 +395,17 @@ func (s Settings) sipRoute(id string) (int, bool) {
 }
 
 func (s Settings) trunkInUse(id string) error {
+	t, _ := s.Trunk(id)
+
 	for _, r := range s.SIPRoutes {
 		if r.Uses(id) {
-			t, _ := s.Trunk(id)
 			return conflictf("SIP trunk %s is used by %s", t.Name, r.describe())
+		}
+	}
+
+	for _, r := range s.EmergencyRoutes {
+		if r.Uses(id) {
+			return conflictf("SIP trunk %s is used by emergency route %s", t.Name, r.Name)
 		}
 	}
 

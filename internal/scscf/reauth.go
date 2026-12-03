@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
+
+	"github.com/ellanetworks/ims/internal/db"
 )
 
 var ErrNotRegistered = errors.New("scscf: not registered")
@@ -35,7 +38,7 @@ func (r *Registrar) reauthenticate(ctx context.Context, impi string) ([]*outgoin
 		return nil, err
 	}
 
-	if !st.any() {
+	if !slices.ContainsFunc(st.regs, func(reg db.Registration) bool { return st.normallyRegistered(&reg) }) {
 		return nil, ErrNotRegistered
 	}
 
@@ -47,6 +50,7 @@ func (r *Registrar) reauthenticate(ctx context.Context, impi string) ([]*outgoin
 }
 
 // TS 24.229 clause 5.4.1.6
+// TS 24.229 clause 5.4.8.5
 func (r *Registrar) shorten(ctx context.Context, st *state) error {
 	at := st.now.Add(r.cfg.ReauthExpires)
 
@@ -54,7 +58,7 @@ func (r *Registrar) shorten(ctx context.Context, st *state) error {
 		changed := false
 
 		for j, b := range reg.Bindings {
-			if b.ExpiresAt.After(at) {
+			if !b.Emergency && b.ExpiresAt.After(at) {
 				reg.Bindings[j].ExpiresAt = at
 				changed = true
 			}

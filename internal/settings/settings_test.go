@@ -61,10 +61,22 @@ func (f *fakeStore) UpdateSIPRoute(_ context.Context, r SIPRoute) error { return
 
 func (f *fakeStore) DeleteSIPRoute(_ context.Context, id string) error { return f.save(id) }
 
+func (f *fakeStore) UpdateEmergency(_ context.Context, e Emergency) error { return f.save(e) }
+
+func (f *fakeStore) CreateEmergencyRoute(_ context.Context, r EmergencyRoute) error { return f.save(r) }
+
+func (f *fakeStore) UpdateEmergencyRoute(_ context.Context, r EmergencyRoute) error { return f.save(r) }
+
+func (f *fakeStore) DeleteEmergencyRoute(_ context.Context, id string) error { return f.save(id) }
+
+func (f *fakeStore) PutCellLocation(_ context.Context, l CellLocation) error { return f.save(l) }
+
+func (f *fakeStore) DeleteCellLocation(_ context.Context, id string) error { return f.save(id) }
+
 func validSettings() Settings {
 	return Settings{
 		Operator: validOperator(), Routes: []Route{{Application: ApplicationCx}, {Application: ApplicationRx}},
-		Policy: Policy{Interface: PolicyNone}, CallRecords: CallRecords{RetentionDays: 90},
+		Policy: Policy{Interface: PolicyNone}, CallRecords: CallRecords{RetentionDays: 90, EmergencyRetentionDays: DefaultEmergencyRetentionDays}, Emergency: DefaultEmergency(),
 	}
 }
 
@@ -823,19 +835,23 @@ func TestSameCore(t *testing.T) {
 
 func TestCallRecordsValidate(t *testing.T) {
 	for _, days := range []int{1, 90, 3650} {
-		if err := (CallRecords{RetentionDays: days}).Validate(); err != nil {
+		if err := (CallRecords{RetentionDays: days, EmergencyRetentionDays: days}).Validate(); err != nil {
 			t.Fatalf("Validate(%d days): %v", days, err)
 		}
 	}
 
 	for _, days := range []int{-1, 0, 3651} {
-		if err := (CallRecords{RetentionDays: days}).Validate(); !errors.Is(err, ErrInvalid) {
+		if err := (CallRecords{RetentionDays: days, EmergencyRetentionDays: 90}).Validate(); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("Validate(%d days) = %v, want invalid", days, err)
+		}
+
+		if err := (CallRecords{RetentionDays: 90, EmergencyRetentionDays: days}).Validate(); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("Validate(%d emergency days) = %v, want invalid", days, err)
 		}
 	}
 
-	if got := (CallRecords{RetentionDays: 2}).Retention(); got != 48*time.Hour {
-		t.Fatalf("Retention = %v, want 48h", got)
+	if c := (CallRecords{RetentionDays: 2, EmergencyRetentionDays: 3}); c.Retention() != 48*time.Hour || c.EmergencyRetention() != 72*time.Hour {
+		t.Fatalf("Retention = %v, %v, want 48h and 72h", c.Retention(), c.EmergencyRetention())
 	}
 }
 
@@ -848,7 +864,7 @@ func TestLiveCallRecords(t *testing.T) {
 		t.Fatalf("no retention = %v, want invalid", err)
 	}
 
-	c := CallRecords{RetentionDays: 30}
+	c := CallRecords{RetentionDays: 30, EmergencyRetentionDays: 730}
 	if err := live.UpdateCallRecords(t.Context(), c); err != nil {
 		t.Fatalf("UpdateCallRecords: %v", err)
 	}

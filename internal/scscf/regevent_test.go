@@ -1126,12 +1126,12 @@ func TestRTRNotify(t *testing.T) {
 
 			ueSub, pcscfSub := h.subscribeBoth(u, p, registerOptions{})
 
-			impis, err := h.reg.Terminate(t.Context(), cx.RegistrationTerminationRequest{
+			a, err := h.reg.Terminate(t.Context(), cx.RegistrationTerminationRequest{
 				PrivateIdentity: testIMPI,
 				Reason:          cx.DeregistrationReason{Code: tt.reason},
 			})
-			if err != nil || len(impis) != 0 {
-				t.Fatalf("Terminate = %v, %v", impis, err)
+			if err != nil || len(a.AssociatedIdentities) != 0 || a.Result.Code != 0 {
+				t.Fatalf("Terminate = %+v, %v", a, err)
 			}
 
 			h.wantUnregistered()
@@ -1245,13 +1245,13 @@ func TestRTRAssociatedIdentities(t *testing.T) {
 	tablet.register(registerOptions{})
 	h.hss.nextSAR(t)
 
-	impis, err := h.reg.Terminate(t.Context(), cx.RegistrationTerminationRequest{
+	a, err := h.reg.Terminate(t.Context(), cx.RegistrationTerminationRequest{
 		PrivateIdentity:      testIMPI,
 		AssociatedIdentities: []string{tablet.impi, testIMPI},
 		Reason:               cx.DeregistrationReason{Code: cx.ReasonPermanentTermination},
 	})
-	if err != nil || !reflect.DeepEqual(impis, []string{tablet.impi}) {
-		t.Fatalf("Terminate = %v, %v", impis, err)
+	if err != nil || !reflect.DeepEqual(a.AssociatedIdentities, []string{tablet.impi}) {
+		t.Fatalf("Terminate = %+v, %v", a, err)
 	}
 
 	h.wantUnregistered()
@@ -1266,13 +1266,13 @@ func TestRTRAssociatedIdentities(t *testing.T) {
 func TestRTRUnknownIdentity(t *testing.T) {
 	h := newHarness(t)
 
-	impis, err := h.reg.Terminate(t.Context(), cx.RegistrationTerminationRequest{
+	a, err := h.reg.Terminate(t.Context(), cx.RegistrationTerminationRequest{
 		PrivateIdentity:  "nobody@" + homeDomain,
 		PublicIdentities: []string{unknownIMPU},
 		Reason:           cx.DeregistrationReason{Code: cx.ReasonPermanentTermination},
 	})
-	if err != nil || len(impis) != 0 {
-		t.Fatalf("Terminate = %v, %v", impis, err)
+	if err != nil || len(a.AssociatedIdentities) != 0 || len(a.EmergencyIdentities) != 0 {
+		t.Fatalf("Terminate = %+v, %v", a, err)
 	}
 
 	h.hss.noCx(t)

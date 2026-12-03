@@ -52,6 +52,11 @@ type Config struct {
 
 	AllowViolations bool
 
+	Location   *n5.UserLocation
+	UETimeZone string
+
+	UEIdentity *n5.UEIdentityInfo
+
 	Logger *slog.Logger
 }
 
@@ -698,7 +703,16 @@ func (p *PCF) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if evs == nil {
+		evs = p.locationReport(req.URI, c.AppSessionContextReqData)
+	}
+
 	features := c.SuppFeat.Intersect(p.cfg.Features)
+	resp := n5.AppSessionContextRespData{SuppFeat: features}
+
+	if p.cfg.UEIdentity != nil && c.AFReqData == n5.AFRequestedUEIdentity && emergencyURN(c.ServURN) && features.Has(n5.FeatureIMSSBI) {
+		resp.UEIDs = []n5.UEIdentityInfo{*p.cfg.UEIdentity}
+	}
 
 	p.mu.Lock()
 	p.sessions[id] = &appSession{id: id, doc: raw.AscReqData}
@@ -707,7 +721,7 @@ func (p *PCF) create(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Location", req.URI)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"ascReqData":  raw.AscReqData,
-		"ascRespData": n5.AppSessionContextRespData{SuppFeat: features},
+		"ascRespData": resp,
 		"evsNotif":    evs,
 	})
 }
@@ -945,6 +959,20 @@ func (p *PCF) wait(r *http.Request) bool {
 	}
 }
 
+// TS 29.514 clause 4.2.2.18
+func (p *PCF) locationReport(uri string, c n5.AppSessionContextReqData) *n5.EventsNotification {
+	if p.cfg.Location == nil || c.EvSubsc == nil || !slices.ContainsFunc(c.EvSubsc.Events, func(s n5.AfEventSubscription) bool {
+		return s.Event == n5.EventANIReport
+	}) {
+		return nil
+	}
+
+	return &n5.EventsNotification{
+		EvSubsURI: uri + eventsSubscriptionSuffix, EvNotifs: []n5.AfEventNotification{{Event: n5.EventANIReport}},
+		UELoc: p.cfg.Location, UETimeZone: p.cfg.UETimeZone,
+	}
+}
+
 func (p *PCF) refused(w http.ResponseWriter, req Request) (*n5.EventsNotification, bool) {
 	p.mu.Lock()
 	refuse, answer := p.refuse, p.answer
@@ -1169,4 +1197,9 @@ func (p *PCF) abandonedAnswers() int {
 	defer p.mu.Unlock()
 
 	return p.abandoned
+}
+
+// TS 29.514 clause 4.2.2.18
+func emergencyURN(urn string) bool {
+	return urn == "sos" || strings.HasPrefix(urn, "sos.")
 }

@@ -26,6 +26,7 @@ export interface RegisteredContact {
   transport?: "udp" | "tcp";
   protected: boolean;
   signalling_path: SignallingPath;
+  emergency: boolean;
 }
 
 export interface HSS {

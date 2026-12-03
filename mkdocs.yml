@@ -93,6 +93,7 @@ nav:
       - Registrations: reference/api/registrations.md
       - Call Records: reference/api/call_records.md
       - IP-SM-GW: reference/api/ip_sm_gw.md
+      - Emergency: reference/api/emergency.md
       - Cluster: reference/api/cluster.md
       - Backup: reference/api/backup.md
       - MCPTT Service Configuration: reference/api/mcptt_service_configuration.md
@@ -117,6 +118,7 @@ nav:
     - Push-to-Talk: explanation/push_to_talk.md
     - SMS over IP: explanation/sms_over_ip.md
     - SIP Trunks: explanation/sip_trunks.md
+    - Emergency Calls: explanation/emergency_calls.md
     - High Availability: explanation/high_availability.md
 plugins:
   - search

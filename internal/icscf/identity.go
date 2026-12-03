@@ -15,7 +15,7 @@ func publicIdentity(u sip.URI) (string, error) {
 	case u.IsSIP() && u.Host != "":
 		return sip.URI{Scheme: "sip", User: u.User, Host: strings.ToLower(u.Host)}.String(), nil
 	case u.IsTel() && u.User != "":
-		return sip.URI{Scheme: "tel", User: withoutSeparators(u.User)}.String(), nil
+		return sip.URI{Scheme: "tel", User: sip.WithoutVisualSeparators(u.User)}.String(), nil
 	default:
 		return "", errNoIdentity
 	}
@@ -39,16 +39,6 @@ func globalNumber(u sip.URI) (string, bool) {
 	number, _, _ := strings.Cut(u.User, ";")
 
 	return number, len(number) > 1
-}
-
-func withoutSeparators(number string) string {
-	return strings.Map(func(r rune) rune {
-		if strings.ContainsRune("-.()", r) {
-			return -1
-		}
-
-		return r
-	}, number)
 }
 
 func privateIdentity(u sip.URI) string {

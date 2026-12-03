@@ -60,6 +60,28 @@ func TestRecorderMetricsOfDroppedRecords(t *testing.T) {
 	wantCalls(t, r, map[db.CallOutcome]float64{db.OutcomeBusy: 1})
 }
 
+// 47 CFR 9.10(k)
+func TestRecorderEmergencyCall(t *testing.T) {
+	store := &testStore{saved: make(chan []db.CallRecord, 10)}
+	r := newTestRecorder(t, store)
+
+	a := attempt("SOS")
+	a.ServiceURN = "urn:service:sos"
+	r.Attempt(a)
+	r.EmergencyRoute("SOS", "001-01-0000007", "Default")
+	r.Located("SOS", "Cell", 300)
+	r.Ended("SOS", End{Code: 480, By: proxy.Callee, Cause: proxy.EndFailed})
+
+	want := db.EmergencyCall{ServiceURN: "urn:service:sos", Cell: "001-01-0000007", Route: "Default", LocationMethod: "Cell", LocationUncertainty: 300}
+	if s := <-store.saved; len(s) != 1 || s[0].Emergency == nil || *s[0].Emergency != want {
+		t.Fatalf("saved %+v, want the emergency fields", s)
+	}
+
+	if got := value(t, r.metrics.calls.WithLabelValues(string(db.OutcomeUnavailable), "true")).GetCounter().GetValue(); got != 1 {
+		t.Errorf("calls{outcome=unavailable, emergency=true} = %v, want 1", got)
+	}
+}
+
 func wantGauge(t *testing.T, g prometheus.Gauge, want float64) {
 	t.Helper()
 
@@ -72,7 +94,7 @@ func wantCalls(t *testing.T, r *Recorder, want map[db.CallOutcome]float64) {
 	t.Helper()
 
 	for outcome, n := range want {
-		if got := value(t, r.metrics.calls.WithLabelValues(string(outcome))).GetCounter().GetValue(); got != n {
+		if got := value(t, r.metrics.calls.WithLabelValues(string(outcome), "false")).GetCounter().GetValue(); got != n {
 			t.Errorf("calls{outcome=%q} = %v, want %v", outcome, got, n)
 		}
 	}

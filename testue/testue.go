@@ -49,6 +49,8 @@ type Config struct {
 
 	NoRegEvent bool
 
+	Emergency bool
+
 	MMTel   MMTelConfig
 	NoMMTel bool
 
@@ -170,6 +172,7 @@ func New(cfg Config) (*UE, error) {
 		AccessNetworkInfo:          cfg.AccessNetworkInfo,
 		Expires:                    cfg.Expires,
 		NoRegEvent:                 cfg.NoRegEvent,
+		Emergency:                  cfg.Emergency,
 		Services:                   append(services, cfg.Services...),
 		LargeUDP:                   cfg.LargeUDP,
 		TCPResponsesFromClientPort: cfg.TCPResponsesFromClientPort,

@@ -218,7 +218,7 @@ func TestCreateExisting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got != (Created{Result: Result{URI: "http://pcf.example:7777/npcf-policyauthorization/v1/app-sessions/7"}, Existing: true}) {
+	if !reflect.DeepEqual(got, Created{Result: Result{URI: "http://pcf.example:7777/npcf-policyauthorization/v1/app-sessions/7"}, Existing: true}) {
 		t.Fatalf("created %+v", got)
 	}
 
@@ -399,7 +399,7 @@ func TestDelete(t *testing.T) {
 		pcf := newPCF(t, reply(http.StatusNoContent, "", ""))
 
 		got, err := pcf.client.Delete(context.Background(), pcf.URL+uri, nil)
-		if err != nil || got != (Result{}) {
+		if err != nil || !reflect.DeepEqual(got, Result{}) {
 			t.Fatalf("Delete = %+v, %v", got, err)
 		}
 

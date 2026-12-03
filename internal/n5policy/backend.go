@@ -29,6 +29,8 @@ const SessionsPath = "/n5/v1/sessions"
 var (
 	features     = n5.Features(n5.FeatureIMSSBI, n5.FeaturePatchCorrection)
 	callFeatures = n5.Features(n5.FeatureIMSSBI, n5.FeatureMCPTT, n5.FeaturePatchCorrection)
+
+	locationFeatures = n5.Features(n5.FeatureIMSSBI, n5.FeatureMCPTT, n5.FeaturePatchCorrection, n5.FeatureNetLoc)
 )
 
 // TS 29.514 clause 4.2.5.10
@@ -180,7 +182,9 @@ func (b *Backend) OpenSignalling(ctx context.Context, id string, s policy.Signal
 
 	ue(&req, s.UE)
 
-	return b.create(ctx, id, &req, nil)
+	g, err := b.create(ctx, id, &req, nil, false)
+
+	return g.Ref, err
 }
 
 // TS 29.514 clause 4.2.2.2
@@ -206,7 +210,7 @@ func (b *Backend) Authorize(ctx context.Context, id, ref string, r policy.Reques
 
 	next := &n5.AppSessionContextUpdateData{
 		AFAppID:       r.Service,
-		EvSubsc:       &n5.EventsSubscReqData{Events: events, NotifURI: notif},
+		EvSubsc:       eventsSubscription(r, prev, notif),
 		MedComponents: medComponents(r.Components, prev),
 	}
 
@@ -221,14 +225,21 @@ func (b *Backend) Authorize(ctx context.Context, id, ref string, r policy.Reques
 			GPSI:          gpsi(r.Subscribers),
 			McpttID:       next.McpttID,
 			ResPrio:       next.ResPrio,
+			ServURN:       strings.TrimPrefix(r.ServiceURN, serviceURNPrefix),
 			SuppFeat:      callFeatures,
+		}
+
+		if r.Location {
+			req.SuppFeat = locationFeatures
+		}
+
+		if r.Identities {
+			req.AFReqData = n5.AFRequestedUEIdentity
 		}
 
 		ue(&req, r.UE)
 
-		uri, err := b.create(ctx, id, &req, next)
-
-		return policy.Grant{Ref: uri}, err
+		return b.create(ctx, id, &req, next, r.Location)
 	}
 
 	if uri == "" {
@@ -296,7 +307,26 @@ func mcptt(d *n5.AppSessionContextUpdateData, p *policy.MCPTTPriority, supported
 	d.ResPrio = n5.Prio(int(p.Level) + 1)
 }
 
-func (b *Backend) create(ctx context.Context, id string, req *n5.AppSessionContextReqData, next *n5.AppSessionContextUpdateData) (string, error) {
+// TS 29.514 clause 4.2.2.14
+// TS 29.514 clause 4.2.2.18
+func eventsSubscription(r policy.Request, prev *n5.AppSessionContextUpdateData, notif string) *n5.EventsSubscReqData {
+	if !r.Location && prev != nil && prev.EvSubsc != nil {
+		return prev.EvSubsc
+	}
+
+	sub := &n5.EventsSubscReqData{Events: events, NotifURI: notif}
+
+	if r.Location {
+		sub.Events = append(slices.Clone(events), n5.AfEventSubscription{Event: n5.EventANIReport, NotifMethod: n5.NotifOneTime})
+		sub.ReqAnis = []n5.RequiredAccessInfo{n5.AccessInfoUserLocation, n5.AccessInfoUETimeZone}
+	}
+
+	return sub
+}
+
+func (b *Backend) create(ctx context.Context, id string, req *n5.AppSessionContextReqData, next *n5.AppSessionContextUpdateData,
+	wantLocation bool,
+) (policy.Grant, error) {
 	res, err := b.client.Create(ctx, &n5.AppSessionContext{AscReqData: req})
 	b.record(err, "201")
 
@@ -307,7 +337,7 @@ func (b *Backend) create(ctx context.Context, id string, req *n5.AppSessionConte
 			b.lose(id)
 		}
 
-		return "", err
+		return policy.Grant{}, err
 	}
 
 	if res.Existing {
@@ -318,7 +348,23 @@ func (b *Backend) create(ctx context.Context, id string, req *n5.AppSessionConte
 	b.bodyErr(ctx, id, n5.OpCreate, res.Result)
 	b.keep(id, res.URI, res.Features, next)
 
-	return res.URI, nil
+	g := policy.Grant{Ref: res.URI}
+
+	if req.AFReqData == n5.AFRequestedUEIdentity {
+		g.Identities = identities(res.UEIDs)
+	}
+
+	if wantLocation && res.Notification != nil {
+		g.LocationUnsupported = locationUnsupported(res.Notification)
+
+		if loc, err := location(*res.Notification); err != nil {
+			b.log.WarnContext(ctx, "unusable location in the PCF's answer", slog.String("session", id), slog.Any("error", err))
+		} else {
+			g.Location = loc
+		}
+	}
+
+	return g, nil
 }
 
 // TS 29.514 clause 4.2.4.2
@@ -475,4 +521,32 @@ func digits(s string) bool {
 	}
 
 	return true
+}
+
+// TS 29.514 clause 4.2.2.18
+// TS 29.571 clause 5.3.2
+func identities(ids []n5.UEIdentityInfo) *policy.Identities {
+	var out policy.Identities
+
+	for _, id := range ids {
+		if v, ok := strings.CutPrefix(id.GPSI, "msisdn-"); ok {
+			out.MSISDN = v
+		}
+
+		if v, ok := strings.CutPrefix(id.SUPI, "imsi-"); ok {
+			out.IMSI = v
+		}
+
+		for _, prefix := range []string{"imeisv-", "imei-"} {
+			if v, ok := strings.CutPrefix(id.PEI, prefix); ok {
+				out.IMEI = v
+			}
+		}
+	}
+
+	if out == (policy.Identities{}) {
+		return nil
+	}
+
+	return &out
 }

@@ -8,6 +8,8 @@ These paths serve the [net/http/pprof](https://pkg.go.dev/net/http/pprof) API. T
 
 ## Profiling Endpoints
 
+These paths return the runtime profiles of the node that answers.
+
 | Method | Path | Description |
 | ------ | ---- | ----------- |
 | GET | `/api/v1/pprof/` | An HTML page listing the available profiles. |

@@ -42,16 +42,16 @@ describe("listCallRecords", () => {
 
 describe("updateCallRecordRetention", () => {
   it("puts the days", async () => {
-    const fetchMock = stub({ days: 30 });
+    const fetchMock = stub({ days: 30, emergency_days: 731 });
 
-    await expect(updateCallRecordRetention({ days: 30 })).resolves.toEqual({
-      days: 30,
-    });
+    await expect(
+      updateCallRecordRetention({ days: 30, emergency_days: 731 }),
+    ).resolves.toEqual({ days: 30, emergency_days: 731 });
 
     expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/call-records/retention");
     expect(fetchMock.mock.calls[0][1]).toMatchObject({
       method: "PUT",
-      body: '{"days":30}',
+      body: '{"days":30,"emergency_days":731}',
     });
   });
 });

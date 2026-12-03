@@ -298,6 +298,7 @@ func (b *Backend) Authorize(ctx context.Context, id, ref string, r policy.Reques
 
 	aar := rx.AARequest{
 		AFApplicationIdentifier: r.Service,
+		ServiceURN:              strings.TrimPrefix(r.ServiceURN, serviceURNPrefix),
 		MediaComponents:         MediaComponents(r.Components),
 		SubscriptionIDs:         SubscriptionIDs(r.Subscribers),
 		SIPForkingIndication:    forking(r.Forking),
@@ -308,6 +309,14 @@ func (b *Backend) Authorize(ctx context.Context, id, ref string, r policy.Reques
 		kind = rx.RequestInitial
 		aar.SpecificActions = callActions
 		aar.Features = callFeatures
+	}
+
+	if r.Location {
+		requestLocation(&aar)
+	}
+
+	if r.Identities {
+		aar.AFRequestedData = rx.AFRequestedEPCLevelIdentities
 	}
 
 	framed(&aar, r.UE)
@@ -346,7 +355,51 @@ func (b *Backend) Authorize(ctx context.Context, id, ref string, r policy.Reques
 		return policy.Grant{}, err
 	}
 
-	return policy.Grant{Ref: next, Charging: AnswerCharging(a)}, nil
+	g := policy.Grant{Ref: next, Charging: AnswerCharging(a)}
+	g.LocationUnsupported = r.Location && a.NetLocAccessSupport != nil && *a.NetLocAccessSupport == rx.NetLocAccessNotSupported
+
+	if r.Identities {
+		g.Identities = identities(a)
+	}
+
+	return g, nil
+}
+
+// TS 29.214 clause A.5
+// TS 29.214 clause 5.3.50
+// RFC 8506 section 8.50
+func identities(a rx.AAAnswer) *policy.Identities {
+	var ids policy.Identities
+
+	for _, s := range a.SubscriptionIDs {
+		switch s.Type {
+		case rx.SubscriptionIDE164:
+			ids.MSISDN = s.Data
+		case rx.SubscriptionIDIMSI:
+			ids.IMSI = s.Data
+		}
+	}
+
+	if u := a.UserEquipmentInfo; u != nil && u.Type == rx.UserEquipmentIMEISV {
+		ids.IMEI = string(u.Value)
+	}
+
+	if ids == (policy.Identities{}) {
+		return nil
+	}
+
+	return &ids
+}
+
+const serviceURNPrefix = "urn:service:"
+
+// TS 29.214 clause 4.4.6.7
+// TS 29.214 clause A.10.2
+// TS 29.214 clause 5.4.1
+func requestLocation(aar *rx.AARequest) {
+	aar.SpecificActions = append(slices.Clone(aar.SpecificActions), rx.ActionAccessNetworkInfoReport)
+	aar.RequiredAccessInfo = []rx.RequiredAccessInfo{rx.RequiredUserLocation, rx.RequiredMSTimeZone}
+	aar.Features |= rx.FeatureNetLoc
 }
 
 // TS 29.214 clause A.13.2
@@ -433,6 +486,7 @@ func framed(r *rx.AARequest, ue netip.Addr) {
 // TS 29.214 clause 4.4.1
 // TS 29.214 clause 4.4.4
 // TS 29.214 clause 4.4.5
+// TS 29.214 clause 5.5.1
 func classify(err error) error {
 	e := &policy.Error{Err: err}
 
@@ -451,6 +505,8 @@ func classify(err error) error {
 		e.Kind = policy.ErrSessionLost
 	case answered && !result.Experimental && result.Code == diameter.ResultUnknownSessionID:
 		e.Kind = policy.ErrUnknownSession
+	case answered && result.Experimental && result.Code == tgpp.ResultUnauthorizedNonEmergencySession:
+		e.Kind = policy.ErrNonEmergency
 	case errors.As(err, &refused), errors.Is(err, diameter.ErrApplicationUnsupported):
 		e.Kind = policy.ErrRefused
 	case errors.Is(err, rx.ErrMalformedAnswer):
@@ -511,6 +567,7 @@ func forking(f policy.Forking) rx.SIPForkingIndication {
 
 // TS 29.214 clause 4.4.6.2
 // TS 29.214 clause 4.4.6.5
+// TS 29.214 clause 4.4.6.7
 // TS 29.214 clause 4.4.2
 // TS 29.214 clause 5.3.48
 // TS 29.212 clause 4.5.12
@@ -541,6 +598,18 @@ func event(r rx.ReAuthRequest) policy.Event {
 		e.Charging = new(charging(r.AccessNetworkChargingIdentifiers, r.AccessNetworkChargingAddress, r.AccessNetwork))
 	}
 
+	if slices.Contains(r.SpecificActions, rx.ActionAccessNetworkInfoReport) {
+		loc, err := location(r.Location)
+		if err != nil || loc == nil {
+			e.Kinds = slices.DeleteFunc(e.Kinds, func(k policy.EventKind) bool { return k == policy.EventAccessNetworkInfo })
+			if !slices.Contains(e.Kinds, policy.EventAccessNetworkInfoFailure) {
+				e.Kinds = append(e.Kinds, policy.EventAccessNetworkInfoFailure)
+			}
+		}
+
+		e.Location = loc
+	}
+
 	return e
 }
 
@@ -554,6 +623,10 @@ func eventKind(a rx.SpecificAction) policy.EventKind {
 		return policy.EventBearerReleased
 	case rx.ActionIndicationOfFailedResourcesAllocation:
 		return policy.EventResourcesFailed
+	case rx.ActionAccessNetworkInfoReport:
+		return policy.EventAccessNetworkInfo
+	case rx.ActionIndicationOfAccessNetworkInfoReportFailure:
+		return policy.EventAccessNetworkInfoFailure
 	}
 
 	return policy.EventOther

@@ -420,22 +420,23 @@ func (r *Registrar) profileOf(ctx context.Context, u sip.URI, regs []db.Registra
 ) (cx.ServiceProfile, cx.IMSSubscription, bool, error) {
 	now := r.clock.Now()
 
-	for _, reg := range regs {
-		if len(liveAt(reg.Bindings, now)) == 0 {
+	var emergencyOnly *db.Registration
+
+	for i, reg := range regs {
+		live := liveAt(reg.Bindings, now)
+		if len(normal(live)) == 0 {
+			if len(live) > 0 && emergencyOnly == nil {
+				emergencyOnly = &regs[i]
+			}
+
 			continue
 		}
 
-		sub, err := cx.ParseUserData(reg.UserData)
-		if err != nil {
-			return cx.ServiceProfile{}, cx.IMSSubscription{}, false, err
-		}
+		return r.heldProfile(ctx, u, reg, true)
+	}
 
-		p, ok := serviceProfile(sub, u, r.cfg.Home)
-		if !ok {
-			r.log.WarnContext(ctx, "no service profile holds the identity: no service", slog.String("impu", u.String()))
-		}
-
-		return p, sub, true, nil
+	if emergencyOnly != nil {
+		return r.heldProfile(ctx, u, *emergencyOnly, false)
 	}
 
 	set, sub, err := r.unregisteredProfile(ctx, u)
@@ -449,6 +450,22 @@ func (r *Registrar) profileOf(ctx context.Context, u sip.URI, regs []db.Registra
 	}
 
 	return p, sub, false, nil
+}
+
+// TS 29.228 annex G
+func (r *Registrar) heldProfile(ctx context.Context, u sip.URI, reg db.Registration, registered bool,
+) (cx.ServiceProfile, cx.IMSSubscription, bool, error) {
+	sub, err := cx.ParseUserData(reg.UserData)
+	if err != nil {
+		return cx.ServiceProfile{}, cx.IMSSubscription{}, false, err
+	}
+
+	p, ok := serviceProfile(sub, u, r.cfg.Home)
+	if !ok {
+		r.log.WarnContext(ctx, "no service profile holds the identity: no service", slog.String("impu", u.String()))
+	}
+
+	return p, sub, registered, nil
 }
 
 // TS 29.228 annex F

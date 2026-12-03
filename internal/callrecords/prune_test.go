@@ -8,14 +8,14 @@ import (
 )
 
 type pruneCall struct {
-	before  time.Time
-	maxRows int
+	before, emergencyBefore time.Time
+	maxRows                 int
 }
 
 type pruneStore chan pruneCall
 
-func (s pruneStore) PruneCallRecords(_ context.Context, before time.Time, maxRows int) (int64, error) {
-	s <- pruneCall{before, maxRows}
+func (s pruneStore) PruneCallRecords(_ context.Context, before, emergencyBefore time.Time, maxRows int) (int64, error) {
+	s <- pruneCall{before, emergencyBefore, maxRows}
 	return 0, nil
 }
 
@@ -39,18 +39,20 @@ func TestPrune(t *testing.T) {
 
 		Prune(ctx, PruneConfig{
 			Store: store, Interval: time.Millisecond, Clock: fixedClock(t0),
-			Retention: func() time.Duration { return time.Duration(retention.Load()) },
+			Retention:          func() time.Duration { return time.Duration(retention.Load()) },
+			EmergencyRetention: func() time.Duration { return 731 * day },
 		})
 	}()
 
-	if c := <-store; c.maxRows != MaxRecords || !c.before.Equal(t0.Add(-90*day)) {
-		t.Fatalf("first prune %+v, want at once, of the records older than 90 days or past %d", c, MaxRecords)
+	if c := <-store; c.maxRows != MaxRecords || !c.before.Equal(t0.Add(-90*day)) || !c.emergencyBefore.Equal(t0.Add(-731*day)) {
+		t.Fatalf("first prune %+v, want at once, of the records older than 90 days or past %d, and emergency ones older than 731 days",
+			c, MaxRecords)
 	}
 
-	retention.Store(int64(day))
+	retention.Store(int64(1000 * day))
 
 	for c := range store {
-		if c.before.Equal(t0.Add(-day)) {
+		if c.before.Equal(t0.Add(-1000*day)) && c.emergencyBefore.Equal(t0.Add(-731*day)) {
 			break
 		}
 	}
@@ -79,7 +81,7 @@ func TestPruneOnlyWhenActive(t *testing.T) {
 
 		Prune(ctx, PruneConfig{
 			Store: store, Interval: time.Millisecond, Clock: fixedClock(t0), Active: active.Load,
-			Retention: func() time.Duration { return time.Hour },
+			Retention: func() time.Duration { return time.Hour }, EmergencyRetention: func() time.Duration { return time.Hour },
 		})
 	}()
 

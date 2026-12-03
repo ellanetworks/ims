@@ -192,6 +192,26 @@ func TestCallMediaRefusedReleasesTheCall(t *testing.T) {
 	pcrf.none()
 }
 
+// TS 29.214 clause 5.5.1
+func TestNonEmergencyCallOnTheEmergencyNetworkIsForbidden(t *testing.T) {
+	s, u, pcrf, _ := newRxIPsecScene(t)
+	got, f := s.originate(t, u)
+
+	pcrf.answerWith(refuseAAWith(tgpp.ResultUnauthorizedNonEmergencySession, 0))
+
+	progress := s.coreResponse(got, 183, sip.NewTag())
+	progress.SetBody("application/sdp", sdpBody("192.0.2.9", "5000"))
+	s.scscf.Send(f.Transport, f.Remote, progress)
+
+	pcrf.aar()
+
+	if req, _ := s.scscf.RecvRequest(); req.Method != "CANCEL" {
+		t.Fatalf("S-CSCF got %s, want the CANCEL", req.Method)
+	}
+
+	wantStatus(t, first(u.us.RecvResponse()), 403)
+}
+
 func TestCallMediaAuthorizedOnTheTerminatingAnswer(t *testing.T) {
 	s, u, pcrf, token := newRxIPsecScene(t)
 

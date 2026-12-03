@@ -125,6 +125,34 @@ func TestOptions(t *testing.T) {
 	}
 }
 
+// RFC 3261 section 11.2
+// RFC 3261 section 20.1
+func TestOptionsAccept(t *testing.T) {
+	alice := newPeer(t, "alice", nil, ua.SessionTimer{})
+	bob := newPeerWith(t, "bob", func(c *ua.Config) {
+		c.Accept = []string{"application/sdp", "application/pidf+xml", "multipart/mixed"}
+		c.OnInvite = func(_ context.Context, r *ua.Request) ua.Handler {
+			_ = r.Accept(sdpOf("answer-1")...)
+			return ua.Handler{}
+		}
+	})
+
+	alice.invite(bob, "offer-1")
+
+	as := alice.next("established").s
+	alice.next("answer")
+
+	done, f := results()
+
+	if err := as.Send(context.Background(), "OPTIONS", ua.Change{}, f); err != nil {
+		t.Fatal(err)
+	}
+
+	if res := recv(t, done).res; res.Header.Get("Accept") != "application/sdp, application/pidf+xml, multipart/mixed" {
+		t.Fatalf("Accept %q, want the configured types", res.Header.Get("Accept"))
+	}
+}
+
 // RFC 3261 section 13.2.2.4
 // RFC 3261 section 15
 func TestLateReinvite2xx(t *testing.T) {

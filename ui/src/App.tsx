@@ -14,6 +14,7 @@ import Profile from "@/pages/Profile";
 import Registrations from "@/pages/Registrations";
 import SingleSignOn from "@/pages/SingleSignOn";
 import SMS from "@/pages/SMS";
+import Emergency from "@/pages/Emergency";
 import SIPTrunks from "@/pages/SIPTrunks";
 import UserDetail from "@/pages/UserDetail";
 import Users from "@/pages/Users";
@@ -50,6 +51,16 @@ const pages: { path: string; element: ReactElement; permission: Permission }[] =
       permission: "sip_trunk:read",
     },
     { path: "/sms", element: <SMS />, permission: "ip_sm_gw:read" },
+    {
+      path: "/emergency",
+      element: <Navigate to="/emergency/settings" replace />,
+      permission: "emergency:read",
+    },
+    {
+      path: "/emergency/:tab",
+      element: <Emergency />,
+      permission: "emergency:read",
+    },
     { path: "/operator", element: <Operator />, permission: "operator:read" },
     {
       path: "/registrations",

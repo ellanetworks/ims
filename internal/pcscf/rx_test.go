@@ -21,6 +21,7 @@ import (
 	"github.com/ellanetworks/ims/internal/db"
 	"github.com/ellanetworks/ims/internal/policy"
 	"github.com/ellanetworks/ims/internal/rxpolicy"
+	"github.com/ellanetworks/ims/internal/settings"
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/reginfo"
 	"github.com/ellanetworks/ims/sip/siptest"
@@ -860,7 +861,8 @@ func TestRxSessionPendingAtShutdownEndedAfterRestart(t *testing.T) {
 }
 
 func TestRxNoSessionForEmergencyRegistrations(t *testing.T) {
-	s, pcrf := newRxScene(t, 0)
+	pcrf := newFakePCRF(t)
+	s := newRegScene(t, pcrf.config(0), withEmergency(newEmergencySettings(func(e *settings.Emergency) { e.Enabled = true })))
 
 	req, f := s.register(func(r *sip.Request) { r.Header.Set("Contact", "<sip:ue@"+s.ue.Addr().String()+";sos>") })
 	answerRegister(s.icscf, s.scscf.Addr(), req, f, 600)
@@ -868,7 +870,8 @@ func TestRxNoSessionForEmergencyRegistrations(t *testing.T) {
 
 	pcrf.none()
 
-	if r, ok := s.record(); !ok || r.Policy.ID != "" {
+	r, ok := s.p.regs.get(regKey{impi: testIMPI, ue: ueAddr, flow: flowID{emergency: true}})
+	if !ok || r.Policy.ID != "" || !r.Emergency {
 		t.Fatalf("record = %+v, %v; want an emergency registration without an Rx session", r, ok)
 	}
 }

@@ -11,20 +11,26 @@ import (
 	"github.com/ellanetworks/ims/internal/settings"
 )
 
-func trunks(ctx context.Context, q querier) ([]settings.Trunk, error) {
+func trunks(ctx context.Context, q querier, schema int) ([]settings.Trunk, error) {
 	var (
 		trunks []settings.Trunk
 		index  = map[string]int{}
 	)
 
+	emergency := "0"
+	if schema >= emergencySchema {
+		emergency = "emergency"
+	}
+
 	err := queryEach(ctx, q, "get SIP trunks", `SELECT id, name, domain, trusted, keepalive_interval_s, enabled,
-		tls_required FROM sip_trunks ORDER BY id`, func(rows *sql.Rows) error {
+		tls_required, `+emergency+` FROM sip_trunks ORDER BY id`, func(rows *sql.Rows) error {
 		var (
 			t         settings.Trunk
 			keepalive int64
 		)
 
-		if err := rows.Scan(&t.ID, &t.Name, &t.Domain, &t.Trusted, &keepalive, &t.Enabled, &t.TLS.Required); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.Domain, &t.Trusted, &keepalive, &t.Enabled, &t.TLS.Required,
+			&t.Emergency); err != nil {
 			return err
 		}
 
@@ -244,6 +250,10 @@ func (d *DB) CreateTrunk(ctx context.Context, t settings.Trunk) (err error) {
 	ctx, done := d.observe(ctx, "CreateTrunk", poolWrite)
 	defer done(&err)
 
+	if t.Emergency && d.Schema() < emergencySchema {
+		return ErrUpgradePending
+	}
+
 	return submitSettings(ctx, d, cmdCreateTrunk, t, "create SIP trunk")
 }
 
@@ -254,12 +264,20 @@ func applyCreateTrunk(a *applyCtx, t settings.Trunk) (struct{}, error) {
 		return struct{}{}, err
 	}
 
+	if err := setTrunkEmergency(a, t); err != nil {
+		return struct{}{}, err
+	}
+
 	return settingsChanged(a, putTrunkLists(a.ctx, a.tx, t))
 }
 
 func (d *DB) UpdateTrunk(ctx context.Context, t settings.Trunk) (err error) {
 	ctx, done := d.observe(ctx, "UpdateTrunk", poolWrite)
 	defer done(&err)
+
+	if t.Emergency && d.Schema() < emergencySchema {
+		return ErrUpgradePending
+	}
 
 	return submitSettings(ctx, d, cmdUpdateTrunk, t, "update SIP trunk")
 }
@@ -276,6 +294,10 @@ func applyUpdateTrunk(a *applyCtx, t settings.Trunk) (struct{}, error) {
 		return struct{}{}, err
 	}
 
+	if err := setTrunkEmergency(a, t); err != nil {
+		return struct{}{}, err
+	}
+
 	for _, table := range trunkListTables {
 		if _, err := a.tx.ExecContext(a.ctx, `DELETE FROM `+table+` WHERE trunk_id = ?`, t.ID); err != nil {
 			return struct{}{}, err
@@ -283,6 +305,20 @@ func applyUpdateTrunk(a *applyCtx, t settings.Trunk) (struct{}, error) {
 	}
 
 	return settingsChanged(a, putTrunkLists(a.ctx, a.tx, t))
+}
+
+func setTrunkEmergency(a *applyCtx, t settings.Trunk) error {
+	if a.schema < emergencySchema {
+		if t.Emergency {
+			return fmt.Errorf("an emergency SIP trunk needs schema %d, the database has %d", emergencySchema, a.schema)
+		}
+
+		return nil
+	}
+
+	_, err := a.tx.ExecContext(a.ctx, `UPDATE sip_trunks SET emergency = ? WHERE id = ?`, t.Emergency, t.ID)
+
+	return err
 }
 
 var trunkListTables = []string{

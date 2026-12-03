@@ -100,6 +100,15 @@ func (r *route) next(ctx context.Context) (target, bool) {
 	return r.servers[r.server], true
 }
 
+func (r *route) again() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.server >= 0 {
+		r.server--
+	}
+}
+
 func (r *route) lookup(ctx context.Context, h hop) ([]target, bool) {
 	deadline := time.Now().Add(resolveTimeout)
 	if r.deadline.Before(deadline) {

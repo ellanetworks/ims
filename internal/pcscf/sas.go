@@ -513,7 +513,7 @@ func (a *associations) registered(ctx context.Context, s *saSet, o outcome) {
 			a.save(x)
 		case x.sameUE(s):
 			_ = a.remove(ctx, x)
-		case s.initial && s.flow == flowID{} && x.impi == s.impi && x.state != temporary:
+		case s.initial && !s.flow.outbound() && !s.flow.emergency && !x.flow.emergency && x.impi == s.impi && x.state != temporary:
 			a.shorten(x, a.cfg.Grace)
 		}
 	}
@@ -767,6 +767,7 @@ func record(s *saSet) db.SecurityAssociation {
 		Integrity:    string(s.set.Integrity),
 		Encryption:   string(s.set.Encryption),
 		ExpiresAt:    s.expires,
+		Emergency:    s.flow.emergency,
 	}
 }
 
@@ -779,7 +780,7 @@ func fromRecord(r db.SecurityAssociation) *saSet {
 	return &saSet{
 		dbID:  r.ID,
 		impi:  r.IMPI,
-		flow:  flowID{r.Instance, r.RegID},
+		flow:  flowID{r.Instance, r.RegID, r.Emergency},
 		state: state,
 		inUse: true,
 		set: ipsec.Set{

@@ -2,7 +2,9 @@ import { useMemo, useState } from "react";
 import {
   Box,
   Checkbox,
+  Chip,
   FormControl,
+  FormControlLabel,
   IconButton,
   InputLabel,
   ListItemText,
@@ -113,7 +115,12 @@ const columnsFor = (
     headerName: "Callee",
     flex: 1,
     minWidth: 150,
-    valueGetter: (_value, row) => calleeOf(row),
+    renderCell: ({ row }) => (
+      <Stack direction="row" sx={{ alignItems: "center", gap: 1 }}>
+        <span>{calleeOf(row)}</span>
+        {row.emergency && <Chip label="Emergency" color="error" size="small" />}
+      </Stack>
+    ),
   },
   {
     field: "outcome",
@@ -161,6 +168,8 @@ export default function Calls() {
   const editable = auth.can("call_record:update_retention");
   const [search, setSearch] = useSearchParamState("search");
   const [outcomeParam, setOutcomeParam] = useSearchParamState("outcome");
+  const [emergencyParam, setEmergencyParam] = useSearchParamState("emergency");
+  const emergency = emergencyParam === "true";
   const [timeRange, setTimeRange] = useTimeRangeSearchParams({
     defaultPreset: DEFAULT_RANGE,
   });
@@ -171,7 +180,12 @@ export default function Calls() {
   const outcomes = useMemo(() => outcomesOf(outcomeParam), [outcomeParam]);
   const timeFilter = useMemo(() => timeRangeFilter(timeRange), [timeRange]);
 
-  const filter = { search: debouncedSearch, outcomes, ...timeFilter };
+  const filter = {
+    search: debouncedSearch,
+    outcomes,
+    emergency,
+    ...timeFilter,
+  };
   const [pagination, setPagination] = useFilteredPagination(
     filter,
     PAGE_SIZE_OPTIONS[0],
@@ -183,6 +197,7 @@ export default function Calls() {
       listCallRecords({
         search: debouncedSearch,
         outcomes,
+        emergency,
         ...timeRangeParams(timeFilter, { ranges: CALL_RANGES }),
         page: pagination.page + 1,
         perPage: pagination.pageSize,
@@ -276,6 +291,17 @@ export default function Calls() {
             ))}
           </Select>
         </FormControl>
+        <FormControlLabel
+          label="Emergency only"
+          control={
+            <Checkbox
+              checked={emergency}
+              onChange={(e) =>
+                setEmergencyParam(e.target.checked ? "true" : "")
+              }
+            />
+          }
+        />
         <Box
           sx={{
             display: "flex",
@@ -285,7 +311,9 @@ export default function Calls() {
           }}
         >
           <Typography variant="body2" color="textSecondary">
-            Retention: <strong>{retention.data?.days ?? "…"}</strong> days
+            Retention: <strong>{retention.data?.days ?? "…"}</strong> days ·
+            emergency calls:{" "}
+            <strong>{retention.data?.emergency_days ?? "…"}</strong> days
           </Typography>
           {retention.data && editable && (
             <IconButton

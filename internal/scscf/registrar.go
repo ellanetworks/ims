@@ -515,11 +515,10 @@ func (r *Registrar) expire(impi string) {
 
 		errs := []error{err}
 
-		for _, reg := range expired {
-			if _, _, err := r.serverAssignment(ctx, reg.HSS, impi, []string{reg.IMPU}, assignTimeoutDeregistration, false); err != nil {
+		for _, u := range expired {
+			if _, _, err := r.serverAssignment(ctx, u.reg.HSS, impi, []string{u.reg.IMPU}, u.t, u.t == cx.AssignmentUnregisteredUser); err != nil {
 				r.log.WarnContext(ctx, "failed to tell the HSS of a deregistration", slog.String("impi", impi),
-					slog.String("impu", reg.IMPU), slog.String("type", assignTimeoutDeregistration.String()),
-					slog.Any("error", err))
+					slog.String("impu", u.reg.IMPU), slog.String("type", u.t.String()), slog.Any("error", err))
 
 				errs = append(errs, err)
 			}
@@ -529,12 +528,18 @@ func (r *Registrar) expire(impi string) {
 	}()
 }
 
-func (r *Registrar) sweepIMPI(ctx context.Context, st *state, impi string) ([]*outgoing, []db.Registration, error) {
+type hssUpdate struct {
+	reg db.Registration
+	t   cx.AssignmentType
+}
+
+// TS 29.228 annex G
+func (r *Registrar) sweepIMPI(ctx context.Context, st *state, impi string) ([]*outgoing, []hssUpdate, error) {
 	out := r.expireSubscriptions(ctx, st, impi)
 
 	var (
 		ch           change
-		deregistered []db.Registration
+		deregistered []hssUpdate
 		failed       error
 	)
 
@@ -552,9 +557,14 @@ func (r *Registrar) sweepIMPI(ctx context.Context, st *state, impi string) ([]*o
 
 		ch.removed = append(ch.removed, rm)
 
-		if deleted {
+		switch {
+		case deleted:
 			r.log.InfoContext(ctx, "registration expired", slog.String("impi", impi), slog.String("impu", reg.IMPU))
-			deregistered = append(deregistered, reg)
+			deregistered = append(deregistered, hssUpdate{reg, assignTimeoutDeregistration})
+		case demoted(st, rm):
+			r.log.InfoContext(ctx, "registration expired: only an emergency registration is left", slog.String("impi", impi),
+				slog.String("impu", reg.IMPU))
+			deregistered = append(deregistered, hssUpdate{reg, cx.AssignmentUnregisteredUser})
 		}
 	}
 
@@ -645,8 +655,27 @@ func (r *Registrar) removeBindings(ctx context.Context, st *state, reg db.Regist
 	return rm, true, nil
 }
 
+// TS 29.228 annex G
+func (r *Registrar) afterRemoval(ctx context.Context, st *state, rm removal, t cx.AssignmentType) {
+	switch {
+	case rm.ended:
+		r.deregisterAtHSS(ctx, rm.reg.HSS, st.impi, rm.reg.IMPU, t)
+	case demoted(st, rm):
+		r.log.InfoContext(ctx, "only an emergency registration is left", slog.String("impi", st.impi),
+			slog.String("impu", rm.reg.IMPU))
+		r.deregisterAtHSS(ctx, rm.reg.HSS, st.impi, rm.reg.IMPU, cx.AssignmentUnregisteredUser)
+	}
+}
+
+// TS 29.228 annex G
+func demoted(st *state, rm removal) bool {
+	after := without(st.live(rm.reg.Bindings), rm.bindings)
+
+	return len(normal(rm.bindings)) > 0 && len(normal(after)) == 0 && len(emergencyOnes(after)) > 0
+}
+
 func (r *Registrar) deregisterAtHSS(ctx context.Context, to db.HSS, impi, impu string, t cx.AssignmentType) {
-	if _, _, err := r.serverAssignment(ctx, to, impi, []string{impu}, t, false); err != nil {
+	if _, _, err := r.serverAssignment(ctx, to, impi, []string{impu}, t, t == cx.AssignmentUnregisteredUser); err != nil {
 		r.log.WarnContext(ctx, "failed to tell the HSS of a deregistration", slog.String("impi", impi), slog.String("impu", impu),
 			slog.String("type", t.String()), slog.Any("error", err))
 	}

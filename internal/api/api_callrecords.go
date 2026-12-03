@@ -44,6 +44,16 @@ type CallRecordResponse struct {
 	InTrunkName     string            `json:"in_trunk_name,omitempty"`
 	OutTrunkID      string            `json:"out_trunk_id,omitempty"`
 	OutTrunkName    string            `json:"out_trunk_name,omitempty"`
+	Emergency       *EmergencyCall    `json:"emergency,omitempty"`
+}
+
+// 47 CFR 9.10(k)
+type EmergencyCall struct {
+	ServiceURN           string  `json:"service_urn"`
+	Cell                 string  `json:"cell,omitempty"`
+	Route                string  `json:"route,omitempty"`
+	LocationMethod       string  `json:"location_method,omitempty"`
+	LocationUncertaintyM float64 `json:"location_uncertainty_m,omitempty"`
 }
 
 // RFC 8866 section 6.6
@@ -72,7 +82,12 @@ type CallRecordCounts struct {
 }
 
 type CallRecordRetention struct {
-	Days int `json:"days"`
+	Days          int `json:"days"`
+	EmergencyDays int `json:"emergency_days"`
+}
+
+func retentionOf(c settings.CallRecords) CallRecordRetention {
+	return CallRecordRetention{Days: c.RetentionDays, EmergencyDays: c.EmergencyRetentionDays}
 }
 
 var outcomes = map[string]db.CallOutcome{
@@ -155,7 +170,7 @@ func GetCallRecord(cfg Config) http.Handler {
 
 func GetCallRecordRetention(cfg Config) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeResponse(r.Context(), w, CallRecordRetention{Days: cfg.Settings.Get().CallRecords.RetentionDays}, http.StatusOK, cfg.Logger)
+		writeResponse(r.Context(), w, retentionOf(cfg.Settings.Get().CallRecords), http.StatusOK, cfg.Logger)
 	})
 }
 
@@ -166,12 +181,14 @@ func UpdateCallRecordRetention(cfg Config) http.Handler {
 			return
 		}
 
-		if err := cfg.Settings.UpdateCallRecords(r.Context(), settings.CallRecords{RetentionDays: params.Days}); err != nil {
+		if err := cfg.Settings.UpdateCallRecords(r.Context(), settings.CallRecords{
+			RetentionDays: params.Days, EmergencyRetentionDays: params.EmergencyDays,
+		}); err != nil {
 			writeSettingsError(r.Context(), w, err, "Failed to update the call record retention", cfg.Logger)
 			return
 		}
 
-		writeResponse(r.Context(), w, CallRecordRetention{Days: cfg.Settings.Get().CallRecords.RetentionDays}, http.StatusOK, cfg.Logger)
+		writeResponse(r.Context(), w, retentionOf(cfg.Settings.Get().CallRecords), http.StatusOK, cfg.Logger)
 	})
 }
 
@@ -207,6 +224,15 @@ func callRecordFilter(w http.ResponseWriter, r *http.Request, cfg Config) (db.Ca
 		return db.CallRecordFilter{}, false
 	}
 
+	switch v := q.Get("emergency"); v {
+	case "", "false":
+	case "true":
+		f.Emergency = true
+	default:
+		writeError(r.Context(), w, http.StatusBadRequest, "emergency must be true or false", nil, cfg.Logger)
+		return db.CallRecordFilter{}, false
+	}
+
 	for _, v := range q["outcome"] {
 		o, ok := outcomes[v]
 		if !ok {
@@ -230,6 +256,13 @@ func callRecordResponse(r db.CallRecord) CallRecordResponse {
 		EndedBy: string(r.EndedBy), Alerted: r.Alerted, Media: nonNil(r.Media),
 		InProgress: r.EndedBy == "" && !r.Incomplete, Incomplete: r.Incomplete, InTrunkID: r.InTrunk,
 		InTrunkName: r.InTrunkName, OutTrunkID: r.OutTrunk, OutTrunkName: r.OutTrunkName,
+	}
+
+	if e := r.Emergency; e != nil {
+		resp.Emergency = &EmergencyCall{
+			ServiceURN: e.ServiceURN, Cell: e.Cell, Route: e.Route, LocationMethod: e.LocationMethod,
+			LocationUncertaintyM: e.LocationUncertainty,
+		}
 	}
 
 	resp.Codecs = make([]CallRecordCodec, 0, len(r.Codecs))

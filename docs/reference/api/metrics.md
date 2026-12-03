@@ -18,15 +18,22 @@ This path returns the metrics of the IMS in the [Prometheus exposition format](h
 # HELP ellaims_active_calls Calls in progress: attempted and not yet ended.
 # TYPE ellaims_active_calls gauge
 ellaims_active_calls 0
-# HELP ellaims_calls_total Calls that ended, by outcome, as their call records show it.
+# HELP ellaims_calls_total Calls that ended, by outcome and whether they were emergency calls, as their call records show it.
 # TYPE ellaims_calls_total counter
-ellaims_calls_total{outcome="answered"} 0
-ellaims_calls_total{outcome="busy"} 0
-ellaims_calls_total{outcome="cancelled"} 0
-ellaims_calls_total{outcome="failed"} 0
-ellaims_calls_total{outcome="no_answer"} 0
-ellaims_calls_total{outcome="rejected"} 0
-ellaims_calls_total{outcome="unavailable"} 0
+ellaims_calls_total{emergency="false",outcome="answered"} 0
+ellaims_calls_total{emergency="true",outcome="answered"} 0
+ellaims_calls_total{emergency="false",outcome="busy"} 0
+ellaims_calls_total{emergency="true",outcome="busy"} 0
+ellaims_calls_total{emergency="false",outcome="cancelled"} 0
+ellaims_calls_total{emergency="true",outcome="cancelled"} 0
+ellaims_calls_total{emergency="false",outcome="failed"} 0
+ellaims_calls_total{emergency="true",outcome="failed"} 0
+ellaims_calls_total{emergency="false",outcome="no_answer"} 0
+ellaims_calls_total{emergency="true",outcome="no_answer"} 0
+ellaims_calls_total{emergency="false",outcome="rejected"} 0
+ellaims_calls_total{emergency="true",outcome="rejected"} 0
+ellaims_calls_total{emergency="false",outcome="unavailable"} 0
+ellaims_calls_total{emergency="true",outcome="unavailable"} 0
 # HELP ellaims_database_query_errors_total Database calls that failed, by connection pool. A record not found or in conflict is a result, not a failure.
 # TYPE ellaims_database_query_errors_total counter
 ellaims_database_query_errors_total{pool="local"} 0

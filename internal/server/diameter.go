@@ -249,7 +249,7 @@ func newDiameterMux(cxh *cxHandler, rxh *rxHandler, ish ipsmgwHandler) *diameter
 }
 
 type cxRegistrar interface {
-	Terminate(ctx context.Context, rtr cx.RegistrationTerminationRequest) ([]string, error)
+	Terminate(ctx context.Context, rtr cx.RegistrationTerminationRequest) (cx.RegistrationTermination, error)
 	PushProfile(ctx context.Context, ppr cx.PushProfileRequest) error
 }
 
@@ -271,6 +271,7 @@ func (h *cxHandler) bind(t cxRegistrar) {
 	h.target.Store(&t)
 }
 
+// TS 29.228 clause 6.1.3
 func (h *cxHandler) registrationTermination(ctx context.Context, c *diameter.Conn, req *diameter.Message) *diameter.Message {
 	rtr, err := cx.ParseRegistrationTerminationRequest(req)
 	if err != nil {
@@ -292,15 +293,26 @@ func (h *cxHandler) registrationTermination(ctx context.Context, c *diameter.Con
 	h.log.DebugContext(ctx, "Cx RTR", slog.String("impi", rtr.PrivateIdentity), slog.Any("impus", rtr.PublicIdentities),
 		slog.String("reason", rtr.Reason.Code.String()))
 
-	associated, err := (*t).Terminate(ctx, rtr)
+	a, err := (*t).Terminate(ctx, rtr)
 	if err != nil {
 		h.log.WarnContext(ctx, "Cx RTR failed", slog.String("impi", rtr.PrivateIdentity), slog.Any("error", err))
 		return cx.NewAnswer(req, c.LocalIdentity(), failure(err), 0)
 	}
 
-	a := cx.RegistrationTermination{AssociatedIdentities: associated}
+	var ans *diameter.Message
 
-	ans, err := cx.NewRegistrationTerminationAnswer(req, c.LocalIdentity(), a)
+	if a.Result.Failure() {
+		h.log.InfoContext(ctx, "Cx RTR: every identity is emergency registered", slog.String("impi", rtr.PrivateIdentity),
+			slog.Int("emergency_identities", len(a.EmergencyIdentities)))
+
+		ans, err = cx.NewRegistrationTerminationErrorAnswer(req, c.LocalIdentity(), cx.RegistrationTerminationError{
+			ResultError: cx.ResultError{Result: a.Result}, AssociatedIdentities: a.AssociatedIdentities,
+			EmergencyIdentities: a.EmergencyIdentities,
+		})
+	} else {
+		ans, err = cx.NewRegistrationTerminationAnswer(req, c.LocalIdentity(), a)
+	}
+
 	if err != nil {
 		h.log.WarnContext(ctx, "building the RTA failed", slog.String("impi", rtr.PrivateIdentity), slog.Any("error", err))
 		return cx.NewAnswer(req, c.LocalIdentity(), tgpp.Result{Code: diameter.ResultUnableToComply}, 0)

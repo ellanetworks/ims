@@ -44,20 +44,9 @@ import { formatEndpoint, pcscfAddresses } from "@/utils/addresses";
 import { formatTimestamp } from "@/utils/dates";
 import { applicationLabels, policyLabels } from "@/utils/labels";
 import { changesTransports, RESTART_WARNING } from "@/utils/restart";
-import { GRID_SX } from "@/utils/layout";
+import { AUTO_ROW_GRID_SX } from "@/utils/layout";
 
 export const REFRESH_MS = 5000;
-
-const gridSx = {
-  ...GRID_SX,
-  "& .MuiDataGrid-cell": {
-    ...GRID_SX["& .MuiDataGrid-cell"],
-    display: "flex",
-    alignItems: "center",
-    py: 1,
-    overflowWrap: "anywhere",
-  },
-};
 
 // TS 24.229 clause 9.2.1
 // RFC 3261 section 19.1.2
@@ -406,7 +395,7 @@ export default function Cores() {
           getRowHeight={() => "auto"}
           localeText={{ noRowsLabel: "No peers." }}
           autoHeight
-          sx={gridSx}
+          sx={AUTO_ROW_GRID_SX}
         />
       )}
 

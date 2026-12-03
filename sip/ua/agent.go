@@ -129,6 +129,8 @@ type Config struct {
 
 	Allow []string
 
+	Accept []string
+
 	Supported []string
 
 	Understood []string
@@ -252,6 +254,7 @@ type Agent struct {
 	sched     transaction.Scheduler
 	tracer    trace.Tracer
 	allow     []string
+	accept    []string
 	supported []string
 
 	wmu     sync.Mutex
@@ -293,6 +296,7 @@ func New(cfg Config) (*Agent, error) {
 		cfg:       cfg,
 		log:       cfg.Logger,
 		allow:     cfg.Allow,
+		accept:    cfg.Accept,
 		supported: []string{sip.OptionTag100rel, sip.OptionTagTimer},
 		dialogs:   map[dialog.ID]*dialogEntry{},
 		invites:   map[*transaction.ServerTransaction]*Request{},
@@ -317,6 +321,10 @@ func New(cfg Config) (*Agent, error) {
 
 	if a.allow == nil {
 		a.allow = Methods
+	}
+
+	if len(a.accept) == 0 {
+		a.accept = []string{"application/sdp"}
 	}
 
 	a.wcond.L = &a.wmu
@@ -1161,11 +1169,13 @@ func (a *Agent) Capabilities() sip.Header {
 	return a.capabilities()
 }
 
+// RFC 3261 section 11.2
+// RFC 3261 section 20.1
 func (a *Agent) capabilities() sip.Header {
 	return sip.Header{
 		{Name: "Allow", Value: a.allowValue()},
 		{Name: "Supported", Value: a.supportedValue()},
-		{Name: "Accept", Value: "application/sdp"},
+		{Name: "Accept", Value: strings.Join(a.accept, ", ")},
 	}
 }
 

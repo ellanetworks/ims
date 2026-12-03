@@ -92,6 +92,11 @@ function CallRecordDetail({
     ["Ended", at(record.delivery_end_at)],
   ];
 
+  const emergency = record.emergency;
+  const location = emergency?.location_method
+    ? `${emergency.location_method}, ${emergency.location_uncertainty_m} m`
+    : "None sent";
+
   const ids: [string, ReactNode][] = [
     ["ICID", <Copyable key="icid" value={record.icid} label="ICID" />],
     [
@@ -121,6 +126,18 @@ function CallRecordDetail({
       <DrawerSection id="call-title" title="Call">
         <Fields rows={call} />
       </DrawerSection>
+      {emergency && (
+        <DrawerSection id="emergency-title" title="Emergency">
+          <Fields
+            rows={[
+              ["Service", emergency.service_urn],
+              ["Cell", emergency.cell ?? "—"],
+              ["Route", emergency.route ?? "—"],
+              ["Location", location],
+            ]}
+          />
+        </DrawerSection>
+      )}
       <DrawerSection id="parties-title" title="Parties">
         <Fields rows={parties} />
       </DrawerSection>

@@ -22,6 +22,7 @@ This path returns the list of call records, most recently requested first.
 | `start`    | query | str  |         |         | Inclusive lower bound of the request time, RFC 3339. Unbounded when omitted. |
 | `end`      | query | str  |         |         | Exclusive upper bound of the request time, RFC 3339. Unbounded when omitted. |
 | `outcome`  | query | str  |         | `answered`, `cancelled`, `busy`, `rejected`, `no_answer`, `unavailable`, `failed` | Outcome to include. Repeatable. |
+| `emergency` | query | bool | `false` |        | Only emergency calls. |
 | `page`     | query | int  | `1`     | `>= 1`  | 1-based page index. |
 | `per_page` | query | int  | `25`    | `1…100` | Number of items per page. |
 
@@ -57,6 +58,12 @@ This path returns the list of call records, most recently requested first.
 | `in_trunk_name`     | string  | Name of that SIP trunk at the time of the call. |
 | `out_trunk_id`      | string  | ID of the SIP trunk that gave the final answer. Absent for a call to a phone. |
 | `out_trunk_name`    | string  | Name of that SIP trunk at the time of the call. |
+| `emergency`         | object  | Present for an emergency call. |
+| `emergency.service_urn` | string | Emergency service URN of the call. |
+| `emergency.cell`    | string  | Serving cell, `MCC-MNC-cell identity`. |
+| `emergency.route`   | string  | Name of the emergency route at the time of the call. |
+| `emergency.location_method` | string | `Cell` when the IMS sent the cell's location to the PSAP. |
+| `emergency.location_uncertainty_m` | number | Radius of that location at 90 % confidence, in metres. |
 
 A value the IMS did not observe is absent. Times are RFC 3339.
 
@@ -155,6 +162,7 @@ This path returns the number of call records of each outcome. Calls without an o
 | `start`   | query | str  |         |         | Inclusive lower bound of the request time, RFC 3339. Unbounded when omitted. |
 | `end`     | query | str  |         |         | Exclusive upper bound of the request time, RFC 3339. Unbounded when omitted. |
 | `outcome` | query | str  |         | `answered`, `cancelled`, `busy`, `rejected`, `no_answer`, `unavailable`, `failed` | Outcome to include. Repeatable. |
+| `emergency` | query | bool | `false` |       | Only emergency calls. |
 
 ### Response Fields
 
@@ -245,13 +253,15 @@ This path returns how long call records are kept.
 | Field  | Type | Description |
 | ------ | ---- | ----------- |
 | `days` | int  | Number of days call records are kept. |
+| `emergency_days` | int | Number of days emergency call records are kept. |
 
 ### Sample Response
 
 ```json
 {
     "result": {
-        "days": 90
+        "days": 90,
+        "emergency_days": 731
     }
 }
 ```
@@ -269,12 +279,14 @@ This path changes how long call records are kept, from their next pruning.
 | Field  | Type | Required | Description |
 | ------ | ---- | -------- | ----------- |
 | `days` | int  | Yes      | 1–3650. |
+| `emergency_days` | int | Yes | 1–3650. Default 731. |
 
 ### Sample Request
 
 ```json
 {
-    "days": 30
+    "days": 30,
+    "emergency_days": 731
 }
 ```
 
@@ -283,7 +295,8 @@ This path changes how long call records are kept, from their next pruning.
 ```json
 {
     "result": {
-        "days": 30
+        "days": 30,
+        "emergency_days": 731
     }
 }
 ```

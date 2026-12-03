@@ -50,6 +50,18 @@ func (m *memStore) UpdateSMSRoute(context.Context, settings.SMSRoute) error { re
 
 func (m *memStore) DeleteSMSRoute(context.Context, string) error { return m.err }
 
+func (m *memStore) UpdateEmergency(context.Context, settings.Emergency) error { return m.err }
+
+func (m *memStore) CreateEmergencyRoute(context.Context, settings.EmergencyRoute) error { return m.err }
+
+func (m *memStore) UpdateEmergencyRoute(context.Context, settings.EmergencyRoute) error { return m.err }
+
+func (m *memStore) DeleteEmergencyRoute(context.Context, string) error { return m.err }
+
+func (m *memStore) PutCellLocation(context.Context, settings.CellLocation) error { return m.err }
+
+func (m *memStore) DeleteCellLocation(context.Context, string) error { return m.err }
+
 func defaultSettings() settings.Settings {
 	return settings.Settings{
 		Operator: settings.Operator{
@@ -58,7 +70,8 @@ func defaultSettings() settings.Settings {
 		},
 		Routes:      []settings.Route{{Application: settings.ApplicationCx}, {Application: settings.ApplicationRx}},
 		Policy:      settings.Policy{Interface: settings.PolicyNone},
-		CallRecords: settings.CallRecords{RetentionDays: 90},
+		CallRecords: settings.CallRecords{RetentionDays: 90, EmergencyRetentionDays: settings.DefaultEmergencyRetentionDays},
+		Emergency:   settings.DefaultEmergency(),
 	}
 }
 

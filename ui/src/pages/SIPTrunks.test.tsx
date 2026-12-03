@@ -162,6 +162,15 @@ const cells = (row: HTMLElement) =>
 const rowOf = async (text: string) =>
   (await screen.findAllByText(text))[0].closest('[role="row"]') as HTMLElement;
 
+const addTrunk = (name: string) => {
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Add Trunk",
+    }),
+  );
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+};
+
 const choose = (label: string, option: string, index = 0) => {
   fireEvent.mouseDown(
     within(screen.getByRole("dialog")).getAllByRole("combobox", {
@@ -188,6 +197,7 @@ describe("SIP Trunks", () => {
       "Telnyx",
       "Yes",
       "No",
+      "No",
       "sip.telnyx.com:5061 (TLS)192.0.2.10",
       "up",
       "",
@@ -196,6 +206,7 @@ describe("SIP Trunks", () => {
       "Twilio",
       "No",
       "Yes",
+      "No",
       "ims.pstn.twilio.com (TCP)",
       "unknown",
       "",
@@ -236,7 +247,7 @@ describe("SIP Trunks", () => {
 
     renderWithClient(<SIPTrunks />, readOnlyAuth);
 
-    expect(cells(await rowOf("Telnyx"))).toHaveLength(5);
+    expect(cells(await rowOf("Telnyx"))).toHaveLength(6);
     await rowOf("Default");
     expect(
       screen.queryByRole("button", { name: /^Create / }),
@@ -297,6 +308,7 @@ describe("SIP Trunks", () => {
           ],
           inbound_cidrs: ["192.0.2.0/24", "198.51.100.7"],
           trusted: true,
+          emergency: false,
           keepalive_interval: 60,
           enabled: true,
         },
@@ -338,6 +350,7 @@ describe("SIP Trunks", () => {
           inbound_cidrs: ["192.76.120.10/32"],
           domain: "sip.telnyx.com",
           trusted: false,
+          emergency: false,
           keepalive_interval: 30,
           enabled: false,
           tls: {
@@ -514,8 +527,8 @@ describe("SIP Trunks", () => {
       within(dialog).getByText("+ and 1 to 15 digits, not starting with 0"),
     ).toBeInTheDocument();
     fill("Prefix", "+1");
-    choose("Add Trunk", "Telnyx");
-    choose("Add Trunk", "Twilio");
+    addTrunk("Telnyx");
+    addTrunk("Twilio");
     expect(
       within(dialog)
         .getAllByRole("listitem")

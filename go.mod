@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/coreos/go-oidc/v3 v3.21.0
-	github.com/ellanetworks/core/diameter v0.0.0-20261125133852-58ad1bec9fd9
+	github.com/ellanetworks/core/diameter v0.0.0-20261201221430-1cfd5f6737e5
 	github.com/ellanetworks/core/nas v0.0.0-20261125133852-58ad1bec9fd9
 	github.com/ellanetworks/core/sctp v0.0.0-20261125133852-58ad1bec9fd9
 	github.com/ellanetworks/ims/sip v0.0.0-20261015132646-e86e133378fd

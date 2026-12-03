@@ -40,6 +40,7 @@ export interface SIPTrunkParams {
   inbound_cidrs?: string[];
   domain?: string;
   trusted: boolean;
+  emergency?: boolean;
   keepalive_interval: number;
   enabled?: boolean;
   tls?: SIPTrunkTLSParams;

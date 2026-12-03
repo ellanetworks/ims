@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ellanetworks/ims/internal/db"
 	"github.com/ellanetworks/ims/internal/trust"
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/proxy"
@@ -26,6 +27,7 @@ type call struct {
 	rec   *callRecord
 	impi  string
 	owner regKey
+	lent  string
 
 	invite trace.SpanContext
 }
@@ -64,14 +66,21 @@ func (p *PCSCF) unregisteredOrigin(req *sip.Request) bool {
 
 	_, ok := p.ueRegistration(req)
 
-	return !ok
+	return !ok && !p.unregisteredEmergency(req)
 }
 
 // TS 24.229 clause 5.2.6.3.3
 // TS 24.229 clause 5.2.6.3.7
 // TS 24.229 clause 5.2.6.3.11
+// TS 24.229 clause 5.2.10.3
+// TS 24.229 clause 5.2.10.4
 func (p *PCSCF) originating(ctx context.Context, tx *transaction.ServerTransaction, req *sip.Request) {
 	reg, ok := p.ueRegistration(req)
+	if !ok && p.unregisteredEmergency(req) {
+		p.unregisteredCall(ctx, tx, req)
+		return
+	}
+
 	if !ok {
 		p.log.DebugContext(ctx, "initial request from an unregistered UE", slog.String("method", req.Method),
 			slog.String("source", req.Flow.Remote.String()))
@@ -116,48 +125,41 @@ func (p *PCSCF) originating(ctx context.Context, tx *transaction.ServerTransacti
 		return
 	}
 
-	if !out.Header.Has("Route") && p.cfg.Proxy.IsLocal(out.URI) {
+	res, sos := p.emergencyRequest(ctx, req, out, reg)
+	if sos != nil {
+		rec.emergency(sos.URN)
+	}
+
+	if res != nil {
+		reject(res)
+		return
+	}
+
+	if sos == nil && !out.Header.Has("Route") && p.cfg.Proxy.IsLocal(out.URI) {
 		p.cfg.Fallback.HandleRequest(ctx, tx, req)
 		return
 	}
 
-	if emergencyURN(out.URI) {
-		p.log.InfoContext(ctx, "emergency request refused: emergency sessions are not handled", slog.String("impi", reg.IMPI),
-			slog.String("method", req.Method), slog.String("uri", out.URI.String()))
-		reject(p.alternativeService(req, reg))
-
-		return
-	}
-
 	rec.open()
-
-	if len(reg.ServiceRoute) == 0 {
-		reject(sip.NewResponse(req, 403, "No Service-Route"))
-		return
-	}
-
-	serviceRoute, err := sip.ParseAddressList(strings.Join(reg.ServiceRoute, ", "))
-	if err != nil {
-		p.log.WarnContext(ctx, "unusable Service-Route", slog.String("impi", reg.IMPI), slog.Any("error", err))
-		reject(sip.NewResponse(req, 500, ""))
-
-		return
-	}
-
-	if routes, err := out.Header.Routes(); err != nil || !sameRoutes(routes, serviceRoute) {
-		if len(routes) > 0 {
-			p.log.DebugContext(ctx, "preloaded routes replaced by the Service-Route", slog.String("impi", reg.IMPI),
-				slog.Any("route", out.Header.Values("Route")))
-		}
-
-		setRoutes(out, serviceRoute)
-	}
 
 	if len(asserted) == 0 {
 		p.log.WarnContext(ctx, "registration without public identities", slog.String("impi", reg.IMPI))
 		reject(sip.NewResponse(req, 403, ""))
 
 		return
+	}
+
+	var to proxy.Target
+
+	if sos != nil {
+		asserted = emergencyIdentities(asserted, reg.AssociatedURIs)
+		cv.origIOI = ""
+		to = p.toECSCF(out, req.Flow.Local.Addr(), *sos, req.Flow.Transport)
+	} else {
+		var ok bool
+		if to, ok = p.serviceRouteTarget(ctx, req, out, reg, reject); !ok {
+			return
+		}
 	}
 
 	fromUE(out)
@@ -167,14 +169,6 @@ func (p *PCSCF) originating(ctx context.Context, tx *transaction.ServerTransacti
 	}
 
 	cv.set(out)
-
-	to, ok := p.target(serviceRoute[0].URI, req.Flow.Local.Addr())
-	if !ok {
-		p.log.WarnContext(ctx, "no route to the Service-Route", slog.String("route", reg.ServiceRoute[0]))
-		reject(sip.NewResponse(req, 503, ""))
-
-		return
-	}
 
 	var dialog *proxy.Dialog
 
@@ -206,6 +200,14 @@ func (p *PCSCF) originating(ctx context.Context, tx *transaction.ServerTransacti
 		c.policy.attach(c, dialog)
 		opts.Dialog = dialog
 
+		if sos != nil {
+			c.policy.emergency(sos.URN)
+
+			if v, ok := networkPANI(p.locate(ctx, c, dialog)); ok {
+				out.Header.Add("P-Access-Network-Info", v)
+			}
+		}
+
 		fallthrough
 	case "SUBSCRIBE", "REFER":
 		opts.RecordRoute = &proxy.RecordRoute{User: reg.FlowToken, Double: true, UpstreamParams: sip.Params{{Name: ueFacing}}}
@@ -230,6 +232,43 @@ func (p *PCSCF) originating(ctx context.Context, tx *transaction.ServerTransacti
 	if !p.forward(ctx, tx, req, out, to, opts, refuse) {
 		rec.closed(tx)
 	}
+}
+
+// TS 24.229 clause 5.2.6.3.3
+func (p *PCSCF) serviceRouteTarget(ctx context.Context, req, out *sip.Request, reg db.PCSCFRegistration,
+	reject func(*sip.Response),
+) (proxy.Target, bool) {
+	if len(reg.ServiceRoute) == 0 {
+		reject(sip.NewResponse(req, 403, "No Service-Route"))
+		return proxy.Target{}, false
+	}
+
+	serviceRoute, err := sip.ParseAddressList(strings.Join(reg.ServiceRoute, ", "))
+	if err != nil {
+		p.log.WarnContext(ctx, "unusable Service-Route", slog.String("impi", reg.IMPI), slog.Any("error", err))
+		reject(sip.NewResponse(req, 500, ""))
+
+		return proxy.Target{}, false
+	}
+
+	if routes, err := out.Header.Routes(); err != nil || !sameRoutes(routes, serviceRoute) {
+		if len(routes) > 0 {
+			p.log.DebugContext(ctx, "preloaded routes replaced by the Service-Route", slog.String("impi", reg.IMPI),
+				slog.Any("route", out.Header.Values("Route")))
+		}
+
+		setRoutes(out, serviceRoute)
+	}
+
+	to, ok := p.target(serviceRoute[0].URI, req.Flow.Local.Addr())
+	if !ok {
+		p.log.WarnContext(ctx, "no route to the Service-Route", slog.String("route", reg.ServiceRoute[0]))
+		reject(sip.NewResponse(req, 503, ""))
+
+		return proxy.Target{}, false
+	}
+
+	return to, true
 }
 
 // TS 24.229 clause 5.2.6.4.3
@@ -350,6 +389,10 @@ func (p *PCSCF) callEvent(c *call) func(context.Context, proxy.DialogEvent) {
 
 		if e.Kind == proxy.EventEnded {
 			p.callEnded(ctx, c)
+
+			if c.lent != "" {
+				p.regs.giveBack(c.lent)
+			}
 		}
 	}
 }

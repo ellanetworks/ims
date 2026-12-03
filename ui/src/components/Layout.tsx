@@ -41,6 +41,7 @@ import {
   PhoneAndroid as PhoneAndroidIcon,
   RecordVoiceOver as RecordVoiceOverIcon,
   Sms as SmsIcon,
+  Emergency as EmergencyIcon,
 } from "@mui/icons-material";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import DeploymentIdentity from "@/components/DeploymentIdentity";
@@ -145,6 +146,12 @@ const navSections: { title?: string; items: NavItem[] }[] = [
         label: "Push-to-Talk",
         icon: <RecordVoiceOverIcon color="primary" />,
         permission: "mcptt:read",
+      },
+      {
+        to: "/emergency",
+        label: "Emergency Calls",
+        icon: <EmergencyIcon color="primary" />,
+        permission: "emergency:read",
       },
     ],
   },

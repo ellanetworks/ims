@@ -145,6 +145,7 @@ export default function SIPTrunkDialog({
     (trunk?.inbound_cidrs ?? []).join("\n"),
   );
   const [trusted, setTrusted] = useState(trunk?.trusted ?? false);
+  const [emergency, setEmergency] = useState(trunk?.emergency ?? false);
   const [enabled, setEnabled] = useState(trunk?.enabled ?? true);
   const [keepalive, setKeepalive] = useState(
     String(trunk?.keepalive_interval ?? DEFAULT_KEEPALIVE_INTERVAL),
@@ -166,6 +167,7 @@ export default function SIPTrunkDialog({
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["sip-trunks"] });
       void queryClient.invalidateQueries({ queryKey: ["sip-routes"] });
+      void queryClient.invalidateQueries({ queryKey: ["emergency-routes"] });
       showSnackbar(
         trunk ? "Trunk updated successfully." : "Trunk created successfully.",
         "success",
@@ -206,6 +208,7 @@ export default function SIPTrunkDialog({
     ...(cidrs.length > 0 && { inbound_cidrs: cidrs }),
     ...(domain.trim() !== "" && { domain: domain.trim() }),
     trusted,
+    emergency: trusted && emergency,
     keepalive_interval: Number(keepalive),
     enabled,
     ...(hasTls && { tls }),
@@ -354,6 +357,16 @@ export default function SIPTrunkDialog({
             <Checkbox
               checked={trusted}
               onChange={(e) => setTrusted(e.target.checked)}
+            />
+          }
+        />
+        <FormControlLabel
+          label="Emergency"
+          disabled={!trusted}
+          control={
+            <Checkbox
+              checked={trusted && emergency}
+              onChange={(e) => setEmergency(e.target.checked)}
             />
           }
         />

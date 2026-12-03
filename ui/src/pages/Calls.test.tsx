@@ -72,6 +72,7 @@ const serve = (items: CallRecord[], details: CallRecord[] = items) => {
   const urls: string[] = [];
   const puts: unknown[] = [];
   let days = 90;
+  let emergencyDays = 731;
 
   const detailRoutes = Object.fromEntries(
     details.map((r) => [
@@ -111,8 +112,9 @@ const serve = (items: CallRecord[], details: CallRecord[] = items) => {
             const body = JSON.parse(String(init.body));
             puts.push(body);
             days = body.days;
+            emergencyDays = body.emergency_days;
           }
-          return json(200, { result: { days } });
+          return json(200, { result: { days, emergency_days: emergencyDays } });
         },
       }),
     ),
@@ -357,6 +359,38 @@ describe("Calls", () => {
     ]);
   });
 
+  it("filters emergency calls and shows what was sent to the PSAP", async () => {
+    const sos = callRecord({
+      id: 6,
+      icid: "F6",
+      requested_party: "tel:911",
+      called_party: undefined,
+      emergency: {
+        service_urn: "urn:service:sos",
+        cell: "001-01-0000007",
+        route: "Default",
+        location_method: "Cell",
+        location_uncertainty_m: 300,
+      },
+    });
+    const { urls } = serve([sos]);
+
+    renderCalls();
+    fireEvent.click(await screen.findByLabelText("Emergency only"));
+    await waitFor(() => expect(lastQuery(urls).get("emergency")).toBe("true"));
+
+    expect(cells(shown(sos))[2]).toBe("911Emergency");
+    fireEvent.click(await screen.findByText(shown(sos)));
+
+    const drawer = await screen.findByRole("dialog");
+    expect(fields(drawer, "Emergency")).toEqual([
+      ["Service", "urn:service:sos"],
+      ["Cell", "001-01-0000007"],
+      ["Route", "Default"],
+      ["Location", "Cell, 300 m"],
+    ]);
+  });
+
   it("edits the retention", async () => {
     const { puts } = serve([]);
 
@@ -364,7 +398,7 @@ describe("Calls", () => {
 
     await waitFor(() =>
       expect(screen.getByText(/^Retention:/)).toHaveTextContent(
-        "Retention: 90 days",
+        "Retention: 90 days · emergency calls: 731 days",
       ),
     );
     fireEvent.click(
@@ -376,16 +410,22 @@ describe("Calls", () => {
     expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
 
     fireEvent.change(days, { target: { value: "30" } });
+    fireEvent.change(
+      screen.getByRole("spinbutton", { name: "Emergency Call Days" }),
+      { target: { value: "365" } },
+    );
     expect(
-      screen.getByText(/Reducing retention from 90 to 30 days/),
+      screen.getByText(
+        "This will permanently delete call records older than 30 days and emergency call records older than 365 days.",
+      ),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
 
     await waitFor(() =>
       expect(screen.getByText(/^Retention:/)).toHaveTextContent(
-        "Retention: 30 days",
+        "Retention: 30 days · emergency calls: 365 days",
       ),
     );
-    expect(puts).toEqual([{ days: 30 }]);
+    expect(puts).toEqual([{ days: 30, emergency_days: 365 }]);
   });
 });

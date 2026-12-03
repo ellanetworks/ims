@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -30,6 +32,11 @@ type Config struct {
 	IMSAddress netip.Addr
 
 	UEs []netip.Addr
+
+	Location *rx.UserLocation
+
+	Identities []rx.SubscriptionID
+	IMEISV     string
 
 	Logger *slog.Logger
 }
@@ -234,11 +241,37 @@ func (p *PCRF) aa(ctx context.Context, c *diameter.Conn, req *diameter.Message) 
 
 	a.Class = [][]byte{[]byte(session)}
 
+	if aar.AFRequestedData&rx.AFRequestedEPCLevelIdentities != 0 && emergencyURN(aar.ServiceURN) {
+		a.SubscriptionIDs = p.cfg.Identities
+
+		if p.cfg.IMEISV != "" {
+			a.UserEquipmentInfo = &rx.UserEquipmentInfo{Type: rx.UserEquipmentIMEISV, Value: []byte(p.cfg.IMEISV)}
+		}
+	}
+
 	p.mu.Lock()
 	p.sessions[session] = true
 	p.mu.Unlock()
 
+	if p.cfg.Location != nil && slices.Contains(aar.SpecificActions, rx.ActionAccessNetworkInfoReport) {
+		go p.reportLocation(session)
+	}
+
 	return must(rx.NewAAAnswer(req, c.LocalIdentity(), a))
+}
+
+// TS 29.214 clause 4.4.6.7
+// TS 29.214 clause A.10.2
+func (p *PCRF) reportLocation(session string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := p.ReAuth(ctx, session, rx.ReAuthRequest{
+		SpecificActions: []rx.SpecificAction{rx.ActionAccessNetworkInfoReport}, Location: *p.cfg.Location,
+	}); err != nil {
+		p.cfg.Logger.WarnContext(ctx, "pcrftest: location report failed", slog.String("session", session),
+			slog.Any("error", err))
+	}
 }
 
 func (p *PCRF) binding(r rx.AARequest) (netip.Addr, bool) {
@@ -455,4 +488,9 @@ func imsAddresses(a netip.Addr) []netip.Addr {
 	}
 
 	return []netip.Addr{a}
+}
+
+// TS 29.214 clause A.5
+func emergencyURN(urn string) bool {
+	return urn == "sos" || strings.HasPrefix(urn, "sos.")
 }

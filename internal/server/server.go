@@ -522,7 +522,8 @@ func (s *Server) finish(ctx context.Context) error {
 
 		callrecords.Prune(pruneCtx, callrecords.PruneConfig{
 			Store: database, Retention: func() time.Duration { return live.Get().CallRecords.Retention() },
-			Interval: s.PruneInterval, Logger: s.Logger,
+			EmergencyRetention: func() time.Duration { return live.Get().CallRecords.EmergencyRetention() },
+			Interval:           s.PruneInterval, Logger: s.Logger,
 			Active: func() bool {
 				leading, _ := node.Leader()
 				return leading

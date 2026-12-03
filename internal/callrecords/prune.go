@@ -13,19 +13,22 @@ const (
 )
 
 type Pruner interface {
-	PruneCallRecords(ctx context.Context, before time.Time, maxRows int) (int64, error)
+	PruneCallRecords(ctx context.Context, before, emergencyBefore time.Time, maxRows int) (int64, error)
 }
 
 type PruneConfig struct {
-	Store      Pruner
-	Retention  func() time.Duration
-	MaxRecords int
-	Interval   time.Duration
-	Active     func() bool
-	Clock      Clock
-	Logger     *slog.Logger
+	Store     Pruner
+	Retention func() time.Duration
+
+	EmergencyRetention func() time.Duration
+	MaxRecords         int
+	Interval           time.Duration
+	Active             func() bool
+	Clock              Clock
+	Logger             *slog.Logger
 }
 
+// 47 CFR 9.10(k)
 func Prune(ctx context.Context, cfg PruneConfig) {
 	if cfg.MaxRecords <= 0 {
 		cfg.MaxRecords = MaxRecords
@@ -48,7 +51,8 @@ func Prune(ctx context.Context, cfg PruneConfig) {
 
 	for {
 		if cfg.Active == nil || cfg.Active() {
-			n, err := cfg.Store.PruneCallRecords(ctx, cfg.Clock.Now().Add(-cfg.Retention()), cfg.MaxRecords)
+			now := cfg.Clock.Now()
+			n, err := cfg.Store.PruneCallRecords(ctx, now.Add(-cfg.Retention()), now.Add(-cfg.EmergencyRetention()), cfg.MaxRecords)
 
 			switch {
 			case err != nil && ctx.Err() == nil:

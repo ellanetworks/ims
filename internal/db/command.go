@@ -76,6 +76,12 @@ const (
 	cmdReleaseMCPTTGroupCall
 	cmdReleaseMCPTTGroupCallsOf
 	cmdLinkOIDCIdentity
+	cmdUpdateEmergency
+	cmdCreateEmergencyRoute
+	cmdUpdateEmergencyRoute
+	cmdDeleteEmergencyRoute
+	cmdPutCellLocation
+	cmdDeleteCellLocation
 )
 
 const entryBatch uint16 = 1

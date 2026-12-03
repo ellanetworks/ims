@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"slices"
 	"sync"
 	"syscall"
@@ -1011,5 +1012,55 @@ func TestPPASuccess(t *testing.T) {
 
 	if _, ok := ans.Find(tgpp.AVPSupportedFeatures, tgpp.VendorID); ok {
 		t.Error("PPA with Supported-Features")
+	}
+}
+
+// TS 29.228 clause 6.1.3
+func TestRTRKeepsEmergencyRegistrations(t *testing.T) {
+	hss := newFakePeer(t, "hss.ims.mnc001.mcc001.3gppnetwork.org", imsRealm, settings.ApplicationCx)
+
+	cfg := testConfig(t)
+	cfg.Peers = seedPeers(hss.config("hss"))
+
+	srv := startIMS(t, cfg)
+	waitOpen(t, srv, "hss")
+
+	if _, err := srv.database.SaveRegistration(t.Context(), db.Registration{
+		IMPI: testIMPI, IMPU: testIMPU,
+		Identities: []db.PublicIdentity{{URI: testIMPU, Key: testIMPU}},
+		Bindings: []db.Binding{{
+			Contact: db.Contact{URI: "sip:ue@192.0.2.1;sos"}, CallID: "c", CSeq: 1, ExpiresAt: time.Now().Add(time.Hour),
+			Event: db.BindingRegistered, IMPU: testIMPU, RegisteredAt: time.Now(), Emergency: true,
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	req, err := cx.NewRegistrationTerminationRequest(hss.envelope(), cx.RegistrationTerminationRequest{
+		PrivateIdentity: testIMPI, Reason: cx.DeregistrationReason{Code: cx.ReasonPermanentTermination},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	ans, err := hss.node.Do(ctx, "ims", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = cx.ParseRegistrationTerminationAnswer(ans)
+
+	var rte *cx.RegistrationTerminationError
+	if !errors.As(err, &rte) || rte.Code != diameter.ResultUnableToComply ||
+		!reflect.DeepEqual(rte.EmergencyIdentities, []cx.EmergencyIdentity{{PrivateIdentity: testIMPI, PublicIdentity: testIMPU}}) {
+		t.Fatalf("RTA = %v, want DIAMETER_UNABLE_TO_COMPLY with the emergency identity", err)
+	}
+
+	regs, err := srv.database.ListRegistrationsByIMPI(t.Context(), testIMPI)
+	if err != nil || len(regs) != 1 || len(regs[0].Bindings) != 1 {
+		t.Fatalf("registrations = %+v, %v; want the emergency registration kept", regs, err)
 	}
 }
