@@ -186,6 +186,21 @@ func At(a sip.Address, at netip.AddrPort) sip.Address {
 	return a
 }
 
+func LocalFor(locals []netip.AddrPort, to sip.URI) (netip.AddrPort, bool) {
+	a, ok := to.Addr()
+	if !ok {
+		return netip.AddrPort{}, false
+	}
+
+	for _, l := range locals {
+		if l.Addr().Unmap().Is4() == a.Unmap().Is4() {
+			return l, true
+		}
+	}
+
+	return netip.AddrPort{}, false
+}
+
 func Named(a sip.Address, psi sip.URI) sip.Address {
 	a.URI = a.URI.Clone()
 	a.URI.Host, a.URI.Port = psi.Host, psi.Port

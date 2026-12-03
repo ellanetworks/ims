@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -196,13 +198,15 @@ func Open(ctx context.Context, cfg Config, d *db.DB) (*Node, error) {
 		n.ln = listener.New(listener.Config{
 			Address: cfg.Address, Cert: n.certs.presented, Pins: n.certs.pin, Removed: n.certs.fenced, Logger: cfg.Logger,
 		})
-		n.peers = newPeerClient(n)
-		n.serveRPC()
-
-		if err := n.ln.Start(ctx); err != nil {
+		if err := n.ln.Bind(ctx); err != nil {
 			n.abandon()
 			return nil, err
 		}
+
+		n.cfg.Advertise = advertised(n.cfg.Advertise, n.ln.Addr())
+		n.peers = newPeerClient(n)
+		n.serveRPC()
+		n.ln.Serve()
 	}
 
 	if err := n.startRaft(ctx); err != nil {
@@ -473,6 +477,14 @@ func (n *Node) DiameterLabel() string {
 
 func (n *Node) LabelGenerated() bool {
 	return n.generated
+}
+
+func (n *Node) Addr() net.Addr {
+	if n.ln == nil {
+		return nil
+	}
+
+	return n.ln.Addr()
 }
 
 func (n *Node) Clustered() bool {
@@ -760,4 +772,17 @@ func (n *Node) Close() error {
 	n.closeListener()
 
 	return err
+}
+
+func advertised(advertise string, bound net.Addr) string {
+	host, port, err := net.SplitHostPort(advertise)
+	if err != nil || port != "0" {
+		return advertise
+	}
+
+	if a, ok := bound.(*net.TCPAddr); ok {
+		return net.JoinHostPort(host, strconv.Itoa(a.Port))
+	}
+
+	return advertise
 }

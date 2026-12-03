@@ -126,10 +126,25 @@ func listenDiameter(ctx context.Context, cfg config.Diameter, st settings.Settin
 			}
 
 			lns = append(lns, ln)
+
+			if port == 0 {
+				port = boundPort(ln.Addr())
+			}
 		}
 	}
 
 	return lns, nil
+}
+
+func boundPort(a net.Addr) uint16 {
+	switch a := a.(type) {
+	case *net.TCPAddr:
+		return uint16(a.Port)
+	case *sctp.SCTPAddr:
+		return uint16(a.Port)
+	}
+
+	return 0
 }
 
 func endpoints(addrs []netip.Addr, port uint16) string {

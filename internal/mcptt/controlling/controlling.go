@@ -31,7 +31,7 @@ type Participating interface {
 // TS 24.379 clause 10.1.1.4.1.1
 type Peers interface {
 	Self() string
-	Route(node string) (sip.URI, netip.AddrPort, bool)
+	Route(node string) (sip.URI, bool)
 }
 
 type Config struct {
@@ -41,6 +41,7 @@ type Config struct {
 	Media         *media.Relay
 	Participating Participating
 	Peers         Peers
+	Locals        []netip.AddrPort
 	Released      func(group sip.URI)
 	Logger        *slog.Logger
 }

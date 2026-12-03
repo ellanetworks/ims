@@ -40,7 +40,7 @@ func TestSMSCForward(t *testing.T) {
 	p := smsc.config("smsc")
 
 	down := settings.Peer{
-		ID: "down", Host: "down.epc.mnc001.mcc001.3gppnetwork.org", Address: loopback.String(), Port: unusedPort(t),
+		ID: "down", Host: "down.epc.mnc001.mcc001.3gppnetwork.org", Address: loopback.String(), Port: refusedPort(t),
 		Transport: settings.TransportTCP, Applications: []settings.Application{settings.ApplicationSGd}, Priority: 1,
 	}
 	cfg.Peers = append(cfg.Peers, down, p)

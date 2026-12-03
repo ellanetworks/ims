@@ -526,25 +526,21 @@ func TestDiameterPeerDialsIMS(t *testing.T) {
 
 	cfg := testConfig(t)
 	cfg.Peers = seedPeers(settings.Peer{
-		ID: "hss", Host: hssHost, Address: loopback.String(), Port: unusedPort(t),
+		ID: "hss", Host: hssHost, Address: loopback.String(), Port: refusedPort(t),
 		Transport: settings.TransportTCP, Applications: []settings.Application{settings.ApplicationCx},
 	})
-	cfg.Diameter.Port = unusedPort(t)
-
 	srv := startIMS(t, cfg)
 
-	hss := dialIMS(t, hssHost, cfg.Diameter.Port, settings.ApplicationCx)
+	hss := dialIMS(t, hssHost, diameterPort(t, srv), settings.ApplicationCx)
 	diametertest.WaitOpen(t, hss, "ims")
 	waitOpen(t, srv, "hss")
 }
 
 func TestDiameterRejectsUnknownPeers(t *testing.T) {
 	cfg := testConfig(t)
-	cfg.Diameter.Port = unusedPort(t)
+	srv := startIMS(t, cfg)
 
-	startIMS(t, cfg)
-
-	c := dialRaw(t, cfg.Diameter.Port)
+	c := dialRaw(t, diameterPort(t, srv))
 	c.send(cer("rogue.ims.mnc001.mcc001.3gppnetwork.org"))
 
 	if code := resultCode(t, c.recvCE()); code != diameter.ResultUnknownPeer {
@@ -563,7 +559,6 @@ func TestDiameterElection(t *testing.T) {
 		ID: "hss", Host: hssHost, Address: loopback.String(), Port: hss.port(),
 		Transport: settings.TransportTCP, Applications: []settings.Application{settings.ApplicationCx},
 	})
-	cfg.Diameter.Port = unusedPort(t)
 	cfg.seed(t)
 
 	srv := &Server{
@@ -579,7 +574,7 @@ func TestDiameterElection(t *testing.T) {
 	initiated := hss.accept()
 	initiated.recvCE()
 
-	responded := dialRaw(t, cfg.Diameter.Port)
+	responded := dialRaw(t, diameterPort(t, srv))
 	responded.send(cer(hssHost))
 
 	if code := resultCode(t, responded.recvCE()); code != diameter.ResultSuccess {
@@ -610,7 +605,6 @@ func TestDiameterHandshakeTimeout(t *testing.T) {
 				ID: "hss", Host: hssHost, Address: loopback.String(), Port: hss.port(),
 				Transport: settings.TransportTCP, Applications: []settings.Application{settings.ApplicationCx},
 			})
-			cfg.Diameter.Port = unusedPort(t)
 			cfg.seed(t)
 
 			srv := &Server{
@@ -684,6 +678,20 @@ func (l *rawListener) accept() *rawConn {
 	l.t.Cleanup(func() { _ = conn.Close() })
 
 	return &rawConn{t: l.t, conn: conn}
+}
+
+func diameterPort(t *testing.T, srv *Server) int {
+	t.Helper()
+
+	for _, ln := range srv.core.Load().diameterLns {
+		if a, ok := ln.Addr().(*net.TCPAddr); ok && a.IP.Equal(loopback.AsSlice()) {
+			return a.Port
+		}
+	}
+
+	t.Fatal("no Diameter listener over TCP on the loopback address")
+
+	return 0
 }
 
 func dialRaw(t *testing.T, port int) *rawConn {

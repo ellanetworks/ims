@@ -556,10 +556,14 @@ func newIMSNode(t *testing.T, n *siptest.Net, m *mediatest.Net, host byte, clust
 	}
 
 	w.s, err = server.New(server.Config{
-		UA: ua.Config{
-			Transaction: n.Config(transaction.Config{}),
-			Contact:     sip.Address{URI: sip.URI{Scheme: "sip", User: "mcptt", Host: w.addr.Addr().String(), Port: w.addr.Port()}},
-			Prepare:     as.Prepare(context.Background(), []netip.AddrPort{w.addr}, &sip.Resolver{DNS: dns{w.core.addr}}),
+		UA:        ua.Config{Transaction: n.Config(transaction.Config{})},
+		Addresses: []netip.Addr{w.addr.Addr()},
+		Port:      w.addr.Port(),
+		Bind: func(l *transaction.Layer, local netip.AddrPort) (netip.AddrPort, error) {
+			return local, l.Serve(local)
+		},
+		Prepare: func(locals []netip.AddrPort) func(context.Context, *sip.Request) error {
+			return as.Prepare(context.Background(), locals, &sip.Resolver{DNS: dns{w.core.addr}})
 		},
 		Source:          source{snap},
 		Mode:            registrar.ThroughIMS,
@@ -571,9 +575,7 @@ func newIMSNode(t *testing.T, n *siptest.Net, m *mediatest.Net, host byte, clust
 		t.Fatal(err)
 	}
 
-	if err := w.s.Agent().Layer().Serve(w.addr); err != nil {
-		t.Fatal(err)
-	}
+	w.s.Open()
 
 	t.Cleanup(func() {
 		n.Await(func() { _ = w.s.Shutdown(context.Background()) }, 2*64*transaction.DefaultT1)

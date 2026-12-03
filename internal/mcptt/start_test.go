@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"net"
 	"net/netip"
 	"path/filepath"
 	"reflect"
@@ -25,19 +24,6 @@ import (
 
 var loopback = netip.MustParseAddr("127.0.0.1")
 
-func freePort(t testing.TB) int {
-	t.Helper()
-
-	c, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(loopback, 0)))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = c.Close() }()
-
-	return c.LocalAddr().(*net.UDPAddr).Port
-}
-
 func openDB(t testing.TB, dir string) *db.DB {
 	t.Helper()
 
@@ -56,8 +42,8 @@ func directConfig(t *testing.T, d *db.DB) Config {
 
 	return Config{
 		MCPTT: config.MCPTT{
-			Mode: config.MCPTTModeDirect, Port: freePort(t),
-			Media: config.MCPTTMedia{Address: loopback, MinPort: 20000, MaxPort: 20999, ControlPort: freePort(t)},
+			Mode:  config.MCPTTModeDirect,
+			Media: config.MCPTTMedia{Address: loopback, MinPort: 20000, MaxPort: 20999},
 		},
 		Addresses:  []netip.Addr{loopback},
 		HomeDomain: "ims.mnc001.mcc001.3gppnetwork.org",
@@ -90,12 +76,18 @@ func TestStartRegister(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	as := startExample(t, cfg)
 
-	server := netip.AddrPortFrom(loopback, uint16(cfg.Port))
-	if sips := as.Status().SIP; len(sips) != 1 || sips[0] != server.String() {
-		t.Fatalf("listening on %v", sips)
+	listeners := as.Listeners()
+	if sips := as.Status().SIP; len(listeners) != 1 || listeners[0].Port() == 0 || len(sips) != 1 || sips[0] != listeners[0].String() {
+		t.Fatalf("listening on %v, status %v", listeners, sips)
 	}
 
-	local := netip.AddrPortFrom(loopback, uint16(freePort(t)))
+	server := listeners[0]
+
+	if mc := as.Status().MediaControl; mc == "" || strings.HasSuffix(mc, ":0") {
+		t.Fatalf("media control on %q", mc)
+	}
+
+	var local netip.AddrPort
 
 	agent, err := ua.New(ua.Config{
 		Transaction: transaction.Config{Logger: logger},
@@ -111,7 +103,7 @@ func TestStartRegister(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := agent.Layer().Listen(context.Background(), local); err != nil {
+	if local, err = agent.Layer().Listen(context.Background(), netip.AddrPortFrom(loopback, 0)); err != nil {
 		t.Fatal(err)
 	}
 

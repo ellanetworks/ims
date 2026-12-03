@@ -3,14 +3,11 @@ package server
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +19,7 @@ import (
 	"github.com/ellanetworks/ims/internal/settings"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/crypto/bcrypt"
+	"golang.org/x/sys/unix"
 )
 
 type testIMS struct {
@@ -48,7 +46,7 @@ func testConfig(t *testing.T) testIMS {
 		},
 		Peers: []settings.Peer{{
 			ID: "hss", Host: "hss.ims.mnc001.mcc001.3gppnetwork.org",
-			Address: loopback.String(), Port: unusedPort(t), Transport: settings.TransportTCP,
+			Address: loopback.String(), Port: refusedPort(t), Transport: settings.TransportTCP,
 			Applications: []settings.Application{settings.ApplicationCx, settings.ApplicationRx},
 		}},
 	}
@@ -97,54 +95,28 @@ func (c testIMS) seed(t *testing.T) {
 	}
 }
 
-func unusedPort(t *testing.T) int {
+func refusedPort(t *testing.T) int {
 	t.Helper()
 
-	var lc net.ListenConfig
-
-	for range 100 {
-		pc, err := lc.ListenPacket(t.Context(), "udp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		port := pc.LocalAddr().(*net.UDPAddr).Port
-		free := freeOn(t.Context(), &lc, "tcp", "127.0.0.1", port) && freeOn(t.Context(), &lc, "udp", "::1", port) &&
-			freeOn(t.Context(), &lc, "tcp", "::1", port)
-
-		_ = pc.Close()
-
-		if free {
-			return port
-		}
-	}
-
-	t.Fatal("no port free for UDP and TCP")
-
-	return 0
-}
-
-func freeOn(ctx context.Context, lc *net.ListenConfig, network, host string, port int) bool {
-	addr := net.JoinHostPort(host, strconv.Itoa(port))
-
-	var (
-		c   io.Closer
-		err error
-	)
-
-	if network == "udp" {
-		c, err = lc.ListenPacket(ctx, network, addr)
-	} else {
-		c, err = lc.Listen(ctx, network, addr)
-	}
-
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, unix.IPPROTO_TCP)
 	if err != nil {
-		return false
+		t.Fatal(err)
 	}
 
-	_ = c.Close()
+	held := os.NewFile(uintptr(fd), "refused")
 
-	return true
+	t.Cleanup(func() { _ = held.Close() })
+
+	if err := unix.Bind(fd, &unix.SockaddrInet4{Addr: loopback.As4()}); err != nil {
+		t.Fatal(err)
+	}
+
+	sa, err := unix.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return sa.(*unix.SockaddrInet4).Port
 }
 
 func TestServerStartShutdown(t *testing.T) {

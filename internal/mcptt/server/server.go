@@ -18,6 +18,7 @@ import (
 	"github.com/ellanetworks/ims/mcptt/media"
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/mcpttinfo"
+	"github.com/ellanetworks/ims/sip/transaction"
 	"github.com/ellanetworks/ims/sip/ua"
 )
 
@@ -25,6 +26,10 @@ const strands = 64
 
 type Config struct {
 	UA              ua.Config
+	Addresses       []netip.Addr
+	Port            uint16
+	Bind            func(l *transaction.Layer, local netip.AddrPort) (netip.AddrPort, error)
+	Prepare         func(locals []netip.AddrPort) func(context.Context, *sip.Request) error
 	Source          settings.Source
 	Mode            registrar.Mode
 	TrustedNetworks []netip.Prefix
@@ -41,9 +46,12 @@ type State interface {
 }
 
 type Server struct {
-	cfg   Config
-	agent *ua.Agent
-	log   *slog.Logger
+	cfg    Config
+	agent  *ua.Agent
+	log    *slog.Logger
+	layer  *transaction.Layer
+	held   *held
+	locals []netip.AddrPort
 
 	reg         *registrar.Registrar
 	controlling *affiliation.Controlling
@@ -115,8 +123,23 @@ func New(cfg Config) (*Server, error) {
 	u.OnInvite = s.onInvite
 	u.OnRequest = s.onRequest
 
+	if len(cfg.Addresses) > 0 {
+		if u.Layer != nil {
+			return nil, errors.New("server: to bind its addresses, the agent makes its transaction layer")
+		}
+
+		if err := s.bind(&u); err != nil {
+			return nil, err
+		}
+	}
+
 	a, err := ua.New(u)
 	if err != nil {
+		if s.layer != nil {
+			s.held.open(nil)
+			err = errors.Join(err, s.layer.Shutdown(context.Background()))
+		}
+
 		return nil, err
 	}
 
@@ -165,6 +188,8 @@ func New(cfg Config) (*Server, error) {
 		go s.saveAffiliations(a.Layer().Lifetime())
 	}
 
+	ccfg.Locals = s.locals
+
 	s.ctrlCalls = controlling.New(ccfg)
 
 	return s, nil
@@ -187,6 +212,46 @@ func (b bindings) Resolve(req *sip.Request, ids []sip.URI, client string) (sip.U
 }
 
 func (s *Server) Agent() *ua.Agent { return s.agent }
+
+func (s *Server) Locals() []netip.AddrPort { return slices.Clone(s.locals) }
+
+func (s *Server) Open() {
+	if s.held != nil {
+		s.held.open(s.agent)
+	}
+}
+
+func (s *Server) bind(u *ua.Config) error {
+	s.held = &held{ready: make(chan struct{})}
+
+	tcfg := u.Transaction
+	tcfg.Handler = s.held
+	tcfg.SpanLinks = s.held.spanLinks(tcfg.SpanLinks)
+	s.layer = transaction.New(tcfg)
+
+	port := s.cfg.Port
+
+	for _, a := range s.cfg.Addresses {
+		bound, err := s.cfg.Bind(s.layer, netip.AddrPortFrom(a.Unmap(), port))
+		if err != nil {
+			s.held.open(nil)
+			return errors.Join(err, s.layer.Shutdown(context.Background()))
+		}
+
+		port = bound.Port()
+		s.locals = append(s.locals, bound)
+	}
+
+	first := s.locals[0]
+	u.Layer = s.layer
+	u.Contact = sip.Address{URI: sip.URI{Scheme: "sip", Host: sip.FormatHost(first.Addr()), Port: first.Port()}}
+
+	if s.cfg.Prepare != nil {
+		u.Prepare = s.cfg.Prepare(s.Locals())
+	}
+
+	return nil
+}
 
 func (s *Server) Restore(ctx context.Context, registrations []registrar.Record, affiliations []affiliation.Record) {
 	restored := s.reg.Restore(ctx, registrations)
@@ -239,6 +304,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	s.reg.Close()
 
 	err := s.agent.Shutdown(ctx)
+
+	if s.layer != nil {
+		s.held.open(nil)
+		err = errors.Join(err, s.layer.Shutdown(ctx))
+	}
 
 	if s.cfg.Media != nil {
 		err = errors.Join(err, s.cfg.Media.Close())

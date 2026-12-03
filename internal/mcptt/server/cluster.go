@@ -127,8 +127,10 @@ func (s *Server) released(group sip.URI) {
 // TS 24.379 clause 6.3.2.1.3
 // TS 24.229 clause 5.7.5.1
 func (s *Server) relay(ctx context.Context, o *participating.Origination, owner string) {
-	route, local, ok := s.cfg.Cluster.Route(owner)
-	if !ok {
+	route, ok := s.cfg.Cluster.Route(owner)
+	local, found := participating.LocalFor(s.locals, route)
+
+	if !ok || !found {
 		s.log.WarnContext(ctx, "no MCPTT address of the node controlling the group call", slog.String("node", owner))
 
 		_ = o.Request.Respond(o.Reply(ua.Reply{Code: 503}))

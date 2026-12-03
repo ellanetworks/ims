@@ -50,17 +50,19 @@ func udpInUse(a netip.AddrPort) bool {
 
 func TestMCPTT(t *testing.T) {
 	cfg := testConfig(t)
-	port := unusedPort(t)
-	legs := unusedPort(t) &^ 1
 
-	control := unusedPort(t)
-	for control&^1 == legs {
-		control = unusedPort(t)
+	held, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(loopback, 0)))
+	if err != nil {
+		t.Fatal(err)
 	}
+
+	t.Cleanup(func() { _ = held.Close() })
+
+	port := held.LocalAddr().(*net.UDPAddr).Port
 
 	cfg.MCPTT = &config.MCPTT{
 		Mode: config.MCPTTModeIMS, Port: port,
-		Media: config.MCPTTMedia{Address: loopback, MinPort: legs, MaxPort: legs + 1, ControlPort: control},
+		Media: config.MCPTTMedia{Address: loopback, MinPort: 20000, MaxPort: 20999},
 	}
 
 	srv := startIMS(t, cfg)
@@ -82,10 +84,6 @@ func TestMCPTT(t *testing.T) {
 		m.Name != "sip:mcptt.ims.mnc001.mcc001.3gppnetwork.org" ||
 		m.ParticipatingPSI != "sip:mcptt-participating@mcptt.ims.mnc001.mcc001.3gppnetwork.org" {
 		t.Fatalf("status %s, want MCPTT on %v", b, want)
-	}
-
-	if udpInUse(netip.AddrPortFrom(loopback, uint16(port))) {
-		t.Fatal("MCPTT has a socket through the IMS")
 	}
 
 	resolves := func(host string) bool {

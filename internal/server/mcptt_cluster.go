@@ -16,26 +16,26 @@ import (
 type mcpttCluster struct {
 	*mcptt.Shared
 
-	peers  *peerDirectory
-	locals []netip.AddrPort
+	peers *peerDirectory
+	addrs []netip.Addr
 }
 
 var _ mcpttserver.Cluster = (*mcpttCluster)(nil)
 
 // TS 24.379 clause 10.1.1.4.1.1
-func (c *mcpttCluster) Route(node string) (sip.URI, netip.AddrPort, bool) {
+func (c *mcpttCluster) Route(node string) (sip.URI, bool) {
 	for _, to := range c.peers.mcpttOf(node) {
-		for _, l := range c.locals {
-			if l.Addr().Unmap().Is4() == to.Addr().Is4() {
+		for _, a := range c.addrs {
+			if a.Unmap().Is4() == to.Addr().Is4() {
 				u := sip.URI{Scheme: "sip", Host: sip.FormatHost(to.Addr()), Port: to.Port()}
 				u.Params.Set("lr", "")
 
-				return u, l, true
+				return u, true
 			}
 		}
 	}
 
-	return sip.URI{}, netip.AddrPort{}, false
+	return sip.URI{}, false
 }
 
 func (c *mcpttCluster) Peer(a netip.Addr) bool { return c.peers.peer(a) }

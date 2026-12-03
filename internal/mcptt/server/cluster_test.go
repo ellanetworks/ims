@@ -124,19 +124,19 @@ func (n *node) PutAffiliation(_ context.Context, r affiliation.Row) error {
 
 func (n *node) Self() string { return n.id }
 
-func (n *node) Route(id string) (sip.URI, netip.AddrPort, bool) {
+func (n *node) Route(id string) (sip.URI, bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
 	a, ok := n.addrs[id]
 	if !ok || id == n.id {
-		return sip.URI{}, netip.AddrPort{}, false
+		return sip.URI{}, false
 	}
 
 	u := sip.URI{Scheme: "sip", Host: a.Addr().String(), Port: a.Port()}
 	u.Params.Set("lr", "")
 
-	return u, n.addrs[n.id], true
+	return u, true
 }
 
 func (n *node) Peer(a netip.Addr) bool {
@@ -545,7 +545,7 @@ type dbNode struct {
 	addrs *shared
 }
 
-func (n *dbNode) Route(id string) (sip.URI, netip.AddrPort, bool) {
+func (n *dbNode) Route(id string) (sip.URI, bool) {
 	return (&node{shared: n.addrs, id: n.Node}).Route(id)
 }
 
