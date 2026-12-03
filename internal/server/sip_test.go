@@ -441,6 +441,25 @@ func connectionReset(c net.Conn) bool {
 	return errors.Is(err, syscall.ECONNRESET)
 }
 
+func refused(t *testing.T, from netip.Addr, to netip.AddrPort) bool {
+	t.Helper()
+
+	d := net.Dialer{Timeout: siptest.Timeout, LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(from, 0))}
+
+	c, err := d.DialContext(t.Context(), "tcp", to.String())
+	if errors.Is(err, syscall.ECONNRESET) {
+		return true
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = c.Close() })
+
+	return connectionReset(c)
+}
+
 func TestSIPConnectionAdmissionByRole(t *testing.T) {
 	srv := startServer(t)
 
@@ -455,7 +474,7 @@ func TestSIPConnectionAdmissionByRole(t *testing.T) {
 		open[i] = dialSIP(t, attacker, unprotected)
 	}
 
-	if !connectionReset(dialSIP(t, attacker, unprotected)) {
+	if !refused(t, attacker, unprotected) {
 		t.Errorf("the P-CSCF accepted more than %d connections from one source", len(open))
 	}
 
@@ -463,23 +482,23 @@ func TestSIPConnectionAdmissionByRole(t *testing.T) {
 		t.Error("the P-CSCF reset a connection within the limit")
 	}
 
-	if connectionReset(dialSIP(t, netip.MustParseAddr("127.0.0.4"), unprotected)) {
+	if refused(t, netip.MustParseAddr("127.0.0.4"), unprotected) {
 		t.Error("the P-CSCF refused another source")
 	}
 
-	if connectionReset(dialSIP(t, loopback, unprotected)) {
+	if refused(t, loopback, unprotected) {
 		t.Error("the P-CSCF refused its own address")
 	}
 
-	if connectionReset(dialSIP(t, attacker, icscf)) {
+	if refused(t, attacker, icscf) {
 		t.Error("the I-CSCF refused a source outside the trust domain")
 	}
 
-	if !connectionReset(dialSIP(t, attacker, scscf)) {
+	if !refused(t, attacker, scscf) {
 		t.Error("the S-CSCF accepted a connection from outside the trust domain")
 	}
 
-	if !connectionReset(dialSIP(t, attacker, protected)) {
+	if !refused(t, attacker, protected) {
 		t.Error("a protected port accepted a connection without security associations")
 	}
 }

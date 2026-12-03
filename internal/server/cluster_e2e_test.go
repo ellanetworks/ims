@@ -456,9 +456,9 @@ func TestClusterJoinThroughTheAPI(t *testing.T) {
 		t.Fatalf("DELETE member = %d", code)
 	}
 
-	eventuallyFor(t, "the removed node to fail readiness", func() bool {
-		code, _ := b.readyz(t)
-		return code == http.StatusServiceUnavailable
+	eventuallyFor(t, "the removed node to fail readiness as removed", func() bool {
+		code, c, ok := b.check(t, cluster.CheckMember)
+		return code == http.StatusServiceUnavailable && ok && !c.OK && c.Detail == cluster.ErrRemoved.Error()
 	})
 
 	eventuallyFor(t, "the removed node to close SIP and Diameter", func() bool {
