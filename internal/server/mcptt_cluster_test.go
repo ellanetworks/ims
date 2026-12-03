@@ -17,19 +17,10 @@ import (
 	"github.com/ellanetworks/ims/sip/siptest"
 )
 
-func mcpttConfig(t *testing.T, media netip.Addr) *config.MCPTT {
-	t.Helper()
-
-	legs := unusedPort(t) &^ 1
-
-	control := unusedPort(t)
-	for control&^1 == legs {
-		control = unusedPort(t)
-	}
-
+func mcpttConfig(media netip.Addr) *config.MCPTT {
 	return &config.MCPTT{
-		Mode: config.MCPTTModeIMS, Port: unusedPort(t),
-		Media: config.MCPTTMedia{Address: media, MinPort: legs, MaxPort: legs + 1, ControlPort: control},
+		Mode:  config.MCPTTModeIMS,
+		Media: config.MCPTTMedia{Address: media, MinPort: 20000, MaxPort: 20999},
 	}
 }
 
@@ -55,7 +46,7 @@ func TestMCPTTAcrossNodes(t *testing.T) {
 
 	cfgA := clusterConfig(t, "ims-a")
 	cfgA.SIP.Addresses = []netip.Addr{loopback}
-	cfgA.MCPTT = mcpttConfig(t, loopback)
+	cfgA.MCPTT = mcpttConfig(loopback)
 
 	a := startNode(t, cfgA)
 	a.waitStarted(t)
@@ -64,7 +55,7 @@ func TestMCPTTAcrossNodes(t *testing.T) {
 
 	cfgB := joinerConfig(t, "ims-mcptt")
 	cfgB.SIP.Addresses = []netip.Addr{second}
-	cfgB.MCPTT = mcpttConfig(t, second)
+	cfgB.MCPTT = mcpttConfig(second)
 
 	b := startNode(t, cfgB)
 	b.waitStarted(t)
@@ -79,8 +70,8 @@ func TestMCPTTAcrossNodes(t *testing.T) {
 	})
 
 	idA, idB := a.srv.node.ID(), b.srv.node.ID()
-	mcpttA := netip.AddrPortFrom(loopback, uint16(cfgA.MCPTT.Port))
-	mcpttB := netip.AddrPortFrom(second, uint16(cfgB.MCPTT.Port))
+	mcpttA := a.srv.mcptt.Load().Listeners()[0]
+	mcpttB := b.srv.mcptt.Load().Listeners()[0]
 
 	if !udpInUse(mcpttB) {
 		t.Fatal("the MCPTT AS of a cluster member has no socket for the other members")
@@ -91,12 +82,12 @@ func TestMCPTTAcrossNodes(t *testing.T) {
 			slices.Equal(b.srv.peers.mcpttOf(idA), []netip.AddrPort{mcpttA})
 	})
 
-	route, local, ok := a.srv.mcpttCluster.Route(idB)
-	if !ok || route.String() != "sip:"+mcpttB.String()+";lr" || local != mcpttA {
-		t.Fatalf("route from A to the MCPTT AS of B = %s from %s, %v", route, local, ok)
+	route, ok := a.srv.mcpttCluster.Route(idB)
+	if !ok || route.String() != "sip:"+mcpttB.String()+";lr" {
+		t.Fatalf("route from A to the MCPTT AS of B = %s, %v", route, ok)
 	}
 
-	if _, _, ok := a.srv.mcpttCluster.Route(idA); ok {
+	if _, ok := a.srv.mcpttCluster.Route(idA); ok {
 		t.Fatal("a route from A to itself")
 	}
 

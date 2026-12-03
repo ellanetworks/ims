@@ -44,7 +44,7 @@ func TestShortMessageSubmitIsInItsTrace(t *testing.T) {
 	srv := startIMS(t, cfg)
 	waitOpen(t, srv, "smsc")
 
-	scscf := newPeer(t, srv, netip.AddrPortFrom(loopback, uint16(unusedPort(t))))
+	scscf := newPeer(t, srv, netip.AddrPortFrom(loopback, 6000))
 
 	rpdu, err := (&sms.RPData{
 		Direction: nas.DirectionUplink, Reference: 5, Destination: sms.E164Address("15550000000"),

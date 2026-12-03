@@ -105,10 +105,10 @@ func (sc scale) members(g int) []int {
 	return out
 }
 
-func (sc scale) config(sipPort int, d *db.DB, logger *slog.Logger) Config {
+func (sc scale) config(d *db.DB, logger *slog.Logger) Config {
 	return Config{
 		MCPTT: config.MCPTT{
-			Mode: config.MCPTTModeDirect, Port: sipPort,
+			Mode:  config.MCPTTModeDirect,
 			Media: config.MCPTTMedia{Address: benchRelay, MinPort: benchMinPort, MaxPort: benchMaxPort, ControlPort: benchControlPort},
 		},
 		Addresses:  []netip.Addr{loopback},
@@ -195,8 +195,6 @@ func newLoad(tb testing.TB, sc scale, dir string) *load {
 
 	requireFiles(tb, sc.files())
 
-	port := freePort(tb)
-
 	d, err := db.Open(context.Background(), filepath.Join(dir, "ims.db"))
 	if err != nil {
 		tb.Fatal(err)
@@ -204,7 +202,7 @@ func newLoad(tb testing.TB, sc scale, dir string) *load {
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
-	as, err := Start(context.Background(), sc.config(port, d, logger))
+	as, err := Start(context.Background(), sc.config(d, logger))
 	if err != nil {
 		_ = d.Close()
 
@@ -220,7 +218,7 @@ func newLoad(tb testing.TB, sc scale, dir string) *load {
 	tb.Logf("provisioned %d users and %d groups of %d in %s", sc.users, sc.calls, sc.size, time.Since(provisioning))
 
 	l := &load{
-		sc: sc, as: as, db: d, server: netip.AddrPortFrom(loopback, uint16(port)), net: &stampNet{},
+		sc: sc, as: as, db: d, server: as.Listeners()[0], net: &stampNet{},
 		byKey: map[string]*benchGroup{},
 	}
 

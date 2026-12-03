@@ -128,6 +128,16 @@ func (l *Listener) Handle(alpn string, h func(net.Conn)) {
 }
 
 func (l *Listener) Start(ctx context.Context) error {
+	if err := l.Bind(ctx); err != nil {
+		return err
+	}
+
+	l.Serve()
+
+	return nil
+}
+
+func (l *Listener) Bind(ctx context.Context) error {
 	var lc net.ListenConfig
 
 	ln, err := lc.Listen(ctx, "tcp", l.cfg.Address)
@@ -139,9 +149,15 @@ func (l *Listener) Start(ctx context.Context) error {
 	l.ln = ln
 	l.mu.Unlock()
 
-	l.wg.Go(func() { l.accept(ln) })
-
 	return nil
+}
+
+func (l *Listener) Serve() {
+	l.mu.Lock()
+	ln := l.ln
+	l.mu.Unlock()
+
+	l.wg.Go(func() { l.accept(ln) })
 }
 
 func (l *Listener) Addr() net.Addr {

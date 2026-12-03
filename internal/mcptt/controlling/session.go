@@ -629,8 +629,10 @@ func (s *session) terminating(m *member, req *sip.Request) ([]*sip.Request, []b2
 			continue
 		}
 
-		route, at, ok := peers.Route(n)
-		if !ok {
+		route, ok := peers.Route(n)
+		at, found := participating.LocalFor(s.c.cfg.Locals, route)
+
+		if !ok || !found {
 			failures = append(failures, failure(404, nil))
 			continue
 		}

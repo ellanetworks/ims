@@ -40,7 +40,7 @@ func clusterConfig(t *testing.T, label string) testIMS {
 
 	cfg := testConfig(t)
 	cfg.Diameter.HostLabel = label
-	cfg.Cluster = &config.Cluster{Address: loopback, Port: unusedPort(t)}
+	cfg.Cluster = &config.Cluster{Address: loopback}
 
 	return cfg
 }
@@ -75,6 +75,12 @@ func startNode(t *testing.T, cfg testIMS) *clusterNode {
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("Start did not return")
+	}
+
+	if c := cfg.Cluster; c != nil && c.Port == 0 {
+		bound := *c
+		bound.Port = srv.node.Addr().(*net.TCPAddr).Port
+		cfg.Cluster = &bound
 	}
 
 	n := &clusterNode{srv: srv, cfg: cfg, addr: srv.APIAddr().String()}

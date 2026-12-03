@@ -5,9 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +27,7 @@ import (
 	"github.com/ellanetworks/ims/sip/transaction"
 	"github.com/ellanetworks/ims/sip/ua"
 	"github.com/ellanetworks/ims/ue"
+	"golang.org/x/sys/unix"
 )
 
 type platform struct {
@@ -142,12 +146,11 @@ func directServer(t *testing.T) netip.AddrPort {
 func restartableServer(t *testing.T) (netip.AddrPort, func()) {
 	t.Helper()
 
-	addr, control := serverPorts(t)
-	srv := startDirect(t, addr, control)
+	srv, addr := startDirect(t, netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), 0))
 
 	restart := func() {
 		_ = srv.Shutdown(t.Context())
-		srv = startDirect(t, addr, control)
+		srv, _ = startDirect(t, addr)
 	}
 
 	t.Cleanup(func() { _ = srv.Shutdown(t.Context()) })
@@ -155,41 +158,46 @@ func restartableServer(t *testing.T) (netip.AddrPort, func()) {
 	return addr, restart
 }
 
-func serverPorts(t *testing.T) (netip.AddrPort, int) {
+func holdPort(t *testing.T) (io.Closer, net.PacketConn) {
 	t.Helper()
 
-	lc := new(net.ListenConfig)
-
-	var addr netip.AddrPort
-
-	for addr.Port() == 0 {
-		tl, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	for range 100 {
+		fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, unix.IPPROTO_TCP)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		defer func() { _ = tl.Close() }()
+		tcp := os.NewFile(uintptr(fd), "tcp")
 
-		p := tl.Addr().(*net.TCPAddr).AddrPort()
+		if err := unix.Bind(fd, &unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+			_ = tcp.Close()
 
-		ul, err := lc.ListenPacket(t.Context(), "udp", p.String())
-		if err != nil {
-			continue
+			t.Fatal(err)
 		}
 
-		defer func() { _ = ul.Close() }()
+		sa, err := unix.Getsockname(fd)
+		if err != nil {
+			_ = tcp.Close()
 
-		addr = p
+			t.Fatal(err)
+		}
+
+		ul, err := new(net.ListenConfig).ListenPacket(t.Context(), "udp", fmt.Sprintf("127.0.0.1:%d", sa.(*unix.SockaddrInet4).Port))
+		if err == nil {
+			t.Cleanup(func() {
+				_ = ul.Close()
+				_ = tcp.Close()
+			})
+
+			return tcp, ul
+		}
+
+		_ = tcp.Close()
 	}
 
-	control, err := lc.ListenPacket(t.Context(), "udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Fatal("no port free for both TCP and UDP")
 
-	defer func() { _ = control.Close() }()
-
-	return addr, control.LocalAddr().(*net.UDPAddr).Port
+	return nil, nil
 }
 
 func exampleSettings() serversettings.Settings {
@@ -233,7 +241,7 @@ type fixed struct{ s *serversettings.Snapshot }
 
 func (f fixed) Current() *serversettings.Snapshot { return f.s }
 
-func startDirect(t *testing.T, addr netip.AddrPort, control int) *server.Server {
+func startDirect(t *testing.T, addr netip.AddrPort) (*server.Server, netip.AddrPort) {
 	t.Helper()
 
 	snap, err := serversettings.New(exampleSettings())
@@ -242,17 +250,21 @@ func startDirect(t *testing.T, addr netip.AddrPort, control int) *server.Server 
 	}
 
 	relay, err := media.New(media.Config{
-		Network: media.UDP{}, Addr: addr.Addr(), MinPort: 20000, MaxPort: 20999, ControlPort: uint16(control),
+		Network: media.UDP{}, Addr: addr.Addr(), MinPort: 20000, MaxPort: 20999,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	srv, err := server.New(server.Config{
-		UA: ua.Config{
-			Transaction: transaction.Config{},
-			Prepare:     as.Prepare(t.Context(), []netip.AddrPort{addr}, &sip.Resolver{}),
-			Contact:     sip.Address{URI: sip.URI{Scheme: "sip", Host: "127.0.0.1", Port: addr.Port()}},
+		UA:        ua.Config{Transaction: transaction.Config{}},
+		Addresses: []netip.Addr{addr.Addr()},
+		Port:      addr.Port(),
+		Bind: func(l *transaction.Layer, local netip.AddrPort) (netip.AddrPort, error) {
+			return l.Listen(t.Context(), local)
+		},
+		Prepare: func(locals []netip.AddrPort) func(context.Context, *sip.Request) error {
+			return as.Prepare(t.Context(), locals, &sip.Resolver{})
 		},
 		Source: fixed{snap}, Mode: registrar.Direct, Media: relay,
 	})
@@ -260,11 +272,9 @@ func startDirect(t *testing.T, addr netip.AddrPort, control int) *server.Server 
 		t.Fatal(err)
 	}
 
-	if _, err := srv.Agent().Layer().Listen(t.Context(), addr); err != nil {
-		t.Fatal(err)
-	}
+	srv.Open()
 
-	return srv
+	return srv, srv.Locals()[0]
 }
 
 func testSettings(server netip.AddrPort, name string, i int) settings {
@@ -794,12 +804,8 @@ func TestRetryAfterRecovery(t *testing.T) {
 
 	t.Cleanup(func() { minBackoff = saved })
 
-	addr, control := serverPorts(t)
-
-	stub, err := new(net.ListenConfig).ListenPacket(t.Context(), "udp", addr.String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	held, stub := holdPort(t)
+	addr := stub.LocalAddr().(*net.UDPAddr).AddrPort()
 
 	answered := make(chan struct{}, 8)
 
@@ -851,8 +857,9 @@ func TestRetryAfterRecovery(t *testing.T) {
 	}
 
 	_ = stub.Close()
+	_ = held.Close()
 	start := time.Now()
-	srv := startDirect(t, addr, control)
+	srv, _ := startDirect(t, addr)
 
 	t.Cleanup(func() { _ = srv.Shutdown(t.Context()) })
 
@@ -867,8 +874,7 @@ func TestRetryAfterRecovery(t *testing.T) {
 
 // TS 24.379 clause 10.1.1.4.2
 func TestRetryNotAffiliated(t *testing.T) {
-	addr, control := serverPorts(t)
-	srv := startDirect(t, addr, control)
+	srv, addr := startDirect(t, netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), 0))
 
 	t.Cleanup(func() { _ = srv.Shutdown(t.Context()) })
 

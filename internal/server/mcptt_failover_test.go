@@ -30,44 +30,10 @@ const (
 	mcpttWait   = 20 * time.Second
 )
 
-func freeUDPBlock(t *testing.T, a netip.Addr, n int) int {
-	t.Helper()
-
-	for range 100 {
-		base := unusedPort(t) &^ 1
-		if base+n > 65535 {
-			continue
-		}
-
-		free := true
-
-		for p := base; p < base+n && free; p++ {
-			free = !udpInUse(netip.AddrPortFrom(a, uint16(p)))
-		}
-
-		if free {
-			return base
-		}
-	}
-
-	t.Fatal("no block of free UDP ports")
-
-	return 0
-}
-
-func mcpttRelayConfig(t *testing.T, a netip.Addr) *config.MCPTT {
-	t.Helper()
-
-	legs := freeUDPBlock(t, a, 16)
-
-	control := unusedPort(t)
-	for control >= legs && control < legs+16 {
-		control = unusedPort(t)
-	}
-
+func mcpttRelayConfig(a netip.Addr) *config.MCPTT {
 	return &config.MCPTT{
-		Mode: config.MCPTTModeIMS, Port: unusedPort(t),
-		Media: config.MCPTTMedia{Address: a, MinPort: legs, MaxPort: legs + 15, ControlPort: control},
+		Mode:  config.MCPTTModeIMS,
+		Media: config.MCPTTMedia{Address: a, MinPort: 20000, MaxPort: 20999},
 	}
 }
 
@@ -148,8 +114,6 @@ func newMCPTTUE(t *testing.T, n *clusterNode, ip netip.Addr, name, impi string, 
 		t.Fatal(err)
 	}
 
-	ports := freeUDPBlock(t, ip, 8)
-
 	c, err := client.New(client.Config{
 		Agent: agent,
 		Originate: func(req *sip.Request) error {
@@ -166,8 +130,8 @@ func newMCPTTUE(t *testing.T, n *clusterNode, ip netip.Addr, name, impi string, 
 		ParticipatingPSI: psi,
 		Media:            media.UDP{},
 		Addr:             ip,
-		MinPort:          uint16(ports),
-		MaxPort:          uint16(ports + 7),
+		MinPort:          40000,
+		MaxPort:          40999,
 		Floor:            floor.ParticipantTimers{T100: time.Second, T101: time.Second},
 		OnEvent: func(e client.Event) {
 			select {
@@ -287,7 +251,7 @@ func startMCPTTCluster(t *testing.T) mcpttCluster3 {
 		}
 
 		cfg.SIP.Addresses = []netip.Addr{ips[i]}
-		cfg.MCPTT = mcpttRelayConfig(t, ips[i])
+		cfg.MCPTT = mcpttRelayConfig(ips[i])
 		cfg.MCPTTOrphanAfter = time.Second
 
 		n := startNode(t, cfg)
@@ -383,7 +347,7 @@ func TestMCPTTGroupCallFailoverAcrossThreeNodes(t *testing.T) {
 	eventuallyFor(t, "the MCPTT routes between the nodes", func() bool {
 		for _, from := range c.nodes {
 			for _, to := range c.nodes {
-				if _, _, ok := from.srv.mcpttCluster.Route(to.srv.node.ID()); ok != (from != to) {
+				if _, ok := from.srv.mcpttCluster.Route(to.srv.node.ID()); ok != (from != to) {
 					return false
 				}
 			}

@@ -296,20 +296,10 @@ func TestAPIDuringRestarts(t *testing.T) {
 }
 
 func TestFailedSIPListenerRestartsTheCore(t *testing.T) {
-	cfg := testConfig(t)
-	cfg.SCSCF.Port = unusedPort(t)
-	srv := startIMS(t, cfg)
+	srv := startIMS(t, testConfig(t))
 	before := srv.core.Load()
 
-	var scscf netip.AddrPort
-
-	for _, l := range before.sip.Listeners() {
-		if l.Role == roleSCSCF && l.Address.Addr().Is4() {
-			scscf = l.Address
-		}
-	}
-
-	rcs, err := before.sip.layer.Sockets(scscf)
+	rcs, err := before.sip.layer.Sockets(scscfListener(before))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +314,20 @@ func TestFailedSIPListenerRestartsTheCore(t *testing.T) {
 		return c != nil && c != before
 	})
 
-	if _, err := srv.core.Load().sip.layer.Sockets(scscf); err != nil {
+	after := srv.core.Load()
+	if scscf := scscfListener(after); !scscf.IsValid() {
+		t.Fatal("the S-CSCF not listening again")
+	} else if _, err := after.sip.layer.Sockets(scscf); err != nil {
 		t.Fatalf("the S-CSCF not listening on %s again: %v", scscf, err)
 	}
+}
+
+func scscfListener(c *core) netip.AddrPort {
+	for _, l := range c.sip.Listeners() {
+		if l.Role == roleSCSCF && l.Address.Addr().Is4() {
+			return l.Address
+		}
+	}
+
+	return netip.AddrPort{}
 }

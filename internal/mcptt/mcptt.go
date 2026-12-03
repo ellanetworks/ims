@@ -98,11 +98,9 @@ func Start(ctx context.Context, cfg Config) (_ *AS, err error) {
 		return nil, err
 	}
 
-	locals := make([]netip.AddrPort, len(cfg.Addresses))
 	trusted := make([]netip.Prefix, len(cfg.Addresses))
 
 	for i, a := range cfg.Addresses {
-		locals[i] = netip.AddrPortFrom(a, uint16(cfg.Port))
 		trusted[i] = netip.PrefixFrom(a, a.BitLen())
 	}
 
@@ -126,9 +124,15 @@ func Start(ctx context.Context, cfg Config) (_ *AS, err error) {
 				Logger: logger, Network: cfg.Network, TracerProvider: cfg.TracerProvider,
 				SpanAttributes: func(*sip.Request, trace.SpanKind) []attribute.KeyValue { return role },
 			},
-			Prepare: as.Prepare(life, locals, &sip.Resolver{}),
-			Contact: sip.Address{URI: sip.URI{Scheme: "sip", Host: sip.FormatHost(locals[0].Addr()), Port: locals[0].Port()}},
-			Logger:  logger,
+			Logger: logger,
+		},
+		Addresses: cfg.Addresses,
+		Port:      uint16(cfg.Port),
+		Bind: func(l *transaction.Layer, local netip.AddrPort) (netip.AddrPort, error) {
+			return bind(ctx, l, local, mode == registrar.Direct || cfg.Cluster != nil, mode == registrar.ThroughIMS)
+		},
+		Prepare: func(locals []netip.AddrPort) func(context.Context, *sip.Request) error {
+			return as.Prepare(life, locals, &sip.Resolver{})
 		},
 		Source:          live,
 		Mode:            mode,
@@ -173,31 +177,40 @@ func Start(ctx context.Context, cfg Config) (_ *AS, err error) {
 
 	as.status = Status{
 		Mode:         string(cfg.Mode),
-		MediaControl: netip.AddrPortFrom(m.Address, uint16(m.ControlPort)).String(),
+		MediaControl: relay.Control().String(),
 	}
 	as.named(cfg.HomeDomain)
 
-	for _, l := range locals {
-		if mode == registrar.Direct || cfg.Cluster != nil {
-			if l, err = srv.Agent().Layer().Listen(ctx, l); err != nil {
-				return nil, fmt.Errorf("listen for MCPTT: %w", err)
-			}
-		}
-
-		if mode == registrar.ThroughIMS {
-			if err := srv.Agent().Layer().Serve(l); err != nil {
-				return nil, fmt.Errorf("serve MCPTT in memory: %w", err)
-			}
-		}
-
+	for _, l := range srv.Locals() {
 		as.status.SIP = append(as.status.SIP, l.String())
 		as.locals = append(as.locals, l)
 	}
+
+	srv.Open()
 
 	logger.InfoContext(ctx, "MCPTT started", slog.String("mode", as.status.Mode), slog.Any("sip", as.status.SIP),
 		slog.String("media_control", as.status.MediaControl))
 
 	return as, nil
+}
+
+func bind(ctx context.Context, l *transaction.Layer, local netip.AddrPort, listen, serve bool) (netip.AddrPort, error) {
+	if listen {
+		bound, err := l.Listen(ctx, local)
+		if err != nil {
+			return netip.AddrPort{}, fmt.Errorf("listen for MCPTT: %w", err)
+		}
+
+		local = bound
+	}
+
+	if serve {
+		if err := l.Serve(local); err != nil {
+			return netip.AddrPort{}, fmt.Errorf("serve MCPTT in memory: %w", err)
+		}
+	}
+
+	return local, nil
 }
 
 func (a *AS) Clients() []registrar.Binding { return a.srv.Registrar().Clients() }
@@ -296,10 +309,7 @@ func storedSettings(ctx context.Context, d *db.DB, homeDomain string) (settings.
 }
 
 func (a *AS) Reload(ctx context.Context) error {
-	s, err := storedSettings(ctx, a.db, a.homeDomain)
-	if err != nil {
-		return err
-	}
-
-	return a.settings.Reload(ctx, s)
+	return a.settings.Reload(ctx, func(ctx context.Context) (settings.Settings, error) {
+		return storedSettings(ctx, a.db, a.homeDomain)
+	})
 }

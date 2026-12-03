@@ -88,6 +88,8 @@ func (systemClock) Now() time.Time { return time.Now() }
 
 func (r *Relay) Stats() *Stats { return &r.stats }
 
+func (r *Relay) Control() netip.AddrPort { return r.control.LocalAddr() }
+
 func (r *Relay) Close() error {
 	r.ids.Lock()
 	r.closed = true

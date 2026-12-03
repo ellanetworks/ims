@@ -962,11 +962,65 @@ func TestLiveChangeContext(t *testing.T) {
 	}
 }
 
+func TestReloadDoesNotUndoAWrite(t *testing.T) {
+	stale := validSettings()
+	live := NewLive(&fakeStore{}, stale, nil)
+
+	loading, release := make(chan struct{}), make(chan struct{})
+	reloaded := make(chan error, 1)
+
+	go func() {
+		reloaded <- live.Reload(t.Context(), func(context.Context) (Settings, error) {
+			close(loading)
+			<-release
+
+			return stale, nil
+		})
+	}()
+
+	<-loading
+
+	next := validOperator()
+	next.MNC = "02"
+
+	wrote := make(chan error, 1)
+
+	go func() { wrote <- live.UpdateOperator(t.Context(), next) }()
+
+	select {
+	case err := <-wrote:
+		t.Fatalf("UpdateOperator returned %v during a reload", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(release)
+
+	if err := <-reloaded; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := <-wrote; err != nil {
+		t.Fatal(err)
+	}
+
+	if got := live.Get().Operator; got != next {
+		t.Fatalf("operator %+v after a reload and a write, want %+v", got, next)
+	}
+}
+
+func reload(t *testing.T, live *Live, next Settings) {
+	t.Helper()
+
+	if err := live.Reload(t.Context(), func(context.Context) (Settings, error) { return next, nil }); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestReloadOfTheSameSettingsSignalsNoChange(t *testing.T) {
 	live := NewLive(&fakeStore{}, Settings{Operator: Operator{MCC: "001", MNC: "01"}}, nil)
 	changed := live.Changed()
 
-	live.Reload(Settings{Operator: Operator{MCC: "001", MNC: "01"}, Peers: []Peer{}, Trunks: []Trunk{}})
+	reload(t, live, Settings{Operator: Operator{MCC: "001", MNC: "01"}, Peers: []Peer{}, Trunks: []Trunk{}})
 
 	select {
 	case <-changed:
@@ -974,7 +1028,7 @@ func TestReloadOfTheSameSettingsSignalsNoChange(t *testing.T) {
 	default:
 	}
 
-	live.Reload(Settings{Operator: Operator{MCC: "001", MNC: "02"}})
+	reload(t, live, Settings{Operator: Operator{MCC: "001", MNC: "02"}})
 
 	select {
 	case <-changed:

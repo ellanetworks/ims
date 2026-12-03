@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net/netip"
 
 	"github.com/ellanetworks/ims/internal/api"
 	"github.com/ellanetworks/ims/internal/config"
@@ -30,10 +29,8 @@ func (s *Server) startMCPTT(ctx context.Context, domains homedomain.Domains) err
 	var shared *mcpttCluster
 
 	if s.Config.Cluster != nil && cfg.Mode == config.MCPTTModeIMS {
-		shared = &mcpttCluster{Shared: &mcptt.Shared{DB: s.database, Node: s.node.ID(), Logger: s.Logger}, peers: s.peers}
-
-		for _, a := range s.Config.SIP.Addresses {
-			shared.locals = append(shared.locals, netip.AddrPortFrom(a.Unmap(), uint16(cfg.Port)))
+		shared = &mcpttCluster{
+			Shared: &mcptt.Shared{DB: s.database, Node: s.node.ID(), Logger: s.Logger}, peers: s.peers, addrs: s.Config.SIP.Addresses,
 		}
 
 		mc.Cluster = shared

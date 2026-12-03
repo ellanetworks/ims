@@ -371,6 +371,12 @@ func seed(t *testing.T, path string, peers []settings.Peer, routes []settings.Ro
 
 	defer func() { _ = d.Close() }()
 
+	for v := d.Schema() + 1; v <= db.SchemaVersion(); v++ {
+		if err := d.Migrate(t.Context(), v); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	for _, p := range peers {
 		if err := d.CreatePeer(t.Context(), p); err != nil {
 			t.Fatal(err)
