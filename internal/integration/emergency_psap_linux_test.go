@@ -23,7 +23,10 @@ import (
 	"github.com/ellanetworks/ims/testue"
 )
 
-const psapImageEnv = "ELLA_PSAP_IMAGE"
+const (
+	psapImageEnv = "ELLA_PSAP_IMAGE"
+	psapNumber   = "+15550911"
+)
 
 var psapAPI = netip.AddrPortFrom(psapSIP.Addr(), 5040)
 
@@ -61,10 +64,11 @@ type psapCall struct {
 	ID         int64          `json:"id"`
 	Trunk      string         `json:"trunk"`
 	Service    string         `json:"service"`
-	Callback   string         `json:"callback"`
+	Number     string         `json:"number"`
 	State      string         `json:"state"`
 	Locations  []psapLocation `json:"locations"`
 	AnsweredBy string         `json:"answered_by"`
+	EndCode    *int           `json:"end_code"`
 }
 
 type psapLocation struct {
@@ -94,7 +98,7 @@ func startPSAP(t *testing.T) *psap {
 	}
 
 	dir := t.TempDir()
-	cfg := fmt.Sprintf("logging:\n  level: debug\ndb:\n  path: %s\napi:\n  address: %s\n  port: %d\nsip:\n  addresses:\n    - %s\n  port: %d\n",
+	cfg := fmt.Sprintf("element_id: psap.example.org\nlogging:\n  level: debug\ndb:\n  path: %s\napi:\n  address: %s\n  port: %d\nsip:\n  addresses:\n    - %s\n  port: %d\n",
 		filepath.Join(dir, "psap.db"), psapAPI.Addr(), psapAPI.Port(), psapSIP.Addr(), psapSIP.Port())
 
 	if err := os.WriteFile(filepath.Join(dir, "psap.yaml"), []byte(cfg), 0o600); err != nil {
@@ -145,7 +149,10 @@ func startPSAP(t *testing.T) *psap {
 	p.do(http.MethodPost, "/api/v1/init", map[string]string{"email": "admin@example.com", "password": "correct horse"}, &init)
 	p.token = init.Token
 
-	p.do(http.MethodPost, "/api/v1/sip-trunks", map[string]any{"name": "ella-ims", "enabled": true, "inbound_cidrs": []string{"127.0.0.0/8"}}, nil)
+	p.do(http.MethodPost, "/api/v1/sip-trunks", map[string]any{
+		"name": "ella-ims", "enabled": true, "inbound_cidrs": []string{"127.0.0.0/8"},
+		"callback_uri": "sip:" + ibcfExternal.String() + ";transport=tcp", "callback_number": psapNumber,
+	}, nil)
 
 	return p
 }
@@ -344,7 +351,7 @@ func TestEmergencyCallToEllaPSAP(t *testing.T) {
 
 			c := p.nextCall()
 
-			if c.Trunk != "ella-ims" || c.Service != settings.SOSURN || c.Callback != tc.callback || c.State != "ringing" {
+			if c.Trunk != "ella-ims" || c.Service != settings.SOSURN || c.Number != tc.callback || c.State != "ringing" {
 				t.Errorf("call %+v, want a ringing %s call from %s on the ella-ims trunk", c, settings.SOSURN, tc.callback)
 			}
 
@@ -387,6 +394,100 @@ func TestEmergencyCallToEllaPSAP(t *testing.T) {
 			}
 
 			p.waitState(c.ID, "ended")
+		})
+	}
+}
+
+func (p *psap) callback(of int64) int64 {
+	p.t.Helper()
+
+	var cb struct {
+		ID int64 `json:"id"`
+	}
+
+	p.do(http.MethodPost, fmt.Sprintf("/api/v1/calls/%d/callback", of), map[string]string{"sdp": browserOffer}, &cb)
+
+	return cb.ID
+}
+
+func incomingCallback(t *testing.T, u *testue.UE) *testue.Call {
+	t.Helper()
+
+	select {
+	case c := <-u.MMTel().Calls():
+		return c
+	case <-time.After(15 * time.Second):
+		t.Fatal("no callback at the caller")
+		return nil
+	}
+}
+
+// RFC 9027
+// TS 24.229 clause 4.4.14
+// TS 24.229 clause 5.4.3.3
+func TestPSAPCallback(t *testing.T) {
+	for name, emergency := range map[string]bool{"normal registration": false, "emergency registration": true} {
+		t.Run(name, func(t *testing.T) {
+			p := startPSAP(t)
+			s := newEmergencyCallScene(t, policyRx)
+			ctx := s.ctx()
+
+			var (
+				u      *testue.UE
+				target = "tel:911;phone-context=" + domain
+			)
+
+			if emergency {
+				u = s.emergencyUE(0, subscriberAt(0))
+				s.register(u)
+
+				target = settings.SOSURN
+			} else {
+				u = s.caller(0, false, testue.Config{})
+			}
+
+			call := invite(t, u, target, testue.CallOptions{})
+			c := p.nextCall()
+
+			p.do(http.MethodPost, fmt.Sprintf("/api/v1/calls/%d/answer", c.ID), map[string]string{"sdp": browserOffer}, nil)
+
+			if res, err := call.Wait(ctx); err != nil || res.StatusCode != 200 {
+				t.Fatalf("Wait = %v, %v, want 200", res, err)
+			}
+
+			if err := call.Bye(ctx); err != nil {
+				t.Fatalf("Bye: %v", err)
+			}
+
+			p.waitState(c.ID, "ended")
+
+			id := p.callback(c.ID)
+
+			if emergency {
+				if cb := p.waitState(id, "unanswered"); cb.EndCode == nil || *cb.EndCode != 480 {
+					t.Errorf("callback %+v, want 480 for a caller with only an emergency registration", cb)
+				}
+
+				return
+			}
+
+			cb := incomingCallback(t, u)
+
+			if pai := cb.Invite().Header.Values("P-Asserted-Identity"); len(pai) != 1 || !strings.Contains(pai[0], psapNumber) {
+				t.Errorf("P-Asserted-Identity %q, want the PSAP's number %s", pai, psapNumber)
+			}
+
+			if err := cb.Answer(ctx); err != nil {
+				t.Fatalf("Answer: %v", err)
+			}
+
+			p.waitState(id, "answered")
+
+			if err := cb.Bye(ctx); err != nil {
+				t.Fatalf("Bye: %v", err)
+			}
+
+			p.waitState(id, "ended")
 		})
 	}
 }
