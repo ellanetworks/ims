@@ -311,7 +311,15 @@ func (l *Live) change(ctx context.Context, edit func(next *Settings) (string, er
 	return nil
 }
 
-func (l *Live) Reload(ctx context.Context, next Settings) error {
+func (l *Live) Reload(ctx context.Context, load func(context.Context) (Settings, error)) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	next, err := load(ctx)
+	if err != nil {
+		return err
+	}
+
 	l.stateMu.Lock()
 	defer l.stateMu.Unlock()
 

@@ -309,10 +309,7 @@ func storedSettings(ctx context.Context, d *db.DB, homeDomain string) (settings.
 }
 
 func (a *AS) Reload(ctx context.Context) error {
-	s, err := storedSettings(ctx, a.db, a.homeDomain)
-	if err != nil {
-		return err
-	}
-
-	return a.settings.Reload(ctx, s)
+	return a.settings.Reload(ctx, func(ctx context.Context) (settings.Settings, error) {
+		return storedSettings(ctx, a.db, a.homeDomain)
+	})
 }

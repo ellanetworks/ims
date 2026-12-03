@@ -83,11 +83,8 @@ func (s *Server) applyEvents(ctx context.Context, ev db.Events, database *db.DB,
 	}
 
 	if ev.Settings {
-		current, err := database.GetSettings(ctx)
-		if err != nil {
+		if err := s.settings.Reload(ctx, database.GetSettings); err != nil {
 			s.Logger.ErrorContext(ctx, "failed to reload the settings", slog.Any("error", err))
-		} else {
-			s.settings.Reload(current)
 		}
 	}
 
@@ -96,11 +93,8 @@ func (s *Server) applyEvents(ctx context.Context, ev db.Events, database *db.DB,
 	}
 
 	if ev.OIDC {
-		current, err := database.GetOIDC(ctx)
-		if err != nil {
+		if err := oidcLive.Reload(ctx, database.GetOIDC); err != nil {
 			s.Logger.ErrorContext(ctx, "failed to reload the OIDC settings", slog.Any("error", err))
-		} else {
-			oidcLive.Reload(current)
 		}
 	}
 

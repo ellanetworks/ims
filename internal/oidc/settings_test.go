@@ -202,7 +202,10 @@ func TestLive(t *testing.T) {
 
 	reloaded := valid()
 	reloaded.DisplayName = "reloaded"
-	l.Reload(reloaded)
+
+	if err := l.Reload(ctx, func(context.Context) (db.OIDC, error) { return reloaded, nil }); err != nil {
+		t.Fatal(err)
+	}
 
 	if l.Get().DisplayName != "reloaded" {
 		t.Fatalf("after Reload: %q", l.Get().DisplayName)
