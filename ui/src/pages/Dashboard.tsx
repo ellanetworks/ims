@@ -10,24 +10,22 @@ import {
   type ChipProps,
   Skeleton,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   Tooltip,
   Typography,
 } from "@mui/material";
 import Grid from "@mui/material/Grid";
 import { useQuery } from "@tanstack/react-query";
-import { Link as RouterLink, useNavigate } from "react-router-dom";
+import { Link as RouterLink } from "react-router-dom";
 import OneLine from "@/components/OneLine";
 import PageHeader from "@/components/PageHeader";
 import PeerStateChip from "@/components/PeerStateChip";
 import { useAuth } from "@/contexts/AuthContext";
 import { useMCPTTStatus } from "@/hooks/useMCPTT";
-import { countCallRecords, type CallOutcome } from "@/queries/callRecords";
+import {
+  countCallRecords,
+  listCallRecords,
+  type CallOutcome,
+} from "@/queries/callRecords";
 import {
   type ClusterHealth,
   type ClusterHealthState,
@@ -38,6 +36,11 @@ import {
   listDiameterPeers,
   peerName,
 } from "@/queries/diameter";
+import {
+  type EmergencyRoute,
+  getEmergency,
+  listEmergencyRoutes,
+} from "@/queries/emergency";
 import { getIPSMGW, listSMSRoutes } from "@/queries/ipsmgw";
 import {
   countClientRegistrations,
@@ -48,6 +51,7 @@ import { getMetrics, sumOf } from "@/queries/metrics";
 import { getOperator } from "@/queries/operator";
 import { getSIPStatus } from "@/queries/sip";
 import { listSIPTrunks, type SIPTrunk } from "@/queries/sipTrunks";
+import { getStatus } from "@/queries/status";
 import { pcscfAddresses } from "@/utils/addresses";
 import { formatDateTime } from "@/utils/dates";
 
@@ -136,8 +140,6 @@ const titleLinkSx = {
   "&:hover": { textDecoration: "underline" },
 };
 
-const headSx = { fontWeight: 600, whiteSpace: "nowrap" };
-
 interface PanelProps extends Omit<CardProps, "title"> {
   title: string;
   to?: string;
@@ -156,7 +158,7 @@ function Panel({
   action,
   loading,
   error,
-  minHeight = 160,
+  minHeight = 104,
   alignTop,
   compact,
   children,
@@ -214,6 +216,34 @@ function Panel({
       )}
     </Card>
   );
+}
+
+const halfSx = {
+  flexGrow: 1,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minHeight: 104,
+};
+
+function LoadState({
+  loading,
+  error,
+  children,
+}: {
+  loading?: boolean;
+  error?: boolean;
+  children: ReactNode;
+}) {
+  if (loading) return <Skeleton variant="rounded" width={120} height={40} />;
+  if (error) {
+    return (
+      <Typography variant="body2" color="error">
+        Failed to load data.
+      </Typography>
+    );
+  }
+  return children;
 }
 
 interface KpiCardProps {
@@ -278,7 +308,7 @@ function Section({
 }) {
   return (
     <Box component="section" aria-label={title}>
-      <Typography variant="h5" component="h2" sx={{ mt: first ? 0 : 4, mb: 2 }}>
+      <Typography variant="h5" component="h2" sx={{ mt: first ? 0 : 3, mb: 2 }}>
         {title}
       </Typography>
       <Grid container spacing={4} sx={{ alignItems: "stretch" }}>
@@ -369,40 +399,96 @@ function Ratio({
   );
 }
 
-function ShareBar({
-  share,
-  color,
+const segmentColor = (color: OutcomeGroup["color"]) =>
+  color === "default" ? "grey.500" : `${color}.main`;
+
+const share = (calls: number, total: number) =>
+  total ? Math.round((100 * calls) / total) : 0;
+
+function OutcomeBreakdown({
+  groups,
+  total,
 }: {
-  share: number;
-  color: OutcomeGroup["color"];
+  groups: (OutcomeGroup & { calls: number })[];
+  total: number;
 }) {
+  const describe = (g: OutcomeGroup & { calls: number }) =>
+    `${g.label}: ${nf.format(g.calls)} (${share(g.calls, total)}%)`;
   return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+    <Box sx={{ width: "100%" }}>
       <Box
         aria-hidden
         sx={{
-          flexGrow: 1,
+          display: "flex",
+          gap: "2px",
           height: 8,
           borderRadius: 4,
-          bgcolor: "action.hover",
           overflow: "hidden",
+          bgcolor: "action.hover",
+          mb: 2,
         }}
       >
-        <Box
-          sx={{
-            width: `${share}%`,
-            height: "100%",
-            bgcolor: color === "default" ? "grey.500" : `${color}.main`,
-          }}
-        />
+        {groups
+          .filter((g) => g.calls > 0)
+          .map((g) => (
+            <Tooltip key={g.label} title={describe(g)} arrow>
+              <Box
+                sx={{
+                  flexGrow: g.calls,
+                  flexBasis: 0,
+                  bgcolor: segmentColor(g.color),
+                }}
+              />
+            </Tooltip>
+          ))}
       </Box>
-      <Typography
-        variant="body2"
-        color="textSecondary"
-        sx={{ minWidth: 40, textAlign: "right" }}
+      <Box
+        component="ul"
+        aria-label="Calls in the last 24 hours"
+        sx={{
+          m: 0,
+          p: 0,
+          listStyle: "none",
+          display: "flex",
+          flexWrap: "wrap",
+          columnGap: 3,
+          rowGap: 1,
+        }}
       >
-        {Math.round(share)}%
-      </Typography>
+        {groups.map((g) => (
+          <li key={g.label}>
+            <Tooltip title={g.hint} arrow describeChild>
+              <Box
+                component={RouterLink}
+                to={lastDayLink(g.outcomes)}
+                aria-label={describe(g)}
+                sx={{
+                  ...titleLinkSx,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 1,
+                }}
+              >
+                <Box
+                  aria-hidden
+                  sx={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: "50%",
+                    bgcolor: segmentColor(g.color),
+                  }}
+                />
+                <Typography variant="body2" color="textSecondary">
+                  {g.label}
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {nf.format(g.calls)}
+                </Typography>
+              </Box>
+            </Tooltip>
+          </li>
+        ))}
+      </Box>
     </Box>
   );
 }
@@ -505,21 +591,80 @@ function trunksHealth(trunks: SIPTrunk[]): {
   };
 }
 
-const QUARTER = { xs: 12, sm: 6, md: 3 };
+function emergencyTrunks(
+  routes: EmergencyRoute[],
+  trunks: SIPTrunk[],
+): { hint: string; value: ReactNode } {
+  const ids = new Set(routes.flatMap((r) => r.trunks));
+  const used = trunks.filter((t) => ids.has(t.id));
+  if (used.length === 0) {
+    return {
+      hint: "No emergency route has a trunk: emergency calls cannot reach a PSAP.",
+      value: <Ratio value="No route" color="error.main" />,
+    };
+  }
+  const up = used.filter((t) => t.status.state === "up");
+  const down = used.filter((t) => t.status.state !== "up");
+  return {
+    hint:
+      down.length === 0
+        ? "Trunks of the emergency routes answering keepalives."
+        : `Not up: ${down.map((t) => t.name).join(", ")}.`,
+    value: (
+      <Ratio
+        value={`${up.length}/${used.length}`}
+        color={
+          down.length === 0
+            ? undefined
+            : up.length === 0
+              ? "error.main"
+              : "warning.main"
+        }
+      />
+    ),
+  };
+}
+
+function SystemItem({
+  label,
+  hint,
+  loading,
+  children,
+}: {
+  label: string;
+  hint: string;
+  loading?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip title={hint} arrow describeChild>
+      <Grid size={{ xs: 6, sm: 4, md: "grow" }} tabIndex={0}>
+        <Typography component="dt" variant="body2" color="textSecondary">
+          {label}
+        </Typography>
+        <Typography
+          component="dd"
+          variant="body1"
+          sx={{ m: 0, overflowWrap: "anywhere" }}
+        >
+          {loading ? <Skeleton width={80} /> : children}
+        </Typography>
+      </Grid>
+    </Tooltip>
+  );
+}
+
+const TILE = { xs: 12, sm: "grow" } as const;
 
 const THIRD = { xs: 12, md: 4 };
-
-const TWO_THIRDS = { xs: 12, md: 8 };
-
-const HALF = { xs: 12, md: 6 };
 
 const failedToLoad = (q: { error: Error | null; data: unknown }) =>
   !!q.error && q.data === undefined;
 
 export default function Dashboard() {
-  const navigate = useNavigate();
   const auth = useAuth();
 
+  const status = useQuery({ queryKey: ["status"], queryFn: getStatus });
   const operator = useQuery({ queryKey: ["operator"], queryFn: getOperator });
   const sip = useQuery({ queryKey: ["sip"], queryFn: getSIPStatus });
   const peers = useQuery({
@@ -543,6 +688,37 @@ export default function Dashboard() {
   const smsRoutes = useQuery({
     queryKey: ["sms-routes"],
     queryFn: listSMSRoutes,
+  });
+  const canEmergency = auth.can("emergency:read");
+  const emergency = useQuery({
+    queryKey: ["emergency"],
+    queryFn: getEmergency,
+    enabled: canEmergency,
+  });
+  const emergencyOn = !!emergency.data?.enabled;
+  const emergencyRoutes = useQuery({
+    queryKey: ["emergency-routes"],
+    queryFn: listEmergencyRoutes,
+    enabled: emergencyOn,
+    refetchInterval: DASHBOARD_REFRESH_MS,
+  });
+  const emergencyCalls = useQuery({
+    queryKey: ["call-records", "emergency", "lastDay"],
+    queryFn: async () => {
+      const start = new Date(Date.now() - DAY_MS).toISOString();
+      const [all, failed] = await Promise.all([
+        listCallRecords({ emergency: true, start, perPage: 1 }),
+        listCallRecords({
+          emergency: true,
+          start,
+          outcomes: ["failed"],
+          perPage: 1,
+        }),
+      ]);
+      return { total: all.total_count, failed: failed.total_count };
+    },
+    enabled: emergencyOn,
+    refetchInterval: COUNTS_REFRESH_MS,
   });
   const mcptt = useMCPTTStatus();
   const mcpttOn = !!mcptt.status;
@@ -601,6 +777,10 @@ export default function Dashboard() {
   const smscs = (peers.data ?? []).filter((p) =>
     (smsRoutes.data ?? []).some((r) => r.peers.includes(p.id)),
   );
+  const emergencyTrunkHealth = emergencyTrunks(
+    emergencyRoutes.data ?? [],
+    trunks.data ?? [],
+  );
   const pcscfs = sip.data ? pcscfAddresses(sip.data.listeners) : [];
 
   return (
@@ -608,36 +788,7 @@ export default function Dashboard() {
       <PageHeader id="dashboard-title" title="Dashboard" />
 
       <Section title="Overview" first>
-        <Grid size={QUARTER}>
-          <Panel
-            title="This IMS"
-            to="/cores"
-            loading={operator.isPending || sip.isPending}
-            error={failedToLoad(operator) || failedToLoad(sip)}
-            alignTop
-          >
-            <Fields>
-              <Field label="Operator ID (MCC/MNC)">
-                {operator.data && `${operator.data.mcc} / ${operator.data.mnc}`}
-              </Field>
-              <Field label="Home Domain">
-                {sip.data && <OneLine text={sip.data.home_domain} />}
-              </Field>
-              <Field label="P-CSCF Addresses">
-                {pcscfs.length > 0 ? (
-                  <Box component="ul" sx={{ m: 0, p: 0, listStyle: "none" }}>
-                    {pcscfs.map(({ ip }) => (
-                      <li key={ip}>{ip}</li>
-                    ))}
-                  </Box>
-                ) : (
-                  "—"
-                )}
-              </Field>
-            </Fields>
-          </Panel>
-        </Grid>
-        <Grid size={QUARTER}>
+        <Grid size={TILE}>
           <KpiCard
             title="Diameter Peers"
             to="/cores"
@@ -649,7 +800,7 @@ export default function Dashboard() {
           />
         </Grid>
         {auth.can("sip_trunk:read") && (
-          <Grid size={QUARTER}>
+          <Grid size={TILE}>
             <KpiCard
               title="SIP Trunks"
               to="/sip-trunks"
@@ -662,7 +813,7 @@ export default function Dashboard() {
           </Grid>
         )}
         {auth.can("cluster:read") && (
-          <Grid size={QUARTER}>
+          <Grid size={TILE}>
             <KpiCard
               title="High Availability"
               to="/cluster"
@@ -676,110 +827,116 @@ export default function Dashboard() {
       </Section>
 
       <Section title="Calls">
-        <Grid size={TWO_THIRDS}>
-          <Panel
-            title="Last 24 Hours"
-            to={lastDayLink()}
-            loading={counts.isPending}
-            error={failedToLoad(counts)}
-            alignTop
+        <Grid size={12}>
+          <Card
+            sx={{
+              borderRadius: 3,
+              boxShadow: 2,
+              overflow: "hidden",
+              display: "grid",
+              gridTemplateColumns: { xs: "1fr", md: "1fr 2fr" },
+            }}
           >
-            <TableContainer>
-              <Table size="small" aria-label="Calls in the last 24 hours">
-                <TableHead>
-                  <TableRow>
-                    <TableCell sx={headSx}>Outcome</TableCell>
-                    <TableCell sx={headSx} align="right">
-                      Calls
-                    </TableCell>
-                    <TableCell sx={{ ...headSx, width: "50%" }}>
-                      Share
-                    </TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {byOutcome &&
-                    groups.map((group) => (
-                      <TableRow
-                        key={group.label}
-                        hover
-                        onClick={() => navigate(lastDayLink(group.outcomes))}
-                        sx={{ cursor: "pointer" }}
-                      >
-                        <TableCell>
-                          <Tooltip title={group.hint} arrow describeChild>
-                            <Box
-                              component={RouterLink}
-                              to={lastDayLink(group.outcomes)}
-                              onClick={(e) => e.stopPropagation()}
-                              sx={{ textDecoration: "none" }}
-                            >
-                              <Chip
-                                label={group.label}
-                                color={group.color}
-                                size="small"
-                              />
-                            </Box>
-                          </Tooltip>
-                        </TableCell>
-                        <TableCell align="right">
-                          {nf.format(group.calls)}
-                        </TableCell>
-                        <TableCell>
-                          <ShareBar
-                            share={total ? (100 * group.calls) / total : 0}
-                            color={group.color}
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  <TableRow>
-                    <TableCell sx={{ fontWeight: 600 }}>Total</TableCell>
-                    <TableCell align="right" sx={{ fontWeight: 600 }}>
-                      {nf.format(total)}
-                    </TableCell>
-                    <TableCell />
-                  </TableRow>
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </Panel>
-        </Grid>
-        <Grid size={THIRD}>
-          <Panel title="Now" {...metricCard}>
+            <Box sx={{ display: "flex", flexDirection: "column" }}>
+              <CardHeader
+                title="Now"
+                slotProps={{ title: { component: "h3" } }}
+                sx={{ ...headerSx, borderRadius: 0 }}
+              />
+              <CardContent sx={halfSx}>
+                <LoadState {...metricCard}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      justifyContent: "space-around",
+                      flexWrap: "wrap",
+                      gap: 2,
+                      width: "100%",
+                    }}
+                  >
+                    <Stat
+                      label="Registered"
+                      hint="Subscribers with a registration that has not expired."
+                      value={count(registered)}
+                    />
+                    <Stat
+                      label="Active Calls"
+                      hint="Calls in progress, ringing or answered."
+                      value={count(activeCalls)}
+                    />
+                    {(trunks.data?.length ?? 0) > 0 && (
+                      <Stat
+                        label="Trunk Calls"
+                        hint="Active calls through a SIP trunk, part of the active calls."
+                        value={count(activeTrunkCalls ?? 0)}
+                      />
+                    )}
+                  </Box>
+                </LoadState>
+              </CardContent>
+            </Box>
             <Box
               sx={{
                 display: "flex",
-                justifyContent: "space-around",
-                flexWrap: "wrap",
-                gap: 2,
-                width: "100%",
+                flexDirection: "column",
+                borderLeft: { md: 1 },
+                borderTop: { xs: 1, md: 0 },
+                borderColor: { xs: "divider", md: "divider" },
               }}
             >
-              <Stat
-                label="Registered"
-                hint="Subscribers with a registration that has not expired."
-                value={count(registered)}
+              <CardHeader
+                title={
+                  <Box
+                    component={RouterLink}
+                    to={lastDayLink()}
+                    sx={titleLinkSx}
+                  >
+                    Last 24 Hours
+                  </Box>
+                }
+                action={
+                  byOutcome && (
+                    <Typography variant="body2" color="textSecondary">
+                      {`${nf.format(total)} ${total === 1 ? "call" : "calls"}`}
+                    </Typography>
+                  )
+                }
+                slotProps={{ title: { component: "h3" } }}
+                sx={{ ...headerSx, borderRadius: 0 }}
               />
-              <Stat
-                label="Active Calls"
-                hint="Calls in progress, ringing or answered."
-                value={count(activeCalls)}
-              />
-              {(trunks.data?.length ?? 0) > 0 && (
-                <Stat
-                  label="Trunk Calls"
-                  hint="Active calls through a SIP trunk, part of the active calls."
-                  value={count(activeTrunkCalls ?? 0)}
-                />
-              )}
+              <CardContent sx={halfSx}>
+                <LoadState
+                  loading={counts.isPending}
+                  error={failedToLoad(counts)}
+                >
+                  <Box sx={{ width: "100%" }}>
+                    <Tooltip
+                      title="Answered calls out of all the calls of the last 24 hours: the answer-seizure ratio (ASR)."
+                      arrow
+                      describeChild
+                    >
+                      <Typography
+                        variant="h5"
+                        component="p"
+                        tabIndex={0}
+                        sx={{ mb: 1.5, width: "fit-content" }}
+                      >
+                        {total
+                          ? `${share(groups[0].calls, total)}% answered`
+                          : "No calls"}
+                      </Typography>
+                    </Tooltip>
+                    <OutcomeBreakdown groups={groups} total={total} />
+                  </Box>
+                </LoadState>
+              </CardContent>
             </Box>
-          </Panel>
+          </Card>
         </Grid>
       </Section>
 
       <Section title="Services">
-        <Grid size={HALF}>
+        <Grid size={THIRD}>
           <Panel
             title="SMS over IP"
             to="/sms"
@@ -833,7 +990,7 @@ export default function Dashboard() {
             </Fields>
           </Panel>
         </Grid>
-        <Grid size={HALF}>
+        <Grid size={THIRD}>
           <Panel
             title="Push-to-Talk"
             to="/ptt"
@@ -863,40 +1020,148 @@ export default function Dashboard() {
             </Box>
           </Panel>
         </Grid>
+        {canEmergency && (
+          <Grid size={THIRD}>
+            <Panel
+              title="Emergency Calls"
+              to="/emergency"
+              loading={
+                emergency.isPending ||
+                (emergencyOn &&
+                  (emergencyRoutes.isPending ||
+                    emergencyCalls.isPending ||
+                    (auth.can("sip_trunk:read") && trunks.isPending)))
+              }
+              error={
+                failedToLoad(emergency) ||
+                failedToLoad(emergencyRoutes) ||
+                failedToLoad(emergencyCalls)
+              }
+              action={emergency.data && <ServiceState enabled={emergencyOn} />}
+              compact={emergency.data !== undefined && !emergencyOn}
+            >
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "space-around",
+                  flexWrap: "wrap",
+                  gap: 2,
+                  width: "100%",
+                }}
+              >
+                {auth.can("sip_trunk:read") && (
+                  <Tooltip
+                    title={emergencyTrunkHealth.hint}
+                    arrow
+                    describeChild
+                  >
+                    <Box sx={{ textAlign: "center" }} tabIndex={0}>
+                      {emergencyTrunkHealth.value}
+                      <Typography variant="body2" color="textSecondary">
+                        Route Trunks Up
+                      </Typography>
+                    </Box>
+                  </Tooltip>
+                )}
+                <Stat
+                  label="Calls, 24 h"
+                  hint="Emergency calls in the last 24 hours."
+                  value={count(emergencyCalls.data?.total)}
+                />
+                <Tooltip
+                  title="Emergency calls that failed in the last 24 hours."
+                  arrow
+                  describeChild
+                >
+                  <Box sx={{ textAlign: "center" }} tabIndex={0}>
+                    <Ratio
+                      value={count(emergencyCalls.data?.failed)}
+                      color={
+                        emergencyCalls.data?.failed ? "error.main" : undefined
+                      }
+                    />
+                    <Typography variant="body2" color="textSecondary">
+                      Failed, 24 h
+                    </Typography>
+                  </Box>
+                </Tooltip>
+              </Box>
+            </Panel>
+          </Grid>
+        )}
       </Section>
 
       <Section title="System">
-        <Grid size={THIRD}>
-          <KpiCard
-            title="Process Memory"
-            hint="RAM used by the IMS process (resident set size): what the operating system and a container memory limit count."
-            {...metricCard}
-            value={memory === undefined ? "N/A" : formatBytes(memory)}
-          />
-        </Grid>
-        <Grid size={THIRD}>
-          <KpiCard
-            title="Database Size"
-            hint="Size of the database on disk, its write-ahead log included."
-            {...metricCard}
-            value={database === undefined ? "N/A" : formatBytes(database)}
-          />
-        </Grid>
-        <Grid size={THIRD}>
-          <KpiCard
-            title="Uptime"
-            hint={
-              startedAt === undefined
-                ? "Time since the IMS process was started."
-                : `Started ${formatDateTime(new Date(startedAt * 1000).toISOString())}.`
-            }
-            {...metricCard}
-            value={
-              startedAt === undefined
-                ? "N/A"
-                : formatUptime(metrics.dataUpdatedAt / 1000 - startedAt)
-            }
-          />
+        <Grid size={12}>
+          <Card sx={{ borderRadius: 3, boxShadow: 2, p: 2 }}>
+            <Grid container spacing={2} component="dl" sx={{ m: 0 }}>
+              <SystemItem
+                label="Operator ID"
+                hint="MCC and MNC of the operator of this IMS."
+                loading={operator.isPending}
+              >
+                {operator.data
+                  ? `${operator.data.mcc} / ${operator.data.mnc}`
+                  : "N/A"}
+              </SystemItem>
+              <SystemItem
+                label="Home Domain"
+                hint="SIP domain of the subscribers of this IMS."
+                loading={sip.isPending}
+              >
+                {sip.data ? <OneLine text={sip.data.home_domain} /> : "N/A"}
+              </SystemItem>
+              <SystemItem
+                label="P-CSCF Addresses"
+                hint="Addresses where phones reach the P-CSCF."
+                loading={sip.isPending}
+              >
+                {pcscfs.length > 0 ? (
+                  <Box component="ul" sx={{ m: 0, p: 0, listStyle: "none" }}>
+                    {pcscfs.map(({ ip }) => (
+                      <li key={ip}>{ip}</li>
+                    ))}
+                  </Box>
+                ) : (
+                  "—"
+                )}
+              </SystemItem>
+              <SystemItem
+                label="Version"
+                hint="Version of Ella IMS."
+                loading={status.isPending}
+              >
+                {status.data?.version ?? "N/A"}
+              </SystemItem>
+              <SystemItem
+                label="Uptime"
+                hint={
+                  startedAt === undefined
+                    ? "Time since the IMS process was started."
+                    : `Started ${formatDateTime(new Date(startedAt * 1000).toISOString())}.`
+                }
+                loading={metrics.isPending}
+              >
+                {startedAt === undefined
+                  ? "N/A"
+                  : formatUptime(metrics.dataUpdatedAt / 1000 - startedAt)}
+              </SystemItem>
+              <SystemItem
+                label="Process Memory"
+                hint="RAM used by the IMS process (resident set size): what the operating system and a container memory limit count."
+                loading={metrics.isPending}
+              >
+                {memory === undefined ? "N/A" : formatBytes(memory)}
+              </SystemItem>
+              <SystemItem
+                label="Database Size"
+                hint="Size of the database on disk, its write-ahead log included."
+                loading={metrics.isPending}
+              >
+                {database === undefined ? "N/A" : formatBytes(database)}
+              </SystemItem>
+            </Grid>
+          </Card>
         </Grid>
       </Section>
     </Box>
