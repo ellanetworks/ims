@@ -107,7 +107,6 @@ const serve = ({
     "fetch",
     vi.fn(
       stubApi({
-        "/api/v1/status": () => json(200, { result: { version: "v0.0.1" } }),
         "/api/v1/operator": () => json(200, { result: operator }),
         "/api/v1/sip": () => json(200, { result: sip }),
         "/api/v1/diameter": () => json(200, { result: identity }),
@@ -331,7 +330,6 @@ describe("Dashboard", () => {
     expect(await systemValue("Process Memory")).toBe("64 MiB");
     expect(await systemValue("Database Size")).toBe("1.5 MiB");
     expect(await systemValue("Uptime")).toMatch(/^\d+ d \d+ h$/);
-    expect(await systemValue("Version")).toBe("v0.0.1");
   });
 
   it("shows N/A for a metric the IMS does not expose", async () => {
