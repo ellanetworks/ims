@@ -51,7 +51,6 @@ import { getMetrics, sumOf } from "@/queries/metrics";
 import { getOperator } from "@/queries/operator";
 import { getSIPStatus } from "@/queries/sip";
 import { listSIPTrunks, type SIPTrunk } from "@/queries/sipTrunks";
-import { getStatus } from "@/queries/status";
 import { pcscfAddresses } from "@/utils/addresses";
 import { formatDateTime } from "@/utils/dates";
 
@@ -664,7 +663,6 @@ const failedToLoad = (q: { error: Error | null; data: unknown }) =>
 export default function Dashboard() {
   const auth = useAuth();
 
-  const status = useQuery({ queryKey: ["status"], queryFn: getStatus });
   const operator = useQuery({ queryKey: ["operator"], queryFn: getOperator });
   const sip = useQuery({ queryKey: ["sip"], queryFn: getSIPStatus });
   const peers = useQuery({
@@ -1125,13 +1123,6 @@ export default function Dashboard() {
                 ) : (
                   "—"
                 )}
-              </SystemItem>
-              <SystemItem
-                label="Version"
-                hint="Version of Ella IMS."
-                loading={status.isPending}
-              >
-                {status.data?.version ?? "N/A"}
               </SystemItem>
               <SystemItem
                 label="Uptime"
