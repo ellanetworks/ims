@@ -28,6 +28,7 @@ tags:
   - name: SIP trunks
   - name: Registrations
   - name: Call records
+  - name: SIP messages
   - name: IP-SM-GW
   - name: Emergency
   - name: Cluster
@@ -946,6 +947,203 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CallRecordRetentionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/sip-messages:
+    get:
+      tags: [SIP messages]
+      operationId: listSIPMessages
+      summary: List the SIP messages captured on this node
+      description: >-
+        Newest first, without their raw bytes. Only messages that crossed the boundary of the IMS are captured, on
+        the node that serves the request. Each call is recorded in the audit log.
+      parameters:
+        - name: start
+          in: query
+          description: Earliest time, inclusive.
+          schema:
+            type: string
+            format: date-time
+        - name: end
+          in: query
+          description: Latest time, exclusive.
+          schema:
+            type: string
+            format: date-time
+        - name: call_id
+          in: query
+          description: Exact Call-ID.
+          schema:
+            type: string
+        - name: icid
+          in: query
+          description: Exact IMS charging identifier.
+          schema:
+            type: string
+        - name: search
+          in: query
+          description: Substring of the Call-ID, the private identity, the From, To or Request-URI, or the asserted identity.
+          schema:
+            type: string
+        - name: method
+          in: query
+          description: SIP method, of the request or of the request a response answers. Case is ignored.
+          schema:
+            type: string
+            examples: [INVITE]
+        - name: status
+          in: query
+          description: A status code, or a class such as 4xx. Selects responses only.
+          schema:
+            type: string
+            pattern: "^([1-6][0-9]{2}|[1-6][xX]{2})$"
+        - name: role
+          in: query
+          schema:
+            $ref: "#/components/schemas/SIPMessageRole"
+        - name: interface
+          in: query
+          description: Reference point, such as Gm.
+          schema:
+            type: string
+        - name: trunk
+          in: query
+          description: ID of the SIP trunk.
+          schema:
+            type: string
+        - name: direction
+          in: query
+          schema:
+            $ref: "#/components/schemas/SIPMessageDirection"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "200":
+          description: A page of SIP messages
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: object
+                    required: [items, page, per_page, total_count]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/SIPMessage"
+                      page:
+                        type: integer
+                      per_page:
+                        type: integer
+                      total_count:
+                        type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [SIP messages]
+      operationId: clearSIPMessages
+      summary: Delete every SIP message captured on this node
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "200":
+          description: The number of messages deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: object
+                    required: [deleted]
+                    properties:
+                      deleted:
+                        type: integer
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/sip-messages/{id}:
+    get:
+      tags: [SIP messages]
+      operationId: getSIPMessage
+      summary: Get a SIP message captured on this node
+      description: Each call is recorded in the audit log.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "200":
+          description: The SIP message
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    $ref: "#/components/schemas/SIPMessageDetail"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/sip-messages/settings:
+    get:
+      tags: [SIP messages]
+      operationId: getSIPMessageSettings
+      summary: Get the SIP message capture settings and the state of this node
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "200":
+          description: The settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SIPMessageSettingsResult"
+    put:
+      tags: [SIP messages]
+      operationId: updateSIPMessageSettings
+      summary: Change the SIP message capture settings of every node
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SIPMessageSettings"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "200":
+          description: The settings, as stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SIPMessageSettingsResult"
         "400":
           $ref: "#/components/responses/BadRequest"
         "500":
@@ -4475,6 +4673,136 @@ components:
       properties:
         result:
           $ref: "#/components/schemas/CallRecordRetention"
+
+    SIPMessageRole:
+      type: string
+      enum: [pcscf, icscf, scscf, ibcf]
+      description: Function of the IMS that sent or received the message.
+
+    SIPMessageDirection:
+      type: string
+      enum: [received, sent]
+
+    SIPMessage:
+      type: object
+      required: [id, timestamp, direction, role, transport, local, remote, method, call_id, size]
+      properties:
+        id:
+          type: integer
+        timestamp:
+          type: string
+          format: date-time
+        direction:
+          $ref: "#/components/schemas/SIPMessageDirection"
+        role:
+          $ref: "#/components/schemas/SIPMessageRole"
+        interface:
+          type: string
+          description: Reference point the message crossed. Absent when it is not known.
+          examples: [Gm]
+        transport:
+          type: string
+          enum: [udp, tcp, tls]
+        local:
+          type: string
+          description: Address and port of the IMS.
+        remote:
+          type: string
+          description: Address and port of the peer.
+        trunk_id:
+          type: string
+        trunk_name:
+          type: string
+        method:
+          type: string
+          description: Method of the request, or of the request the response answers.
+        status:
+          type: integer
+          minimum: 100
+          maximum: 699
+          description: Status code. Absent for a request.
+        reason:
+          type: string
+          description: Reason phrase of the response, as sent. Absent for a request.
+        call_id:
+          type: string
+        icid:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+        request_uri:
+          type: string
+        asserted:
+          type: string
+          description: First P-Asserted-Identity.
+        impi:
+          type: string
+          description: Private identity from the Authorization or Proxy-Authorization header.
+        size:
+          type: integer
+          description: Size of the message in bytes.
+
+    SIPMessageDetail:
+      allOf:
+        - $ref: "#/components/schemas/SIPMessage"
+        - type: object
+          required: [raw]
+          properties:
+            raw:
+              type: string
+              description: The message as it crossed the network.
+
+    SIPMessageSettings:
+      allOf:
+        - $ref: "#/components/schemas/SIPMessageSettingsFields"
+      unevaluatedProperties: false
+
+    SIPMessageSettingsFields:
+      type: object
+      required: [enabled, retention_days, max_size_gb]
+      properties:
+        enabled:
+          type: boolean
+        retention_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        max_size_gb:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: Most space the messages may take on each node, in GiB.
+
+    SIPMessageSettingsResult:
+      type: object
+      properties:
+        result:
+          allOf:
+            - $ref: "#/components/schemas/SIPMessageSettingsFields"
+            - type: object
+              required: [node, status]
+              properties:
+                node:
+                  type: object
+                  required: [id]
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                status:
+                  type: object
+                  required: [stored_bytes, throttled, dropped_total]
+                  properties:
+                    stored_bytes:
+                      type: integer
+                    throttled:
+                      type: boolean
+                      description: Messages were dropped in the last interval because capture could not keep up.
+                    dropped_total:
+                      type: integer
 
     IPSMGWFields:
       type: object

@@ -57,6 +57,13 @@ func (d *dispatcher) set(r *role) {
 	d.roles[r.name] = r
 }
 
+func (d *dispatcher) name(local netip.AddrPort) string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+
+	return d.listeners[unmap(local)]
+}
+
 func (d *dispatcher) at(local netip.AddrPort) *role {
 	d.mu.RLock()
 	defer d.mu.RUnlock()

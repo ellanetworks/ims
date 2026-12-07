@@ -30,6 +30,7 @@ import (
 	"github.com/ellanetworks/ims/internal/pcscf"
 	"github.com/ellanetworks/ims/internal/scscf"
 	"github.com/ellanetworks/ims/internal/settings"
+	"github.com/ellanetworks/ims/internal/sipcapture"
 	"github.com/ellanetworks/ims/internal/tracing"
 	"github.com/ellanetworks/ims/internal/trunkmon"
 	"github.com/ellanetworks/ims/sip"
@@ -92,6 +93,9 @@ type Server struct {
 	node        *cluster.Node
 	draining    atomic.Bool
 	records     *callrecords.Recorder
+	sipMessages *sipcapture.Recorder
+	stopCapture context.CancelFunc
+	captureDone chan struct{}
 	metrics     *metrics
 	stopPrune   context.CancelFunc
 	pruneDone   chan struct{}
@@ -237,6 +241,9 @@ func (s *Server) Start(ctx context.Context) error {
 
 	s.database, s.node, s.events = database, node, events
 	s.records = callrecords.New(callrecords.Config{Store: database, NodeID: node.ID(), Logger: s.Logger})
+	s.sipMessages = sipcapture.New(sipcapture.Config{
+		Store: database, Settings: s.sipMessageSettings, Trunk: s.trunkOf, Logger: s.Logger,
+	})
 
 	s.metrics, err = newMetrics(database, node, s.records, func() ([]settings.Peer, []diameter.PeerStatus) {
 		if s.settings == nil {
@@ -419,6 +426,8 @@ func (s *Server) finish(ctx context.Context) error {
 		return err
 	}
 
+	s.metrics.registry.MustRegister(s.sipMessages.Collectors()...)
+
 	live := settings.NewLive(database, initial, func(ctx context.Context, st settings.Settings) error {
 		return checkSettings(ctx, cfg, st)
 	})
@@ -426,11 +435,13 @@ func (s *Server) finish(ctx context.Context) error {
 	s.records.CloseOrphans()
 
 	s.settings = live
+	s.sipMessages.Apply(live.Get().SIPMessages)
 	s.sipFailed = make(chan struct{}, 1)
 	s.ases = builtinASs{network: transaction.NewNetwork(), resolver: &as.Resolver{DNS: &sip.Resolver{}}}
 	s.peers = &peerDirectory{
 		self: node.ID(), database: database, operator: func() settings.Operator { return live.Get().Operator },
 		fallback: s.ases.resolver, logger: s.Logger,
+		onPeers: s.sipMessages.SetInternal,
 	}
 	s.peers.refresh(ctx)
 
@@ -497,6 +508,7 @@ func (s *Server) finish(ctx context.Context) error {
 	apiCfg.Registrations = view
 	apiCfg.Policy = view
 	apiCfg.CallRecords = database
+	apiCfg.SIPMessages = sipMessagesView{database, s.sipMessages}
 	apiCfg.SIPTrunks = s.trunkStates()
 	apiCfg.OIDC = oidcLive
 	apiCfg.JWTSecret = secrets.jwt
@@ -513,6 +525,15 @@ func (s *Server) finish(ctx context.Context) error {
 	s.stopFollow, s.followDone = stop, make(chan struct{})
 
 	go s.follow(followCtx)
+
+	captureCtx, stopCapture := context.WithCancel(base)
+	s.stopCapture, s.captureDone = stopCapture, make(chan struct{})
+
+	go func() {
+		defer close(s.captureDone)
+
+		s.sipMessages.Run(captureCtx)
+	}()
 
 	pruneCtx, stopPrune := context.WithCancel(base)
 	s.stopPrune, s.pruneDone = stopPrune, make(chan struct{})
@@ -621,7 +642,7 @@ func (s *Server) startCore(ctx context.Context, st settings.Settings) (*core, er
 	}
 
 	sipServer, err := startSIP(ctx, cfg, st, s.settings.Runtime, s.settings.Changed, s.trunkStates(), s.numbering, s.timers(), node, rlm, cxh, rxh, pf, s.database, s.records,
-		s.metrics, s.IPsec, s.refusing.Load, sipFailed, s.ases, s.peers, s.tracerProvider, s.Logger)
+		s.sipMessages, s.metrics, s.IPsec, s.refusing.Load, sipFailed, s.ases, s.peers, s.tracerProvider, s.Logger)
 	if err != nil {
 		_ = pf.close(ctx)
 		_ = node.Shutdown(ctx)
@@ -938,6 +959,9 @@ func (s *Server) stopRunning(ctx context.Context) {
 	s.stopPrune()
 	<-s.pruneDone
 
+	s.stopCapture()
+	<-s.captureDone
+
 	s.stopSweep()
 	<-s.sweepDone
 }
@@ -1059,4 +1083,30 @@ func apiTLS(c *config.APITLS) (*tls.Config, error) {
 	}
 
 	return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}, nil
+}
+
+func (s *Server) sipMessageSettings() settings.SIPMessages {
+	if s.settings == nil {
+		return settings.DefaultSIPMessages()
+	}
+
+	return s.settings.Get().SIPMessages
+}
+
+func (s *Server) trunkOf(f sip.Flow) string {
+	c := s.core.Load()
+	if c == nil || c.sip == nil || c.sip.ibcf == nil {
+		return ""
+	}
+
+	return c.sip.ibcf.TrunkID(f)
+}
+
+type sipMessagesView struct {
+	*db.DB
+	recorder *sipcapture.Recorder
+}
+
+func (v sipMessagesView) RecorderStatus() sipcapture.Status {
+	return v.recorder.Status()
 }

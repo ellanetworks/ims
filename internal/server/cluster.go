@@ -146,6 +146,7 @@ type peerDirectory struct {
 	operator func() settings.Operator
 	fallback icscf.Resolver
 	logger   *slog.Logger
+	onPeers  func([]netip.Addr)
 
 	hosts  atomic.Pointer[map[string][]sip.Server]
 	addrs  atomic.Pointer[[]netip.Addr]
@@ -211,6 +212,10 @@ func (p *peerDirectory) refresh(ctx context.Context) {
 
 	if d := p.domain.Load(); d != nil {
 		d.SetPeers(addrs)
+	}
+
+	if p.onPeers != nil {
+		p.onPeers(addrs)
 	}
 }
 

@@ -82,6 +82,8 @@ type Config struct {
 
 	Trace func(m sip.Message, f sip.Flow, sent bool)
 
+	Capture func(f sip.Flow, sent bool, raw []byte)
+
 	OnListenerFailed func(local netip.AddrPort, err error)
 
 	OnConnectionLost func(f sip.Flow, err error)
@@ -111,6 +113,7 @@ type Transport struct {
 	largeUDP     bool
 	writeTimeout time.Duration
 	trace        func(m sip.Message, f sip.Flow, sent bool)
+	capture      func(f sip.Flow, sent bool, raw []byte)
 	onFailed     func(local netip.AddrPort, err error)
 	onLost       func(f sip.Flow, err error)
 	tlsClient    func(f sip.Flow) (TLSOptions, error)
@@ -163,6 +166,7 @@ func New(cfg Config) *Transport {
 		largeUDP:     cfg.LargeUDP,
 		writeTimeout: cfg.WriteTimeout,
 		trace:        cfg.Trace,
+		capture:      cfg.Capture,
 		onFailed:     cfg.OnListenerFailed,
 		onLost:       cfg.OnConnectionLost,
 		tlsClient:    cfg.TLSClientOptions,
@@ -322,10 +326,18 @@ func (t *Transport) traced(m sip.Message, f sip.Flow, sent bool) {
 	}
 }
 
+func (t *Transport) captured(f sip.Flow, sent bool, raw []byte, err error) error {
+	if err == nil && t.capture != nil {
+		t.capture(f, sent, raw)
+	}
+
+	return err
+}
+
 func (t *Transport) sendUDPTraced(l *listener, m sip.Message, f sip.Flow, b []byte) error {
 	t.traced(m, f, true)
 
-	return sendUDP(l, f.Remote, b)
+	return t.captured(f, true, b, sendUDP(l, f.Remote, b))
 }
 
 func (t *Transport) sendTCPTraced(ctx context.Context, m sip.Message, f sip.Flow, b []byte, dial bool) error {
@@ -338,7 +350,7 @@ func (t *Transport) sendTCPTraced(ctx context.Context, m sip.Message, f sip.Flow
 
 	t.traced(m, f, true)
 
-	return t.write(c, b)
+	return t.captured(f, true, b, t.write(c, b))
 }
 
 func (t *Transport) sendOnFlow(ctx context.Context, m sip.Message) error {
@@ -691,14 +703,15 @@ func (t *Transport) readUDP(l *listener) {
 			continue
 		}
 
-		t.deliver(m, f)
+		t.deliver(m, f, data)
 	}
 }
 
-func (t *Transport) deliver(m sip.Message, f sip.Flow) {
+func (t *Transport) deliver(m sip.Message, f sip.Flow, raw []byte) {
 	m.Env().Flow = f
 
 	t.traced(m, f, false)
+	_ = t.captured(f, false, raw, nil)
 
 	switch m := m.(type) {
 	case *sip.Request:

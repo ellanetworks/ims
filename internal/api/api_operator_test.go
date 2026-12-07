@@ -30,6 +30,8 @@ func (m *memStore) UpdateRoute(context.Context, settings.Route) error { return m
 func (m *memStore) UpdatePolicy(context.Context, settings.Policy) error { return m.err }
 
 func (m *memStore) UpdateCallRecords(context.Context, settings.CallRecords) error { return m.err }
+
+func (m *memStore) UpdateSIPMessages(context.Context, settings.SIPMessages) error { return m.err }
 func (m *memStore) UpdateIPSMGW(context.Context, settings.IPSMGW) error           { return m.err }
 
 func (m *memStore) CreateTrunk(context.Context, settings.Trunk) error { return m.err }
@@ -71,6 +73,7 @@ func defaultSettings() settings.Settings {
 		Routes:      []settings.Route{{Application: settings.ApplicationCx}, {Application: settings.ApplicationRx}},
 		Policy:      settings.Policy{Interface: settings.PolicyNone},
 		CallRecords: settings.CallRecords{RetentionDays: 90, EmergencyRetentionDays: settings.DefaultEmergencyRetentionDays},
+		SIPMessages: settings.DefaultSIPMessages(),
 		Emergency:   settings.DefaultEmergency(),
 	}
 }

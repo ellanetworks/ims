@@ -31,6 +31,7 @@ type DB struct {
 	readers     atomic.Pointer[sql.DB]
 	local       *sql.DB
 	localRead   *sql.DB
+	sipMessages *sipMessageStore
 	checkpoints *checkpointer
 	path        string
 	localPath   string
@@ -483,6 +484,13 @@ var migrations = []string{
 	ALTER TABLE call_records ADD COLUMN location_method TEXT;
 	ALTER TABLE call_records ADD COLUMN location_uncertainty_m REAL CHECK (location_uncertainty_m > 0);
 	CREATE INDEX call_records_emergency ON call_records (requested_at, id) WHERE service_urn IS NOT NULL;`,
+	`CREATE TABLE sip_message_settings (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+		retention_days INTEGER NOT NULL CHECK (retention_days BETWEEN 1 AND 365),
+		max_size_gb INTEGER NOT NULL CHECK (max_size_gb BETWEEN 1 AND 1000)
+	);
+	INSERT INTO sip_message_settings VALUES (1, 1, 1, 10);`,
 }
 
 var localMigrations = []string{
@@ -735,6 +743,14 @@ func Open(ctx context.Context, path string, opts ...Option) (*DB, error) {
 		return nil, err
 	}
 
+	sipMessages, err := openSIPMessages(ctx, filepath.Dir(path))
+	if err != nil {
+		_ = errors.Join(d.closeConns(), d.localRead.Close(), d.local.Close())
+		return nil, err
+	}
+
+	d.sipMessages = sipMessages
+
 	state, err := readFSMState(ctx, d.writer)
 	if err != nil {
 		_ = d.Close()
@@ -887,7 +903,18 @@ func (d *DB) Ping(ctx context.Context) error {
 }
 
 func (d *DB) Close() error {
-	return errors.Join(d.closeConns(), d.localRead.Close(), d.local.Close())
+	return errors.Join(d.closeConns(), d.localRead.Close(), d.local.Close(), d.closeSIPMessages())
+}
+
+func (d *DB) closeSIPMessages() error {
+	if d.sipMessages == nil {
+		return nil
+	}
+
+	d.sipMessages.mu.Lock()
+	defer d.sipMessages.mu.Unlock()
+
+	return d.sipMessages.close()
 }
 
 func (d *DB) migrate(ctx context.Context) error {

@@ -38,11 +38,11 @@ func TestMetricsCountFailuresOnly(t *testing.T) {
 		t.Fatal("GetCallRecord of a missing record succeeded")
 	}
 
-	if n := testutil.CollectAndCount(d.metrics.duration); n != 3 {
-		t.Fatalf("duration has %d series, want 3", n)
+	if n := testutil.CollectAndCount(d.metrics.duration); n != 4 {
+		t.Fatalf("duration has %d series, want 4", n)
 	}
 
-	for pool, want := range map[string]float64{poolWrite: 0, poolRead: 0, poolLocal: 0} {
+	for pool, want := range map[string]float64{poolWrite: 0, poolRead: 0, poolLocal: 0, poolSIPMessages: 0} {
 		if got := testutil.ToFloat64(d.metrics.errors.WithLabelValues(pool)); got != want {
 			t.Errorf("errors{pool=%q} = %v, want %v", pool, got, want)
 		}

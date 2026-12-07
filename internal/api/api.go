@@ -29,6 +29,7 @@ type Config struct {
 	Registrations  Registrations
 	Policy         Policy
 	CallRecords    CallRecords
+	SIPMessages    SIPMessages
 	Backups        Backups
 	Frontend       fs.FS
 	Ready          func(ctx context.Context, withCluster bool) []cluster.Check
@@ -59,6 +60,7 @@ type Settings interface {
 	UpdateRoute(ctx context.Context, r settings.Route) error
 	UpdatePolicy(ctx context.Context, p settings.Policy) error
 	UpdateCallRecords(ctx context.Context, c settings.CallRecords) error
+	UpdateSIPMessages(ctx context.Context, m settings.SIPMessages) error
 	UpdateIPSMGW(ctx context.Context, g settings.IPSMGW) error
 	CreateSMSRoute(ctx context.Context, r settings.SMSRoute) (settings.SMSRoute, error)
 	UpdateSMSRoute(ctx context.Context, r settings.SMSRoute) error
@@ -258,6 +260,11 @@ func routes(cfg Config, a *auth) []route {
 		{"GET /api/v1/call-records/retention", PermReadCallRecordRetention, GetCallRecordRetention(cfg)},
 		{"PUT /api/v1/call-records/retention", PermUpdateCallRecordRetention, UpdateCallRecordRetention(cfg)},
 		{"GET /api/v1/call-records/{id}", PermReadCallRecords, GetCallRecord(cfg)},
+		{"GET /api/v1/sip-messages", PermReadSIPMessages, ListSIPMessages(a)},
+		{"DELETE /api/v1/sip-messages", PermClearSIPMessages, ClearSIPMessages(a)},
+		{"GET /api/v1/sip-messages/settings", PermReadSIPMessageSettings, GetSIPMessageSettings(cfg)},
+		{"PUT /api/v1/sip-messages/settings", PermUpdateSIPMessageSettings, UpdateSIPMessageSettings(a)},
+		{"GET /api/v1/sip-messages/{id}", PermReadSIPMessages, GetSIPMessage(a)},
 		{"GET /api/v1/ip-sm-gw", PermReadIPSMGW, GetIPSMGW(cfg)},
 		{"PUT /api/v1/ip-sm-gw", PermUpdateIPSMGW, UpdateIPSMGW(cfg)},
 		{"GET /api/v1/ip-sm-gw/routes", PermReadIPSMGW, ListSMSRoutes(cfg)},

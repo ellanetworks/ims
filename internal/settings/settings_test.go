@@ -41,7 +41,10 @@ func (f *fakeStore) UpdateRoute(_ context.Context, r Route) error { return f.sav
 func (f *fakeStore) UpdatePolicy(_ context.Context, p Policy) error { return f.save(p) }
 
 func (f *fakeStore) UpdateCallRecords(_ context.Context, c CallRecords) error { return f.save(c) }
-func (f *fakeStore) UpdateIPSMGW(_ context.Context, g IPSMGW) error           { return f.save(g) }
+
+func (f *fakeStore) UpdateSIPMessages(_ context.Context, m SIPMessages) error { return f.save(m) }
+
+func (f *fakeStore) UpdateIPSMGW(_ context.Context, g IPSMGW) error { return f.save(g) }
 
 func (f *fakeStore) CreateSMSRoute(_ context.Context, r SMSRoute) error { return f.save(r) }
 
@@ -77,6 +80,7 @@ func validSettings() Settings {
 	return Settings{
 		Operator: validOperator(), Routes: []Route{{Application: ApplicationCx}, {Application: ApplicationRx}},
 		Policy: Policy{Interface: PolicyNone}, CallRecords: CallRecords{RetentionDays: 90, EmergencyRetentionDays: DefaultEmergencyRetentionDays}, Emergency: DefaultEmergency(),
+		SIPMessages: DefaultSIPMessages(),
 	}
 }
 

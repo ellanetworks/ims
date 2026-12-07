@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
-import { Drawer, IconButton, Stack, Typography } from "@mui/material";
+import { Button, Drawer, IconButton, Stack, Typography } from "@mui/material";
+import { Link as RouterLink } from "react-router-dom";
 import { Close as CloseIcon } from "@mui/icons-material";
 import CallOutcomeChip from "@/components/CallOutcomeChip";
 import CopyButton from "@/components/CopyButton";
 import DrawerSection from "@/components/DrawerSection";
 import Fields from "@/components/Fields";
+import { useAuth } from "@/contexts/AuthContext";
 import type { CallRecord } from "@/queries/callRecords";
 import {
   callerOf,
@@ -45,6 +47,7 @@ function CallRecordDetail({
   record: CallRecord;
   onClose: () => void;
 }) {
+  const auth = useAuth();
   const answered = record.outcome === "answered";
 
   const call: [string, ReactNode][] = [
@@ -146,6 +149,16 @@ function CallRecordDetail({
       </DrawerSection>
       <DrawerSection id="identifiers-title" title="Identifiers">
         <Fields rows={ids} />
+        {auth.can("sip_message:read") && (
+          <Button
+            component={RouterLink}
+            to={`/calls/sip-messages?search=${encodeURIComponent(record.session_id)}&range=any`}
+            size="small"
+            sx={{ mt: 1 }}
+          >
+            Show SIP Messages
+          </Button>
+        )}
       </DrawerSection>
     </Stack>
   );

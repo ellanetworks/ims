@@ -560,7 +560,12 @@ func (t *Transport) readTCP(c *conn) {
 		case err == nil && m != nil:
 			r.first = time.Time{}
 
-			t.deliver(m, c.flow)
+			var raw []byte
+			if t.capture != nil {
+				raw = sr.Raw()
+			}
+
+			t.deliver(m, c.flow, raw)
 		case err == nil:
 			switch ka {
 			case sip.KeepalivePing:
@@ -640,7 +645,8 @@ func (t *Transport) tooLarge(c *conn, err *sip.TooLargeError) {
 		return
 	}
 
-	if t.write(c, tooLargeResponse(req).Bytes()) != nil {
+	b := tooLargeResponse(req).Bytes()
+	if t.captured(c.flow, true, b, t.write(c, b)) != nil {
 		return
 	}
 

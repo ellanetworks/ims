@@ -15,6 +15,7 @@ import Registrations from "@/pages/Registrations";
 import SingleSignOn from "@/pages/SingleSignOn";
 import SMS from "@/pages/SMS";
 import Emergency from "@/pages/Emergency";
+import SIPMessages from "@/pages/SIPMessages";
 import SIPTrunks from "@/pages/SIPTrunks";
 import UserDetail from "@/pages/UserDetail";
 import Users from "@/pages/Users";
@@ -68,6 +69,11 @@ const pages: { path: string; element: ReactElement; permission: Permission }[] =
       permission: "registration:read",
     },
     { path: "/calls", element: <Calls />, permission: "call_record:read" },
+    {
+      path: "/calls/sip-messages",
+      element: <SIPMessages />,
+      permission: "sip_message:read",
+    },
     {
       path: "/ptt",
       element: <Navigate to="/ptt/groups" replace />,
