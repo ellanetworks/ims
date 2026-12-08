@@ -19,8 +19,6 @@ type SIPMessages interface {
 	ListSIPMessages(ctx context.Context, f db.SIPMessageFilter, page, perPage int) ([]db.SIPMessage, int, error)
 	GetSIPMessage(ctx context.Context, id int64) (db.SIPMessage, error)
 	ClearSIPMessages(ctx context.Context) (int64, error)
-	SIPMessagesSize(ctx context.Context) (int64, error)
-	RecorderStatus() sipcapture.Status
 }
 
 type SIPMessageResponse struct {
@@ -28,7 +26,6 @@ type SIPMessageResponse struct {
 	Timestamp  string `json:"timestamp"`
 	Direction  string `json:"direction"`
 	Role       string `json:"role"`
-	Interface  string `json:"interface,omitempty"`
 	Transport  string `json:"transport"`
 	Local      string `json:"local"`
 	Remote     string `json:"remote"`
@@ -44,7 +41,6 @@ type SIPMessageResponse struct {
 	RequestURI string `json:"request_uri,omitempty"`
 	Asserted   string `json:"asserted,omitempty"`
 	IMPI       string `json:"impi,omitempty"`
-	Size       int    `json:"size"`
 }
 
 type SIPMessageDetail struct {
@@ -62,24 +58,6 @@ type ListSIPMessagesResponse struct {
 type SIPMessageSettings struct {
 	Enabled       bool `json:"enabled"`
 	RetentionDays int  `json:"retention_days"`
-	MaxSizeGB     int  `json:"max_size_gb"`
-}
-
-type SIPMessageNode struct {
-	ID   string `json:"id"`
-	Name string `json:"name,omitempty"`
-}
-
-type SIPMessageStatus struct {
-	StoredBytes  int64  `json:"stored_bytes"`
-	Throttled    bool   `json:"throttled"`
-	DroppedTotal uint64 `json:"dropped_total"`
-}
-
-type SIPMessageSettingsResponse struct {
-	SIPMessageSettings
-	Node   SIPMessageNode   `json:"node"`
-	Status SIPMessageStatus `json:"status"`
 }
 
 type ClearSIPMessagesResponse struct {
@@ -168,7 +146,7 @@ func ClearSIPMessages(a *auth) http.Handler {
 
 func GetSIPMessageSettings(cfg Config) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeResponse(r.Context(), w, sipMessageSettings(r.Context(), cfg), http.StatusOK, cfg.Logger)
+		writeResponse(r.Context(), w, sipMessageSettings(cfg), http.StatusOK, cfg.Logger)
 	})
 }
 
@@ -184,7 +162,7 @@ func UpdateSIPMessageSettings(a *auth) http.Handler {
 		before := cfg.Settings.Get().SIPMessages
 
 		if err := cfg.Settings.UpdateSIPMessages(r.Context(), settings.SIPMessages{
-			Enabled: params.Enabled, RetentionDays: params.RetentionDays, MaxSizeGB: params.MaxSizeGB,
+			Enabled: params.Enabled, RetentionDays: params.RetentionDays,
 		}); err != nil {
 			writeSettingsError(r.Context(), w, err, "Failed to update the SIP message settings", cfg.Logger)
 			return
@@ -194,40 +172,24 @@ func UpdateSIPMessageSettings(a *auth) http.Handler {
 
 		p, _ := PrincipalFrom(r.Context())
 		a.audit(r, "update_sip_message_settings", p.Email, fmt.Sprintf(
-			"SIP message settings changed from enabled=%t retention_days=%d max_size_gb=%d to enabled=%t retention_days=%d max_size_gb=%d",
-			before.Enabled, before.RetentionDays, before.MaxSizeGB, after.Enabled, after.RetentionDays, after.MaxSizeGB))
-		writeResponse(r.Context(), w, sipMessageSettings(r.Context(), cfg), http.StatusOK, cfg.Logger)
+			"SIP message settings changed from enabled=%t retention_days=%d to enabled=%t retention_days=%d",
+			before.Enabled, before.RetentionDays, after.Enabled, after.RetentionDays))
+		writeResponse(r.Context(), w, sipMessageSettings(cfg), http.StatusOK, cfg.Logger)
 	})
 }
 
-func sipMessageSettings(ctx context.Context, cfg Config) SIPMessageSettingsResponse {
+func sipMessageSettings(cfg Config) SIPMessageSettings {
 	m := cfg.Settings.Get().SIPMessages
-	resp := SIPMessageSettingsResponse{
-		SIPMessageSettings: SIPMessageSettings{Enabled: m.Enabled, RetentionDays: m.RetentionDays, MaxSizeGB: m.MaxSizeGB},
-	}
 
-	if cfg.Cluster != nil {
-		resp.Node = SIPMessageNode{ID: cfg.Cluster.ID(), Name: cfg.Cluster.DisplayName(ctx)}
-	}
-
-	if cfg.SIPMessages != nil {
-		st := cfg.SIPMessages.RecorderStatus()
-		resp.Status.Throttled, resp.Status.DroppedTotal = st.Throttled, st.Dropped
-
-		if n, err := cfg.SIPMessages.SIPMessagesSize(ctx); err == nil {
-			resp.Status.StoredBytes = n
-		}
-	}
-
-	return resp
+	return SIPMessageSettings{Enabled: m.Enabled, RetentionDays: m.RetentionDays}
 }
 
 func sipMessageResponse(m db.SIPMessage, st settings.Settings) SIPMessageResponse {
 	resp := SIPMessageResponse{
 		ID: m.ID, Timestamp: m.Timestamp.UTC().Format(time.RFC3339Nano), Direction: string(m.Direction), Role: m.Role,
-		Interface: m.Interface, Transport: m.Transport, Local: m.Local.String(), Remote: m.Remote.String(),
+		Transport: m.Transport, Local: m.Local.String(), Remote: m.Remote.String(),
 		TrunkID: m.TrunkID, Method: m.Method, Status: m.Status, Reason: m.Reason, CallID: m.CallID, ICID: m.ICID, From: m.From,
-		To: m.To, RequestURI: m.RequestURI, Asserted: m.Asserted, IMPI: m.IMPI, Size: m.Size,
+		To: m.To, RequestURI: m.RequestURI, Asserted: m.Asserted, IMPI: m.IMPI,
 	}
 
 	if t, ok := st.Trunk(m.TrunkID); ok && m.TrunkID != "" {
@@ -242,7 +204,7 @@ func sipMessageDetail(m db.SIPMessage, st settings.Settings) SIPMessageDetail {
 }
 
 var sipMessageQuery = []string{
-	"start", "end", "call_id", "icid", "search", "method", "status", "role", "interface", "trunk", "direction",
+	"start", "end", "call_id", "search", "method", "status", "role", "direction",
 }
 
 func describeFilter(r *http.Request) string {
@@ -266,8 +228,7 @@ func describeFilter(r *http.Request) string {
 func sipMessageFilter(w http.ResponseWriter, r *http.Request, cfg Config) (db.SIPMessageFilter, bool) {
 	q := r.URL.Query()
 	f := db.SIPMessageFilter{
-		CallID: q.Get("call_id"), ICID: q.Get("icid"), Search: q.Get("search"), Method: q.Get("method"),
-		Interface: q.Get("interface"), TrunkID: q.Get("trunk"),
+		CallID: q.Get("call_id"), Search: q.Get("search"), Method: q.Get("method"),
 	}
 
 	fail := func(msg string) (db.SIPMessageFilter, bool) {

@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/ellanetworks/ims/internal/db"
-	"github.com/ellanetworks/ims/internal/sipcapture"
 )
 
 var sipT0 = time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
@@ -29,13 +28,6 @@ var sipInvite = "INVITE sip:bob@example.org SIP/2.0\r\n" +
 	"Call-ID: call-1\r\nCSeq: 1 INVITE\r\nMax-Forwards: 70\r\n" +
 	"Content-Type: multipart/mixed;boundary=b1\r\nContent-Length: " + strconv.Itoa(len(sipInviteBody)) + "\r\n\r\n" +
 	sipInviteBody
-
-type sipMessagesFake struct {
-	*db.DB
-	status sipcapture.Status
-}
-
-func (f sipMessagesFake) RecorderStatus() sipcapture.Status { return f.status }
 
 type sipMessagesAPI struct {
 	handler http.Handler
@@ -64,17 +56,17 @@ func newSIPMessagesAPI(t *testing.T) *sipMessagesAPI {
 	trunk := netip.MustParseAddrPort("203.0.113.9:5060")
 
 	invite := db.SIPMessage{
-		Timestamp: sipT0, Direction: db.SIPReceived, Role: "pcscf", Interface: "Gm", Transport: "udp", Local: local,
+		Timestamp: sipT0, Direction: db.SIPReceived, Role: "pcscf", Transport: "udp", Local: local,
 		Remote: ue, Method: "INVITE", CallID: "call-1", From: "sip:alice@example.org", To: "sip:bob@example.org",
-		RequestURI: "sip:bob@example.org", IMPI: "alice@example.org", Size: len(sipInvite), Raw: []byte(sipInvite),
+		RequestURI: "sip:bob@example.org", IMPI: "alice@example.org", Raw: []byte(sipInvite),
 	}
 	busy := db.SIPMessage{
 		Timestamp: sipT0.Add(time.Second), Direction: db.SIPSent, Role: "ibcf", Transport: "tcp", Local: local,
-		Remote: trunk, TrunkID: "trunk-1", Method: "INVITE", Status: 486, Reason: "Busy Here", CallID: "call-2", Size: 3, Raw: []byte("486"),
+		Remote: trunk, TrunkID: "trunk-1", Method: "INVITE", Status: 486, Reason: "Busy Here", CallID: "call-2", Raw: []byte("486"),
 	}
 	options := db.SIPMessage{
 		Timestamp: sipT0.Add(2 * time.Second), Direction: db.SIPSent, Role: "ibcf", Transport: "tcp", Local: local,
-		Remote: trunk, TrunkID: "trunk-1", Method: "OPTIONS", CallID: "call-3", Size: 3, Raw: []byte("OPT"),
+		Remote: trunk, TrunkID: "trunk-1", Method: "OPTIONS", CallID: "call-3", Raw: []byte("OPT"),
 	}
 
 	if err := d.InsertSIPMessages(t.Context(), []db.SIPMessage{invite, busy, options}); err != nil {
@@ -93,7 +85,7 @@ func newSIPMessagesAPI(t *testing.T) *sipMessagesAPI {
 
 	a.handler = testHandler(t, Config{
 		Settings:    newFakeSettings(),
-		SIPMessages: sipMessagesFake{DB: d, status: sipcapture.Status{Throttled: true, Dropped: 7}},
+		SIPMessages: d,
 		Logger:      slog.New(slog.NewJSONHandler(&a.logs, nil)),
 	})
 
@@ -146,8 +138,7 @@ func TestListSIPMessages(t *testing.T) {
 		{"?status=486", []int64{busy}, 1},
 		{"?status=487", nil, 0},
 		{"?role=ibcf", []int64{options, busy}, 2},
-		{"?interface=Gm", []int64{invite}, 1},
-		{"?trunk=trunk-1&direction=sent", []int64{options, busy}, 2},
+		{"?role=ibcf&direction=sent", []int64{options, busy}, 2},
 		{"?direction=received", []int64{invite}, 1},
 		{
 			"?start=" + sipT0.Add(time.Second).Format(time.RFC3339) + "&end=" + sipT0.Add(2*time.Second).Format(time.RFC3339),
@@ -224,7 +215,7 @@ func TestGetSIPMessage(t *testing.T) {
 	}
 
 	d := decodeResult[SIPMessageDetail](t, body)
-	if d.Raw != sipInvite || d.Interface != "Gm" || d.Timestamp != "2026-12-07T12:00:00Z" || d.Remote != "10.45.0.3:5060" {
+	if d.Raw != sipInvite || d.IMPI != "alice@example.org" || d.Timestamp != "2026-12-07T12:00:00Z" || d.Remote != "10.45.0.3:5060" {
 		t.Errorf("detail = %+v", d)
 	}
 
@@ -269,33 +260,31 @@ func TestSIPMessageSettings(t *testing.T) {
 		t.Fatalf("GET = %d %s", code, body)
 	}
 
-	got := decodeResult[SIPMessageSettingsResponse](t, body)
-	if got.SIPMessageSettings != (SIPMessageSettings{Enabled: true, RetentionDays: 1, MaxSizeGB: 10}) ||
-		!got.Status.Throttled || got.Status.DroppedTotal != 7 || got.Status.StoredBytes <= 0 {
+	if got := decodeResult[SIPMessageSettings](t, body); got != (SIPMessageSettings{Enabled: true, RetentionDays: 1}) {
 		t.Errorf("GET = %+v", got)
 	}
 
 	code, body = a.serve(t, http.MethodPut, "/api/v1/sip-messages/settings",
-		`{"enabled": false, "retention_days": 7, "max_size_gb": 20}`)
+		`{"enabled": false, "retention_days": 7}`)
 	if code != http.StatusOK {
 		t.Fatalf("PUT = %d %s", code, body)
 	}
 
-	got = decodeResult[SIPMessageSettingsResponse](t, body)
-	if got.SIPMessageSettings != (SIPMessageSettings{Enabled: false, RetentionDays: 7, MaxSizeGB: 20}) {
-		t.Errorf("PUT = %+v", got.SIPMessageSettings)
+	if got := decodeResult[SIPMessageSettings](t, body); got != (SIPMessageSettings{Enabled: false, RetentionDays: 7}) {
+		t.Errorf("PUT = %+v", got)
 	}
 
-	want := "admin@example.com: SIP message settings changed from enabled=true retention_days=1 max_size_gb=10 " +
-		"to enabled=false retention_days=7 max_size_gb=20"
+	want := "admin@example.com: SIP message settings changed from enabled=true retention_days=1 " +
+		"to enabled=false retention_days=7"
 	if events := a.audits(t, "update_sip_message_settings"); len(events) != 1 || events[0] != want {
 		t.Errorf("audit events = %q", events)
 	}
 
 	for body, want := range map[string]string{
-		`{"enabled": true, "retention_days": 0, "max_size_gb": 10}`:        "SIP message retention must be 1 to 365 days",
-		`{"enabled": true, "retention_days": 1, "max_size_gb": 1001}`:      "",
-		`{"enabled": true, "retention_days": 1, "max_size_gb": 1, "x": 1}`: "",
+		`{"enabled": true, "retention_days": 0}`:                    "SIP message retention must be 1 to 365 days",
+		`{"enabled": true, "retention_days": 366}`:                  "SIP message retention must be 1 to 365 days",
+		`{"enabled": true, "retention_days": 1, "x": 1}`:            "",
+		`{"enabled": true, "retention_days": 1, "max_size_gb": 10}`: "",
 	} {
 		code, resp := a.serve(t, http.MethodPut, "/api/v1/sip-messages/settings", body)
 		if code != http.StatusBadRequest || (want != "" && decodeError(t, resp) != want) {

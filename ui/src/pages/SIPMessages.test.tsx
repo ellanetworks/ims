@@ -10,7 +10,6 @@ const invite: SIPMessage = {
   timestamp: "2026-12-07T12:00:00.123Z",
   direction: "received",
   role: "pcscf",
-  interface: "Gm",
   transport: "udp",
   local: "10.0.0.5:5060",
   remote: "10.45.0.3:5060",
@@ -21,7 +20,6 @@ const invite: SIPMessage = {
   to: "tel:+15551230002",
   request_uri: "tel:+15551230002",
   impi: "001010000000001@ims.mnc001.mcc001.3gppnetwork.org",
-  size: 812,
 };
 
 const busy: SIPMessage = {
@@ -38,7 +36,6 @@ const busy: SIPMessage = {
   status: 486,
   reason: "Busy Here",
   call_id: "call-2",
-  size: 402,
 };
 
 const detail: SIPMessageDetail = {
@@ -75,13 +72,6 @@ const serve = () => {
             result: {
               enabled: true,
               retention_days: 1,
-              max_size_gb: 10,
-              node: { id: "n1", name: "ims-1" },
-              status: {
-                stored_bytes: 1536,
-                throttled: false,
-                dropped_total: 0,
-              },
             },
           }),
       }),

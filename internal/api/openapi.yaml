@@ -978,11 +978,6 @@ paths:
           description: Exact Call-ID.
           schema:
             type: string
-        - name: icid
-          in: query
-          description: Exact IMS charging identifier.
-          schema:
-            type: string
         - name: search
           in: query
           description: Substring of the Call-ID, the private identity, the From, To or Request-URI, or the asserted identity.
@@ -1004,16 +999,6 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/SIPMessageRole"
-        - name: interface
-          in: query
-          description: Reference point, such as Gm.
-          schema:
-            type: string
-        - name: trunk
-          in: query
-          description: ID of the SIP trunk.
-          schema:
-            type: string
         - name: direction
           in: query
           schema:
@@ -1111,7 +1096,7 @@ paths:
     get:
       tags: [SIP messages]
       operationId: getSIPMessageSettings
-      summary: Get the SIP message capture settings and the state of this node
+      summary: Get the SIP message capture settings
       responses:
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -4685,7 +4670,7 @@ components:
 
     SIPMessage:
       type: object
-      required: [id, timestamp, direction, role, transport, local, remote, method, call_id, size]
+      required: [id, timestamp, direction, role, transport, local, remote, method, call_id]
       properties:
         id:
           type: integer
@@ -4696,10 +4681,6 @@ components:
           $ref: "#/components/schemas/SIPMessageDirection"
         role:
           $ref: "#/components/schemas/SIPMessageRole"
-        interface:
-          type: string
-          description: Reference point the message crossed. Absent when it is not known.
-          examples: [Gm]
         transport:
           type: string
           enum: [udp, tcp, tls]
@@ -4740,9 +4721,6 @@ components:
         impi:
           type: string
           description: Private identity from the Authorization or Proxy-Authorization header.
-        size:
-          type: integer
-          description: Size of the message in bytes.
 
     SIPMessageDetail:
       allOf:
@@ -4761,7 +4739,7 @@ components:
 
     SIPMessageSettingsFields:
       type: object
-      required: [enabled, retention_days, max_size_gb]
+      required: [enabled, retention_days]
       properties:
         enabled:
           type: boolean
@@ -4769,40 +4747,12 @@ components:
           type: integer
           minimum: 1
           maximum: 365
-        max_size_gb:
-          type: integer
-          minimum: 1
-          maximum: 1000
-          description: Most space the messages may take on each node, in GiB.
 
     SIPMessageSettingsResult:
       type: object
       properties:
         result:
-          allOf:
-            - $ref: "#/components/schemas/SIPMessageSettingsFields"
-            - type: object
-              required: [node, status]
-              properties:
-                node:
-                  type: object
-                  required: [id]
-                  properties:
-                    id:
-                      type: string
-                    name:
-                      type: string
-                status:
-                  type: object
-                  required: [stored_bytes, throttled, dropped_total]
-                  properties:
-                    stored_bytes:
-                      type: integer
-                    throttled:
-                      type: boolean
-                      description: Messages were dropped in the last interval because capture could not keep up.
-                    dropped_total:
-                      type: integer
+          $ref: "#/components/schemas/SIPMessageSettingsFields"
 
     IPSMGWFields:
       type: object

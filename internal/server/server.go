@@ -508,7 +508,7 @@ func (s *Server) finish(ctx context.Context) error {
 	apiCfg.Registrations = view
 	apiCfg.Policy = view
 	apiCfg.CallRecords = database
-	apiCfg.SIPMessages = sipMessagesView{database, s.sipMessages}
+	apiCfg.SIPMessages = database
 	apiCfg.SIPTrunks = s.trunkStates()
 	apiCfg.OIDC = oidcLive
 	apiCfg.JWTSecret = secrets.jwt
@@ -1100,13 +1100,4 @@ func (s *Server) trunkOf(f sip.Flow) string {
 	}
 
 	return c.sip.ibcf.TrunkID(f)
-}
-
-type sipMessagesView struct {
-	*db.DB
-	recorder *sipcapture.Recorder
-}
-
-func (v sipMessagesView) RecorderStatus() sipcapture.Status {
-	return v.recorder.Status()
 }

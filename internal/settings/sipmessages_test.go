@@ -12,11 +12,9 @@ func TestSIPMessagesValidate(t *testing.T) {
 		valid bool
 	}{
 		{DefaultSIPMessages(), true},
-		{SIPMessages{Enabled: false, RetentionDays: 365, MaxSizeGB: 1000}, true},
-		{SIPMessages{RetentionDays: 0, MaxSizeGB: 10}, false},
-		{SIPMessages{RetentionDays: 366, MaxSizeGB: 10}, false},
-		{SIPMessages{RetentionDays: 1, MaxSizeGB: 0}, false},
-		{SIPMessages{RetentionDays: 1, MaxSizeGB: 1001}, false},
+		{SIPMessages{Enabled: false, RetentionDays: 365}, true},
+		{SIPMessages{RetentionDays: 0}, false},
+		{SIPMessages{RetentionDays: 366}, false},
 	} {
 		err := tc.m.Validate()
 		if (err == nil) != tc.valid || (err != nil && !errors.Is(err, ErrInvalid)) {
@@ -27,7 +25,7 @@ func TestSIPMessagesValidate(t *testing.T) {
 
 func TestSIPMessagesDefaults(t *testing.T) {
 	d := DefaultSIPMessages()
-	if !d.Enabled || d.Retention() != 24*time.Hour || d.MaxBytes() != 10<<30 {
-		t.Errorf("defaults = %+v, retention %v, max %d", d, d.Retention(), d.MaxBytes())
+	if !d.Enabled || d.Retention() != 24*time.Hour {
+		t.Errorf("defaults = %+v, retention %v", d, d.Retention())
 	}
 }

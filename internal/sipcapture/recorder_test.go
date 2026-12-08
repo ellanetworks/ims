@@ -11,6 +11,7 @@ import (
 	"github.com/ellanetworks/ims/internal/db"
 	"github.com/ellanetworks/ims/internal/settings"
 	"github.com/ellanetworks/ims/sip"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 type fakeStore struct {
@@ -124,16 +125,16 @@ func TestRecordsBoundaryMessages(t *testing.T) {
 	}
 
 	reg := got[0]
-	if reg.Role != RolePCSCF || reg.Interface != "Gm" || reg.Direction != db.SIPReceived || reg.Transport != "udp" ||
+	if reg.Role != RolePCSCF || reg.Direction != db.SIPReceived || reg.Transport != "udp" ||
 		reg.Method != "REGISTER" || reg.Status != 0 || reg.CallID != "reg1" || reg.ICID != "abc123" ||
 		reg.IMPI != "alice@ims.example.org" || reg.From != "sip:alice@ims.example.org" ||
 		reg.RequestURI != "sip:ims.example.org" || reg.Remote != ue || !reg.Timestamp.Equal(t0) ||
-		string(reg.Raw) != register || reg.Size != len(register) {
+		string(reg.Raw) != register {
 		t.Errorf("REGISTER recorded as %+v", reg)
 	}
 
 	res := got[1]
-	if res.Role != RoleIBCF || res.Interface != "" || res.Direction != db.SIPSent || res.Transport != "tcp" ||
+	if res.Role != RoleIBCF || res.Direction != db.SIPSent || res.Transport != "tcp" ||
 		res.Method != "INVITE" || res.Status != 180 || res.Reason != "Ringing" || res.TrunkID != "trunk-a" || res.Asserted != "tel:+15145550100" ||
 		res.To != "tel:+15145550100" || res.IMPI != "" {
 		t.Errorf("180 recorded as %+v", res)
@@ -160,7 +161,7 @@ func TestSkipsInternalAndUnknown(t *testing.T) {
 func TestDisabled(t *testing.T) {
 	store := &fakeStore{}
 	r := newRecorder(t, store, 16)
-	r.Apply(settings.SIPMessages{Enabled: false, RetentionDays: 1, MaxSizeGB: 1})
+	r.Apply(settings.SIPMessages{Enabled: false, RetentionDays: 1})
 	stop := run(t, r)
 
 	r.Capture(RolePCSCF, sip.Flow{Transport: sip.UDP, Local: pcscf, Remote: ue}, false, []byte(register))
@@ -171,36 +172,23 @@ func TestDisabled(t *testing.T) {
 	}
 }
 
-func TestThrottled(t *testing.T) {
-	store := &fakeStore{}
-	r := newRecorder(t, store, 1)
+func TestDropsWhenFull(t *testing.T) {
+	r := newRecorder(t, &fakeStore{}, 1)
 
 	f := sip.Flow{Transport: sip.UDP, Local: pcscf, Remote: ue}
 	for range 3 {
 		r.Capture(RolePCSCF, f, false, []byte(register))
 	}
 
-	if s := r.Status(); !s.Throttled || s.Dropped != 2 {
-		t.Fatalf("status = %+v, want throttled with 2 dropped", s)
-	}
-
-	r.settle()
-
-	if !r.Status().Throttled {
-		t.Fatal("throttle cleared in the interval that dropped")
-	}
-
-	r.settle()
-
-	if s := r.Status(); s.Throttled || s.Dropped != 2 {
-		t.Errorf("status = %+v, want no longer throttled after a quiet interval", s)
+	if n := testutil.ToFloat64(r.metrics.dropped); n != 2 {
+		t.Errorf("dropped = %v, want 2", n)
 	}
 }
 
 func TestPrunesWithLimits(t *testing.T) {
 	store := &fakeStore{pruned: make(chan struct{}, 1)}
 	r := newRecorder(t, store, 16)
-	r.Apply(settings.SIPMessages{Enabled: true, RetentionDays: 3, MaxSizeGB: 2})
+	r.Apply(settings.SIPMessages{Enabled: true, RetentionDays: 3})
 	stop := run(t, r)
 
 	<-store.pruned
@@ -209,8 +197,8 @@ func TestPrunesWithLimits(t *testing.T) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 
-	if !store.before.Equal(t0.Add(-72*time.Hour)) || store.maxBytes != 2<<30 {
-		t.Errorf("pruned before %v with %d bytes, want 3 days and 2 GiB", store.before, store.maxBytes)
+	if !store.before.Equal(t0.Add(-72*time.Hour)) || store.maxBytes != DefaultMaxBytes {
+		t.Errorf("pruned before %v with %d bytes, want 3 days and 10 GiB", store.before, store.maxBytes)
 	}
 }
 
@@ -225,7 +213,7 @@ func TestCaptureDoesNotAllocateWhenSkipped(t *testing.T) {
 		t.Errorf("internal message: %v allocations, want 0", n)
 	}
 
-	r.Apply(settings.SIPMessages{Enabled: false, RetentionDays: 1, MaxSizeGB: 1})
+	r.Apply(settings.SIPMessages{Enabled: false, RetentionDays: 1})
 
 	external := sip.Flow{Transport: sip.UDP, Local: pcscf, Remote: ue}
 
@@ -250,7 +238,7 @@ func TestFirstPruneUsesStoredSettings(t *testing.T) {
 			return settings.DefaultSIPMessages()
 		},
 	})
-	stored.Store(&settings.SIPMessages{Enabled: true, RetentionDays: 30, MaxSizeGB: 100})
+	stored.Store(&settings.SIPMessages{Enabled: true, RetentionDays: 30})
 
 	stop := run(t, r)
 
@@ -260,7 +248,7 @@ func TestFirstPruneUsesStoredSettings(t *testing.T) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 
-	if !store.before.Equal(t0.Add(-30*24*time.Hour)) || store.maxBytes != 100<<30 {
-		t.Errorf("first prune before %v with %d bytes, want 30 days and 100 GiB", store.before, store.maxBytes)
+	if !store.before.Equal(t0.Add(-30 * 24 * time.Hour)) {
+		t.Errorf("first prune before %v, want 30 days", store.before)
 	}
 }

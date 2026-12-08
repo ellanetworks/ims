@@ -19,7 +19,7 @@ func TestSIPMessageSettings(t *testing.T) {
 		t.Fatalf("SIP messages = %+v, want the defaults %+v", got.SIPMessages, settings.DefaultSIPMessages())
 	}
 
-	want := settings.SIPMessages{Enabled: false, RetentionDays: 7, MaxSizeGB: 50}
+	want := settings.SIPMessages{Enabled: false, RetentionDays: 7}
 	if err := d.UpdateSIPMessages(t.Context(), want); err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestSIPMessageSettingsBeforeMigration(t *testing.T) {
 		t.Fatalf("SIP messages = %+v, want the defaults", got.SIPMessages)
 	}
 
-	m := settings.SIPMessages{Enabled: false, RetentionDays: 2, MaxSizeGB: 10}
+	m := settings.SIPMessages{Enabled: false, RetentionDays: 2}
 	if err := d.UpdateSIPMessages(t.Context(), m); !errors.Is(err, ErrUpgradePending) {
 		t.Fatalf("UpdateSIPMessages at schema %d = %v, want ErrUpgradePending", d.Schema(), err)
 	}

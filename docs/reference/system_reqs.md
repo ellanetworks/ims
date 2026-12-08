@@ -10,7 +10,7 @@ Ella IMS runs on Linux. It supports **amd64** and **arm64** architectures.
 |------------|-------------|-------------|
 | **CPU** | 2 cores | 16 cores |
 | **Memory** | 4 GB RAM | 16 GB RAM |
-| **Disk** | SSD, 3,000 write IOPS | SSD, 3,000 write IOPS |
+| **Disk** | SSD, 3,000 write IOPS, 11 GB free for SIP messages | SSD, 3,000 write IOPS, 11 GB free for SIP messages |
 | **Operating System** | Ubuntu 26.04 LTS | Ubuntu 26.04 LTS |
 | **Kernel** | IPsec: `xfrm_user`, `esp4`, `esp6` for IPv6, and `authenc`. SCTP, for Diameter peers over SCTP. | IPsec: `xfrm_user`, `esp4`, `esp6` for IPv6, and `authenc`. SCTP, for Diameter peers over SCTP. |
 | **Network** | Incoming traffic processed on all CPUs | Incoming traffic processed on all CPUs |

@@ -487,10 +487,9 @@ var migrations = []string{
 	`CREATE TABLE sip_message_settings (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
-		retention_days INTEGER NOT NULL CHECK (retention_days BETWEEN 1 AND 365),
-		max_size_gb INTEGER NOT NULL CHECK (max_size_gb BETWEEN 1 AND 1000)
+		retention_days INTEGER NOT NULL CHECK (retention_days BETWEEN 1 AND 365)
 	);
-	INSERT INTO sip_message_settings VALUES (1, 1, 1, 10);`,
+	INSERT INTO sip_message_settings VALUES (1, 1, 1);`,
 }
 
 var localMigrations = []string{
