@@ -12,14 +12,19 @@ description: An IP Multimedia Subsystem for private 4G and 5G networks - easy to
 
 ## Key features
 
-- **Voice and video calls** over 4G (VoLTE) and 5G (VoNR).
-- **SIP trunks**: connect your private network to the public phone network.
-- **SIM-based authentication** with your existing HSS (IMS-AKA over Cx), and IPsec between phones and the IMS.
-- **Voice QoS** from the 4G or 5G core: PCRF over Rx, or PCF over N5 with optional mutual TLS.
-- **Application Servers**: connect voicemail, conferencing, supplementary services and other services, routed per subscriber by your HSS (iFCs over ISC).
-- **Push-to-talk**: a built-in MCPTT server for group calls with floor control, and an Android client.
-- **Call records**: who called whom, when, for how long, and how the call ended.
-- **Easy to operate**: a single binary with an embedded database, a web UI, an HTTP API, and Prometheus metrics.
+- **Voice and Video over 4G and 5G**: Ella IMS follows 3GPP standards for VoLTE and VoNR calls. It has been validated with Ella Core, Open5GS and commercial phones.
+- **SIP Trunks**: Connect your private network to the public phone network.
+- **Emergency Calls**: Route emergency calls to a Public Safety Answering Point (PSAP) over an emergency SIP trunk, with the location of the caller's cell.
+- **SMS over IP**: A built-in IP-SM-GW lets phones send and receive SMS over IMS through your SMSC, such as Ella SMSC.
+- **SIM-Based Security**: Phones authenticate with their SIM against your existing HSS (IMS-AKA over Cx), and their signalling is protected by IPsec.
+- **Voice QoS**: Request QoS for calls from the 4G or 5G core: PCRF over Rx, or PCF over N5 with optional mutual TLS.
+- **Application Servers**: Connect voicemail, conferencing, supplementary services and other value-added services, routed per subscriber by your HSS (iFCs over ISC).
+- **Push-to-Talk**: A built-in MCPTT server for group calls with floor control, and an Android client.
+- **Call Visibility**: Call records show who called whom, when, for how long and how the call ended. SIP messages at the IMS boundary are captured for troubleshooting.
+- **Scalable**: Serve up to 50,000 registered subscribers on a single node.
+- **Highly Available**: Deploy Ella IMS as a high-availability cluster to ensure continuous operation with failover capabilities.
+- **Single Sign-On**: Users log in through an identity provider, such as Google, Microsoft or Okta, over OpenID Connect.
+- **Easy to Operate**: A single binary with an embedded database, a web UI and a RESTful API. Monitor your IMS with logs, metrics (Prometheus), traces (OTel) and profiles, keep track of who did what with audit logs, and back up and restore your data. Install with snap, Docker or Kubernetes.
 
 ## In this documentation
 
