@@ -5,7 +5,7 @@ import Calls, { CALLS_REFRESH_MS } from "@/pages/Calls";
 import type { CallRecord } from "@/queries/callRecords";
 import { callRecord } from "@/test/fixtures";
 import { formatRecentTimestamp } from "@/utils/dates";
-import { json, renderWithClient, stubApi } from "@/test/render";
+import { json, readOnlyAuth, renderWithClient, stubApi } from "@/test/render";
 
 const TRUNK_ID = "0199a4d2-7c1e-7b3a-9f00-000000000001";
 
@@ -427,5 +427,25 @@ describe("Calls", () => {
       ),
     );
     expect(puts).toEqual([{ days: 30, emergency_days: 365 }]);
+  });
+
+  it("links to the SIP messages for those who may read them", async () => {
+    serve([answered]);
+
+    const { unmount } = renderCalls();
+    expect(
+      await screen.findByRole("link", { name: "SIP Messages" }),
+    ).toHaveAttribute("href", "/calls/sip-messages");
+    unmount();
+
+    serve([answered]);
+    renderWithClient(
+      <MemoryRouter initialEntries={["/calls"]}>
+        <Calls />
+      </MemoryRouter>,
+      readOnlyAuth,
+    );
+    await screen.findByText(shown(answered));
+    expect(screen.queryByRole("link", { name: "SIP Messages" })).toBeNull();
   });
 });

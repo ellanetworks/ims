@@ -33,6 +33,10 @@ export type Permission =
   | "call_record:read"
   | "call_record:read_retention"
   | "call_record:update_retention"
+  | "sip_message:read"
+  | "sip_message:read_settings"
+  | "sip_message:update_settings"
+  | "sip_message:clear"
   | "ip_sm_gw:read"
   | "ip_sm_gw:update"
   | "emergency:read"
@@ -54,6 +58,7 @@ const readPermissions: Permission[] = [
   "registration:read",
   "call_record:read",
   "call_record:read_retention",
+  "sip_message:read_settings",
   "ip_sm_gw:read",
   "emergency:read",
   "mcptt:read",
@@ -80,6 +85,9 @@ const permissions: Record<RoleID, Permission[]> = {
     "oidc:read",
     "oidc:update",
     "cluster:manage",
+    "sip_message:read",
+    "sip_message:update_settings",
+    "sip_message:clear",
   ],
   [RoleID.ReadOnly]: readPermissions,
   [RoleID.NetworkManager]: [...readPermissions, ...operatePermissions],

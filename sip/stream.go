@@ -42,6 +42,8 @@ type StreamReader struct {
 	r       *bufio.Reader
 	maxSize int
 	head    []byte
+	body    []byte
+	raw     []byte
 
 	crlfs int
 
@@ -77,6 +79,7 @@ func (s *StreamReader) Next() (Message, Keepalive, error) {
 	}
 
 	s.crlfs = 0
+	s.body = nil
 
 	if s.start != nil {
 		s.start()
@@ -119,7 +122,15 @@ func (s *StreamReader) Next() (Message, Keepalive, error) {
 
 	setMessageBody(msg, body)
 
+	s.body = body
+
 	return msg, KeepaliveNone, nil
+}
+
+func (s *StreamReader) Raw() []byte {
+	s.raw = append(append(s.raw[:0], s.head...), s.body...)
+
+	return s.raw
 }
 
 func (s *StreamReader) skipCRLF() (int, error) {

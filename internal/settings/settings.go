@@ -23,6 +23,7 @@ type Settings struct {
 	Routes      []Route
 	Policy      Policy
 	CallRecords CallRecords
+	SIPMessages SIPMessages
 	IPSMGW      IPSMGW
 	SMSRoutes   []SMSRoute
 	Trunks      []Trunk
@@ -223,6 +224,10 @@ func (s Settings) Validate() error {
 		return err
 	}
 
+	if err := s.SIPMessages.Validate(); err != nil {
+		return err
+	}
+
 	if err := s.IPSMGW.Validate(); err != nil {
 		return err
 	}
@@ -300,6 +305,7 @@ type Store interface {
 	UpdateRoute(ctx context.Context, r Route) error
 	UpdatePolicy(ctx context.Context, p Policy) error
 	UpdateCallRecords(ctx context.Context, c CallRecords) error
+	UpdateSIPMessages(ctx context.Context, m SIPMessages) error
 	UpdateIPSMGW(ctx context.Context, g IPSMGW) error
 	CreateSMSRoute(ctx context.Context, r SMSRoute) error
 	UpdateSMSRoute(ctx context.Context, r SMSRoute) error
@@ -493,6 +499,13 @@ func (l *Live) UpdateCallRecords(ctx context.Context, c CallRecords) error {
 		next.CallRecords = c
 		return nil
 	}, func() error { return l.store.UpdateCallRecords(ctx, c) })
+}
+
+func (l *Live) UpdateSIPMessages(ctx context.Context, m SIPMessages) error {
+	return l.change(ctx, func(next *Settings) error {
+		next.SIPMessages = m
+		return nil
+	}, func() error { return l.store.UpdateSIPMessages(ctx, m) })
 }
 
 func (l *Live) CreateTrunk(ctx context.Context, t Trunk) (Trunk, error) {

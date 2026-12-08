@@ -1042,6 +1042,113 @@ func TestTrace(t *testing.T) {
 	}
 }
 
+type captured struct {
+	flow sip.Flow
+	sent bool
+	raw  string
+}
+
+func newCapture(t *testing.T) (*transport.Transport, *siptest.Recorder, chan captured) {
+	t.Helper()
+
+	seen := make(chan captured, 8)
+
+	tr, rec := siptest.NewTransport(t, transport.Config{Capture: func(f sip.Flow, sent bool, raw []byte) {
+		seen <- captured{f, sent, string(raw)}
+	}})
+
+	return tr, rec, seen
+}
+
+func message(callID, body string) string {
+	return "MESSAGE sip:a@127.0.0.1 SIP/2.0\r\nVia:  SIP/2.0/TCP 127.0.0.1:1;branch=z9hG4bK" + callID + "\r\n" +
+		"From: <sip:a@b>;tag=1\r\nTo: <sip:a@b>\r\ni: " + callID + "\r\nCSeq: 1 MESSAGE\r\nMax-Forwards: 70\r\n" +
+		"Content-Type: text/plain\r\nContent-Length: " + strconv.Itoa(len(body)) + "\r\n\r\n" + body
+}
+
+func TestCaptureUDP(t *testing.T) {
+	tr, rec, seen := newCapture(t)
+	local := siptest.Listen(t, tr, lo)
+	u := siptest.NewSocket(t, netip.AddrPortFrom(lo, 0))
+
+	wire := strings.Replace(message("u1", "hello"), "TCP 127.0.0.1:1;", "UDP 127.0.0.1:1;rport;", 1)
+	u.SendRaw(sip.UDP, local, []byte(wire))
+
+	got := rec.NextRequest()
+	if err := tr.Send(t.Context(), sip.NewResponse(got, 200, "")); err != nil {
+		t.Fatal(err)
+	}
+
+	res, _ := u.RecvResponse()
+
+	if c := <-seen; c.sent || c.raw != wire || c.flow.Remote != u.Addr() || c.flow.Local != local || c.flow.Transport != sip.UDP {
+		t.Errorf("captured %+v, want the MESSAGE received from %s as sent on the wire", c, u.Addr())
+	}
+
+	if c := <-seen; !c.sent || c.raw != string(res.Bytes()) || c.flow.Remote != u.Addr() {
+		t.Errorf("captured %+v, want the 200 sent to %s", c, u.Addr())
+	}
+}
+
+func TestCaptureTCP(t *testing.T) {
+	tr, rec, seen := newCapture(t)
+	local := siptest.Listen(t, tr, lo)
+	c := dialTCP(t, local)
+
+	first, second := message("t1", "with a body"), message("t2", "")
+	if _, err := c.Write([]byte("\r\n\r\n" + first + second)); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{first, second} {
+		rec.NextRequest()
+
+		if got := <-seen; got.sent || got.raw != want || got.flow.Transport != sip.TCP || got.flow.Local != local {
+			t.Errorf("captured %+v, want %q received over TCP", got, want)
+		}
+	}
+}
+
+func TestCaptureTCPSent(t *testing.T) {
+	tr, rec, seen := newCapture(t)
+	local := siptest.Listen(t, tr, lo)
+	c := dialTCP(t, local)
+
+	if _, err := c.Write([]byte(message("t3", ""))); err != nil {
+		t.Fatal(err)
+	}
+
+	got := rec.NextRequest()
+
+	<-seen
+
+	res := sip.NewResponse(got, 202, "")
+	if err := tr.Send(t.Context(), res); err != nil {
+		t.Fatal(err)
+	}
+
+	r := bufio.NewReader(c)
+
+	var wire strings.Builder
+
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		wire.WriteString(line)
+
+		if line == "\r\n" {
+			break
+		}
+	}
+
+	if s := <-seen; !s.sent || s.raw != wire.String() || s.flow.Transport != sip.TCP {
+		t.Errorf("captured %+v, want the 202 as written on the connection %q", s, wire.String())
+	}
+}
+
 func TestSockets(t *testing.T) {
 	tr, _ := siptest.NewTransport(t, transport.Config{})
 	local := siptest.Listen(t, tr, lo)

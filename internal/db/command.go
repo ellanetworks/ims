@@ -82,6 +82,7 @@ const (
 	cmdDeleteEmergencyRoute
 	cmdPutCellLocation
 	cmdDeleteCellLocation
+	cmdUpdateSIPMessages
 )
 
 const entryBatch uint16 = 1

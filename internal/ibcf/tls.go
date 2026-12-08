@@ -140,6 +140,12 @@ func (b *IBCF) trunkByID(id string) (settings.Trunk, bool) {
 	return b.cfg.Settings().Trunk(id)
 }
 
+func (b *IBCF) TrunkID(f sip.Flow) string {
+	t, _ := b.trunkFor(f)
+
+	return t.ID
+}
+
 func (b *IBCF) trunkFor(f sip.Flow) (settings.Trunk, bool) {
 	if t, ok := b.trunkOf(f.Remote.Addr()); ok {
 		return t, true

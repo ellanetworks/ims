@@ -92,6 +92,10 @@ func getSettings(ctx context.Context, q querier, schema int) (_ settings.Setting
 		return settings.Settings{}, err
 	}
 
+	if s.SIPMessages, err = sipMessageSettings(ctx, q, schema); err != nil {
+		return settings.Settings{}, err
+	}
+
 	return s, nil
 }
 

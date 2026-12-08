@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   Box,
+  Button,
   Checkbox,
   Chip,
   FormControl,
@@ -19,6 +20,7 @@ import {
 import { Edit as EditIcon } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useQuery } from "@tanstack/react-query";
+import { Link as RouterLink } from "react-router-dom";
 import CallOutcomeChip from "@/components/CallOutcomeChip";
 import CallRecordDrawer from "@/components/CallRecordDrawer";
 import EditRetentionDialog from "@/components/EditRetentionDialog";
@@ -245,6 +247,17 @@ export default function Calls() {
         title="Calls"
         count={data?.total_count}
         description="Calls to and from phones registered with this IMS."
+        action={
+          auth.can("sip_message:read") && (
+            <Button
+              component={RouterLink}
+              to="/calls/sip-messages"
+              variant="outlined"
+            >
+              SIP Messages
+            </Button>
+          )
+        }
       />
       <Stack
         direction={{ xs: "column", sm: "row" }}

@@ -92,6 +92,10 @@ const (
 	PermReadCallRecords           Permission = "call_record:read"
 	PermReadCallRecordRetention   Permission = "call_record:read_retention"
 	PermUpdateCallRecordRetention Permission = "call_record:update_retention"
+	PermReadSIPMessages           Permission = "sip_message:read"
+	PermReadSIPMessageSettings    Permission = "sip_message:read_settings"
+	PermUpdateSIPMessageSettings  Permission = "sip_message:update_settings"
+	PermClearSIPMessages          Permission = "sip_message:clear"
 	PermReadIPSMGW                Permission = "ip_sm_gw:read"
 	PermUpdateIPSMGW              Permission = "ip_sm_gw:update"
 	PermReadEmergency             Permission = "emergency:read"
@@ -111,7 +115,7 @@ const (
 var readPermissions = []Permission{
 	PermReadOperator, PermReadDiameter, PermReadPolicy, PermReadSIP, PermReadSIPTrunks, PermReadRegistrations,
 	PermReadCallRecords, PermReadCallRecordRetention, PermReadIPSMGW, PermReadEmergency, PermReadMCPTT, PermReadCluster,
-	PermSelf,
+	PermReadSIPMessageSettings, PermSelf,
 }
 
 var operatePermissions = []Permission{
@@ -120,7 +124,10 @@ var operatePermissions = []Permission{
 }
 
 var permissions = map[db.Role][]Permission{
-	db.RoleAdmin:          slices.Concat(readPermissions, operatePermissions, []Permission{PermManageUsers, PermReadProfiles, PermReadOIDC, PermUpdateOIDC, PermBackup, PermManageCluster}),
+	db.RoleAdmin: slices.Concat(readPermissions, operatePermissions, []Permission{
+		PermManageUsers, PermReadProfiles, PermReadOIDC, PermUpdateOIDC, PermBackup, PermManageCluster,
+		PermReadSIPMessages, PermUpdateSIPMessageSettings, PermClearSIPMessages,
+	}),
 	db.RoleReadOnly:       readPermissions,
 	db.RoleNetworkManager: slices.Concat(readPermissions, operatePermissions),
 }

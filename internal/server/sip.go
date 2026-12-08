@@ -29,6 +29,7 @@ import (
 	"github.com/ellanetworks/ims/internal/pcscf"
 	"github.com/ellanetworks/ims/internal/scscf"
 	"github.com/ellanetworks/ims/internal/settings"
+	"github.com/ellanetworks/ims/internal/sipcapture"
 	"github.com/ellanetworks/ims/internal/trgw"
 	"github.com/ellanetworks/ims/internal/trust"
 	"github.com/ellanetworks/ims/sip"
@@ -100,7 +101,7 @@ func startSIP(ctx context.Context, cfg config.Config, st settings.Settings, live
 	changed func() <-chan struct{}, states settings.TrunkStates,
 	numbering func() scscf.Numbering,
 	tm timers, node *diameter.Node, rlm *realms, cxh *cxHandler,
-	rxh *rxHandler, pf *policyFunction, database *db.DB, records *callrecords.Recorder, m *metrics,
+	rxh *rxHandler, pf *policyFunction, database *db.DB, records *callrecords.Recorder, messages *sipcapture.Recorder, m *metrics,
 	kernel pcscf.Kernel, refusing func() bool, failed func(local netip.AddrPort, err error), ases builtinASs,
 	peers *peerDirectory, tp trace.TracerProvider, logger *slog.Logger,
 ) (*sipServer, error) {
@@ -134,6 +135,9 @@ func startSIP(ctx context.Context, cfg config.Config, st settings.Settings, live
 			failed(local, err)
 		},
 		TracerProvider: tp,
+		Transport: transport.Config{Capture: func(f sip.Flow, sent bool, raw []byte) {
+			messages.Capture(roles.name(f.Local), f, sent, raw)
+		}},
 	}))
 
 	layer := s.layer

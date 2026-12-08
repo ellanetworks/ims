@@ -45,7 +45,7 @@ func newMetrics() metrics {
 		}, []string{"pool"}),
 	}
 
-	for _, pool := range []string{poolWrite, poolRead, poolLocal} {
+	for _, pool := range []string{poolWrite, poolRead, poolLocal, poolSIPMessages} {
 		m.duration.WithLabelValues(pool)
 		m.errors.WithLabelValues(pool)
 	}
