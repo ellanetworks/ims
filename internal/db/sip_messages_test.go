@@ -138,6 +138,17 @@ func TestSIPMessagesPruneByAge(t *testing.T) {
 	if len(got) != 1 || got[0].CallID != "new" {
 		t.Errorf("left %+v, want the new message only", got)
 	}
+
+	assertSIPBodies(t, d, 1)
+}
+
+func assertSIPBodies(t *testing.T, d *DB, want int) {
+	t.Helper()
+
+	var n int
+	if err := d.sipMessages.reader.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sip_message_bodies`).Scan(&n); err != nil || n != want {
+		t.Errorf("bodies = %d, %v, want %d", n, err, want)
+	}
 }
 
 func TestSIPMessagesPruneBySize(t *testing.T) {
@@ -167,15 +178,17 @@ func TestSIPMessagesPruneBySize(t *testing.T) {
 		t.Fatalf("PruneSIPMessages = %d, %v", n, err)
 	}
 
-	after, err := d.SIPMessagesSize(t.Context())
-	if err != nil || after > limit {
-		t.Errorf("size after prune = %d, %v, want at most %d", after, err, limit)
+	pages, _, size, err := d.sipMessages.pages(t.Context())
+	if err != nil || pages*size > limit {
+		t.Errorf("database after prune = %d bytes, %v, want at most %d", pages*size, err, limit)
 	}
 
 	got, total, err := d.ListSIPMessages(t.Context(), SIPMessageFilter{}, 1, 1)
 	if err != nil || total == 0 || total != 3000-int(n) || !got[0].Timestamp.Equal(sipT0.Add(2999*time.Millisecond)) {
 		t.Errorf("kept %d (newest %v), %v, want the newest messages", total, got, err)
 	}
+
+	assertSIPBodies(t, d, total)
 }
 
 func TestSIPMessagesClear(t *testing.T) {

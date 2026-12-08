@@ -47,6 +47,7 @@ export interface SIPMessageDetail extends SIPMessage {
 export interface ListSIPMessagesParams extends PageParams {
   start?: string;
   end?: string;
+  callId?: string;
   search?: string;
   method?: string;
   status?: string;
@@ -74,6 +75,7 @@ export const listSIPMessages = (
       per_page: params.perPage,
       start: params.start,
       end: params.end,
+      call_id: params.callId,
       search: params.search,
       method: params.method,
       status: params.status,

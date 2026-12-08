@@ -3,6 +3,7 @@ import {
   Alert,
   Box,
   Button,
+  Chip,
   FormControlLabel,
   FormControl,
   IconButton,
@@ -202,6 +203,7 @@ export default function SIPMessages() {
   const auth = useAuth();
   const queryClient = useQueryClient();
   const { showSnackbar } = useSnackbar();
+  const [callId, setCallId] = useSearchParamState("call_id");
   const [search, setSearch] = useSearchParamState("search");
   const [method, setMethod] = useSearchParamState("method");
   const [statusParam, setStatus] = useSearchParamState("status");
@@ -223,6 +225,7 @@ export default function SIPMessages() {
   const timeFilter = useMemo(() => timeRangeFilter(timeRange), [timeRange]);
 
   const filter = {
+    callId,
     search: debouncedSearch,
     method,
     status,
@@ -239,6 +242,7 @@ export default function SIPMessages() {
     queryKey: ["sip-messages", filter, pagination],
     queryFn: () =>
       listSIPMessages({
+        callId: filter.callId || undefined,
         search: filter.search,
         method: filter.method,
         status: filter.status,
@@ -322,6 +326,14 @@ export default function SIPMessages() {
           placeholder="Call-ID, number, IMSI or URI"
           sx={{ flex: "1 1 180px", minWidth: 180 }}
         />
+        {callId && (
+          <Tooltip title={callId} arrow>
+            <Chip
+              label={`Call-ID: ${shortCallID(callId)}`}
+              onDelete={() => setCallId("")}
+            />
+          </Tooltip>
+        )}
         <FormControl size="small" sx={{ flex: "0 0 auto", width: 130 }}>
           <InputLabel id="method-filter-label">Method</InputLabel>
           <Select

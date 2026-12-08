@@ -175,6 +175,28 @@ describe("SIPMessages", () => {
     expect(screen.getByLabelText("Search")).toHaveValue("call-2");
   });
 
+  it("filters by an exact Call-ID until the chip is removed", async () => {
+    const { urls } = serve();
+
+    renderPage(
+      `/calls/sip-messages?call_id=${encodeURIComponent(invite.call_id)}&range=any`,
+    );
+
+    const chip = await screen.findByText("Call-ID: f81d4fae");
+    expect(new URLSearchParams(urls.at(-1)).get("call_id")).toBe(
+      invite.call_id,
+    );
+
+    const del = chip.parentElement?.querySelector("svg");
+    if (!del) throw new Error("no delete icon");
+    fireEvent.click(del);
+
+    await waitFor(() =>
+      expect(new URLSearchParams(urls.at(-1)).get("call_id")).toBeNull(),
+    );
+    expect(screen.queryByText("Call-ID: f81d4fae")).toBeNull();
+  });
+
   it("shows the raw message", async () => {
     serve();
 

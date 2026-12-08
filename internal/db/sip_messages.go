@@ -14,10 +14,12 @@ import (
 )
 
 const (
-	sipMessagesFile      = "sip_messages.db"
-	sipMessagesReadConns = 2
-	sipMessagesPruneRows = 5000
-	poolSIPMessages      = "sip_messages"
+	sipMessagesFile       = "sip_messages.db"
+	sipMessagesReadConns  = 2
+	sipMessagesPruneRows  = 5000
+	sipMessagesVacuumStep = 512
+	sipMessagesWALLimit   = 32 << 20
+	poolSIPMessages       = "sip_messages"
 )
 
 type SIPDirection string
@@ -86,7 +88,10 @@ var sipMessageMigrations = []string{
 		request_uri TEXT,
 		asserted TEXT,
 		impi TEXT,
-		size INTEGER NOT NULL,
+		size INTEGER NOT NULL
+	);
+	CREATE TABLE sip_message_bodies (
+		id INTEGER PRIMARY KEY REFERENCES sip_messages (id) ON DELETE CASCADE,
 		raw BLOB NOT NULL
 	);
 	CREATE INDEX sip_messages_timestamp ON sip_messages (timestamp, id);
@@ -148,6 +153,11 @@ func (s *sipMessageStore) open(ctx context.Context) error {
 	if err := migrateFile(ctx, writer, sipMessageMigrations, "the SIP message database"); err != nil {
 		_ = writer.Close()
 		return err
+	}
+
+	if _, err := writer.ExecContext(ctx, fmt.Sprintf("PRAGMA journal_size_limit = %d", sipMessagesWALLimit)); err != nil {
+		_ = writer.Close()
+		return fmt.Errorf("open the SIP message database: %w", err)
 	}
 
 	reader, err := sql.Open("sqlite3", dsn(s.path)+"?"+dsnParams+"&_query_only=1")
@@ -250,19 +260,36 @@ func (d *DB) InsertSIPMessages(ctx context.Context, msgs []SIPMessage) (err erro
 	defer func() { _ = tx.Rollback() }()
 
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO sip_messages (timestamp, direction, role, interface, transport, local,
-		remote, trunk_id, method, status, reason, call_id, icid, from_uri, to_uri, request_uri, asserted, impi, size, raw)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		remote, trunk_id, method, status, reason, call_id, icid, from_uri, to_uri, request_uri, asserted, impi, size)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return fmt.Errorf("insert SIP messages: %w", err)
 	}
 
 	defer func() { _ = stmt.Close() }()
 
+	body, err := tx.PrepareContext(ctx, `INSERT INTO sip_message_bodies (id, raw) VALUES (?, ?)`)
+	if err != nil {
+		return fmt.Errorf("insert SIP messages: %w", err)
+	}
+
+	defer func() { _ = body.Close() }()
+
 	for _, m := range msgs {
-		if _, err := stmt.ExecContext(ctx, m.Timestamp.UTC().UnixNano(), string(m.Direction), m.Role, nullString(m.Interface),
+		res, err := stmt.ExecContext(ctx, m.Timestamp.UTC().UnixNano(), string(m.Direction), m.Role, nullString(m.Interface),
 			m.Transport, m.Local.String(), m.Remote.String(), nullString(m.TrunkID), m.Method, nullInt(m.Status), nullString(m.Reason), m.CallID,
 			nullString(m.ICID), nullString(m.From), nullString(m.To), nullString(m.RequestURI), nullString(m.Asserted),
-			nullString(m.IMPI), m.Size, m.Raw); err != nil {
+			nullString(m.IMPI), m.Size)
+		if err != nil {
+			return fmt.Errorf("insert SIP messages: %w", err)
+		}
+
+		id, err := res.LastInsertId()
+		if err != nil {
+			return fmt.Errorf("insert SIP messages: %w", err)
+		}
+
+		if _, err := body.ExecContext(ctx, id, m.Raw); err != nil {
 			return fmt.Errorf("insert SIP messages: %w", err)
 		}
 	}
@@ -346,7 +373,8 @@ func (d *DB) GetSIPMessage(ctx context.Context, id int64) (_ SIPMessage, err err
 	var raw []byte
 
 	m, err := scanSIPMessage(func(dest ...any) error {
-		return s.reader.QueryRowContext(ctx, `SELECT `+sipMessageColumns+`, raw FROM sip_messages WHERE id = ?`, id).Scan(
+		return s.reader.QueryRowContext(ctx, `SELECT `+sipMessageColumns+`, raw FROM sip_messages JOIN sip_message_bodies USING (id)
+			WHERE id = ?`, id).Scan(
 			append(dest, &raw)...)
 	})
 
@@ -398,13 +426,6 @@ func (d *DB) PruneSIPMessages(ctx context.Context, before time.Time, maxBytes in
 
 	s := d.sipMessages
 
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	if err := s.ready(); err != nil {
-		return 0, err
-	}
-
 	var deleted int64
 
 	for {
@@ -421,12 +442,12 @@ func (d *DB) PruneSIPMessages(ctx context.Context, before time.Time, maxBytes in
 	}
 
 	for maxBytes > 0 {
-		used, err := s.used(ctx)
+		pages, free, size, err := s.pages(ctx)
 		if err != nil {
 			return deleted, fmt.Errorf("prune SIP messages: %w", err)
 		}
 
-		target := maxBytes * 9 / 10
+		used, target := (pages-free)*size, maxBytes*9/10
 		if used <= target {
 			break
 		}
@@ -448,15 +469,20 @@ func (d *DB) PruneSIPMessages(ctx context.Context, before time.Time, maxBytes in
 		}
 	}
 
+	if maxBytes > 0 {
+		if err := s.shrink(ctx, maxBytes*19/20); err != nil {
+			return deleted, fmt.Errorf("prune SIP messages: %w", err)
+		}
+	}
+
 	if deleted == 0 {
 		return 0, nil
 	}
 
-	if err := s.vacuum(ctx); err != nil {
-		return deleted, fmt.Errorf("prune SIP messages: %w", err)
-	}
-
-	if _, err := s.writer.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+	if err := s.locked(func(w *sql.DB) error {
+		_, err := w.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`)
+		return err
+	}); err != nil {
 		return deleted, fmt.Errorf("prune SIP messages: %w", err)
 	}
 
@@ -482,34 +508,68 @@ func (d *DB) SIPMessagesSize(ctx context.Context) (_ int64, err error) {
 		return 0, fmt.Errorf("measure SIP messages: %w", err)
 	}
 
-	return pages * size, nil
+	var wal int64
+
+	switch fi, err := os.Stat(s.path + "-wal"); {
+	case err == nil:
+		wal = fi.Size()
+	case !errors.Is(err, os.ErrNotExist):
+		return 0, fmt.Errorf("measure SIP messages: %w", err)
+	}
+
+	return pages*size + wal, nil
 }
 
-func (s *sipMessageStore) vacuum(ctx context.Context) error {
-	rows, err := s.writer.QueryContext(ctx, `PRAGMA incremental_vacuum`)
-	if err != nil {
-		return err
+func (s *sipMessageStore) shrink(ctx context.Context, ceiling int64) error {
+	for {
+		pages, free, size, err := s.pages(ctx)
+		if err != nil {
+			return err
+		}
+
+		over := (pages*size - ceiling + size - 1) / size
+		if over <= 0 || free == 0 {
+			return nil
+		}
+
+		if err := s.vacuum(ctx, min(over, free, sipMessagesVacuumStep)); err != nil {
+			return err
+		}
 	}
+}
 
-	defer func() { _ = rows.Close() }()
+func (s *sipMessageStore) vacuum(ctx context.Context, pages int64) error {
+	defer s.yield(ctx, time.Now())
 
-	for rows.Next() {
-	}
+	return s.locked(func(w *sql.DB) error {
+		rows, err := w.QueryContext(ctx, fmt.Sprintf(`PRAGMA incremental_vacuum(%d)`, pages))
+		if err != nil {
+			return err
+		}
 
-	return rows.Err()
+		defer func() { _ = rows.Close() }()
+
+		for rows.Next() {
+		}
+
+		return rows.Err()
+	})
 }
 
 func (s *sipMessageStore) rowsFor(ctx context.Context, used, excess int64) (int64, error) {
-	var count int64
-	if err := s.writer.QueryRowContext(ctx, `SELECT COUNT(*) FROM sip_messages`).Scan(&count); err != nil {
+	var count sql.NullInt64
+
+	if err := s.locked(func(w *sql.DB) error {
+		return w.QueryRowContext(ctx, `SELECT (SELECT max(id) FROM sip_messages) - (SELECT min(id) FROM sip_messages) + 1`).Scan(&count)
+	}); err != nil {
 		return 0, err
 	}
 
-	if count == 0 {
+	if !count.Valid || count.Int64 <= 0 {
 		return 0, nil
 	}
 
-	return min(max(excess*count/used+1, 1), sipMessagesPruneRows), nil
+	return min(max(excess*count.Int64/used+1, 1), sipMessagesPruneRows), nil
 }
 
 func (s *sipMessageStore) deleteOldest(ctx context.Context, limit int64, cond string, args ...any) (int64, error) {
@@ -517,23 +577,53 @@ func (s *sipMessageStore) deleteOldest(ctx context.Context, limit int64, cond st
 		return 0, nil
 	}
 
-	res, err := s.writer.ExecContext(ctx, `DELETE FROM sip_messages WHERE id IN (
-		SELECT id FROM sip_messages WHERE `+cond+` ORDER BY timestamp, id LIMIT ?)`, append(args, limit)...)
-	if err != nil {
-		return 0, err
-	}
+	defer s.yield(ctx, time.Now())
 
-	return res.RowsAffected()
+	var n int64
+
+	err := s.locked(func(w *sql.DB) error {
+		res, err := w.ExecContext(ctx, `DELETE FROM sip_messages WHERE id IN (
+			SELECT id FROM sip_messages WHERE `+cond+` ORDER BY timestamp, id LIMIT ?)`, append(args, limit)...)
+		if err != nil {
+			return err
+		}
+
+		n, err = res.RowsAffected()
+
+		return err
+	})
+
+	return n, err
 }
 
-func (s *sipMessageStore) used(ctx context.Context) (int64, error) {
-	var pages, free, size int64
-	if err := s.writer.QueryRowContext(ctx, `SELECT page_count, freelist_count, page_size
-		FROM pragma_page_count(), pragma_freelist_count(), pragma_page_size()`).Scan(&pages, &free, &size); err != nil {
-		return 0, err
+func (s *sipMessageStore) yield(ctx context.Context, began time.Time) {
+	t := time.NewTimer(time.Since(began))
+	defer t.Stop()
+
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	}
+}
+
+func (s *sipMessageStore) locked(f func(w *sql.DB) error) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if err := s.ready(); err != nil {
+		return err
 	}
 
-	return (pages - free) * size, nil
+	return f(s.writer)
+}
+
+func (s *sipMessageStore) pages(ctx context.Context) (pages, free, size int64, err error) {
+	err = s.locked(func(w *sql.DB) error {
+		return w.QueryRowContext(ctx, `SELECT page_count, freelist_count, page_size
+			FROM pragma_page_count(), pragma_freelist_count(), pragma_page_size()`).Scan(&pages, &free, &size)
+	})
+
+	return pages, free, size, err
 }
 
 func scanSIPMessage(scan func(dest ...any) error) (SIPMessage, error) {

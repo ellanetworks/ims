@@ -152,7 +152,7 @@ function CallRecordDetail({
         {auth.can("sip_message:read") && (
           <Button
             component={RouterLink}
-            to={`/calls/sip-messages?search=${encodeURIComponent(record.session_id)}&range=any`}
+            to={`/calls/sip-messages?call_id=${encodeURIComponent(record.session_id)}&range=any`}
             size="small"
             sx={{ mt: 1 }}
           >
