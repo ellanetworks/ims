@@ -92,6 +92,7 @@ nav:
       - SIP Trunks: reference/api/sip_trunks.md
       - Registrations: reference/api/registrations.md
       - Call Records: reference/api/call_records.md
+      - SIP Messages: reference/api/sip_messages.md
       - IP-SM-GW: reference/api/ip_sm_gw.md
       - Emergency: reference/api/emergency.md
       - Cluster: reference/api/cluster.md

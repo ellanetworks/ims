@@ -32,6 +32,9 @@ Ella IMS exposes Prometheus metrics at `GET /api/v1/metrics`.
 | `ellaims_trunk_media_packets_relayed_total` | Counter | RTP and RTCP packets that the media relay of SIP trunks relayed, by trunk ID, the leg they arrived on (`phone`, `trunk`) and protocol. |
 | `ellaims_trunk_media_packets_dropped_total` | Counter | RTP and RTCP packets that the media relay of SIP trunks dropped, by trunk ID, leg and reason: `unexpected_source`, `no_remote`, `no_destination`, `direction`, `malformed`, `send_error`, `policed`. |
 | `ellaims_trunk_media_packets_lost_total` | Counter | RTP packets lost before reaching the media relay of SIP trunks, from gaps in sequence numbers, by trunk ID and leg. |
+| `ellaims_sip_messages_recorded_total` | Counter | [SIP messages](api/sip_messages.md) this node captured, by function (`pcscf`, `icscf`, `scscf`, `ibcf`) and direction (`received`, `sent`). |
+| `ellaims_sip_messages_dropped_total` | Counter | SIP messages this node did not capture because capture could not keep up. |
+| `ellaims_sip_messages_store_bytes` | Gauge | Size of this node's SIP message database on disk, updated after each pruning. |
 | `ellaims_api_request_duration_seconds` | Histogram | Duration of API requests, by method, route (`/api/v1/users/{email}`) and status code. Requests to `/api/v1/pprof/` and to no route are left out. |
 | `ellaims_oidc_logins_total` | Counter | Logins through the identity provider, by outcome: `success`, or a [login error](api/auth.md#errors). |
 | `ellaims_database_query_duration_seconds` | Histogram | Duration of database calls, by connection pool: `write`, `read`, `local`. Exemplars: `trace_id`, `span_id`. |

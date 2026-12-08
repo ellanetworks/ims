@@ -27,7 +27,7 @@ These paths take no token: `GET /api/v1/livez`, `GET /api/v1/readyz`, `GET /api/
 | Read Only       | `2`       | Reading the settings, the registrations, the call records, the MCPTT state and the [cluster](cluster.md). |
 | Network Manager | `3`       | Read Only, plus changing the settings and re-authenticating registrations. |
 
-Only an Admin manages users and the [cluster](cluster.md), and [backs up and restores](backup.md). Every user reads its own user, changes its own password, and manages its own API tokens.
+Only an Admin manages users and the [cluster](cluster.md), [backs up and restores](backup.md), and reads and clears [SIP messages](sip_messages.md) and changes their capture settings. Every user reads its own user, changes its own password, and manages its own API tokens.
 
 An API token has the role of its user, but cannot create API tokens, change a password, manage users, or update the [single sign-on](oidc.md#update-the-oidc-settings) settings.
 
