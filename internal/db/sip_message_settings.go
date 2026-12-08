@@ -15,8 +15,8 @@ func sipMessageSettings(ctx context.Context, q querier, schema int) (settings.SI
 	}
 
 	var m settings.SIPMessages
-	if err := q.QueryRowContext(ctx, `SELECT enabled, retention_days, max_size_gb FROM sip_message_settings WHERE id = 1`).Scan(
-		&m.Enabled, &m.RetentionDays, &m.MaxSizeGB); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT enabled, retention_days FROM sip_message_settings WHERE id = 1`).Scan(
+		&m.Enabled, &m.RetentionDays); err != nil {
 		return settings.SIPMessages{}, fmt.Errorf("get SIP message settings: %w", err)
 	}
 
@@ -31,8 +31,8 @@ func (d *DB) UpdateSIPMessages(ctx context.Context, m settings.SIPMessages) (err
 }
 
 func applyUpdateSIPMessages(a *applyCtx, m settings.SIPMessages) (struct{}, error) {
-	_, err := a.tx.ExecContext(a.ctx, `UPDATE sip_message_settings SET enabled = ?, retention_days = ?, max_size_gb = ?
-		WHERE id = 1`, m.Enabled, m.RetentionDays, m.MaxSizeGB)
+	_, err := a.tx.ExecContext(a.ctx, `UPDATE sip_message_settings SET enabled = ?, retention_days = ? WHERE id = 1`,
+		m.Enabled, m.RetentionDays)
 
 	return settingsChanged(a, err)
 }

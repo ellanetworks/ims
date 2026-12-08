@@ -10,12 +10,7 @@ import QueryAlert from "@/components/QueryAlert";
 import SIPMessageLabel from "@/components/SIPMessageLabel";
 import type { SIPMessage, SIPMessageDetail } from "@/queries/sipMessages";
 import { formatDate } from "@/utils/dates";
-import {
-  formatBytes,
-  formatPreciseClock,
-  peerOf,
-  roleLabels,
-} from "@/utils/sipMessages";
+import { formatPreciseClock, peerOf, roleLabels } from "@/utils/sipMessages";
 
 function Copyable({ value, label }: { value?: string; label: string }) {
   if (!value) return <>—</>;
@@ -97,13 +92,11 @@ function SIPMessageView({
     ["Function", ims],
     ["Direction", directionLabels[message.direction]],
     ["Peer", peer],
-    ["Interface", message.interface ?? "—"],
     ["Transport", message.transport.toUpperCase()],
   ];
   if (message.trunk_id) {
     summary.push(["Trunk", message.trunk_name ?? message.trunk_id]);
   }
-  summary.push(["Size", formatBytes(message.size)]);
 
   const ids: [string, ReactNode][] = [
     [

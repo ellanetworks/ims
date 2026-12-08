@@ -21,7 +21,6 @@ export interface SIPMessage {
   timestamp: string;
   direction: SIPMessageDirection;
   role: SIPMessageRole;
-  interface?: string;
   transport: "udp" | "tcp" | "tls";
   local: string;
   remote: string;
@@ -37,7 +36,6 @@ export interface SIPMessage {
   request_uri?: string;
   asserted?: string;
   impi?: string;
-  size: number;
 }
 
 export interface SIPMessageDetail extends SIPMessage {
@@ -58,12 +56,6 @@ export interface ListSIPMessagesParams extends PageParams {
 export interface SIPMessageSettings {
   enabled: boolean;
   retention_days: number;
-  max_size_gb: number;
-}
-
-export interface SIPMessageSettingsState extends SIPMessageSettings {
-  node: { id: string; name?: string };
-  status: { stored_bytes: number; throttled: boolean; dropped_total: number };
 }
 
 export const listSIPMessages = (
@@ -90,13 +82,13 @@ export const getSIPMessage = (id: number): Promise<SIPMessageDetail> =>
 export const clearSIPMessages = (): Promise<{ deleted: number }> =>
   apiFetch<{ deleted: number }>("/api/v1/sip-messages", { method: "DELETE" });
 
-export const getSIPMessageSettings = (): Promise<SIPMessageSettingsState> =>
-  apiFetch<SIPMessageSettingsState>("/api/v1/sip-messages/settings");
+export const getSIPMessageSettings = (): Promise<SIPMessageSettings> =>
+  apiFetch<SIPMessageSettings>("/api/v1/sip-messages/settings");
 
 export const updateSIPMessageSettings = (
   settings: SIPMessageSettings,
-): Promise<SIPMessageSettingsState> =>
-  apiFetch<SIPMessageSettingsState>("/api/v1/sip-messages/settings", {
+): Promise<SIPMessageSettings> =>
+  apiFetch<SIPMessageSettings>("/api/v1/sip-messages/settings", {
     method: "PUT",
     body: settings,
   });

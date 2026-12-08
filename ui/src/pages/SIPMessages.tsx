@@ -47,8 +47,6 @@ import {
   getSIPMessageSettings,
   listSIPMessages,
   updateSIPMessageSettings,
-  type SIPMessageSettings,
-  type SIPMessageSettingsState,
   type SIPMessage,
   type SIPMessageDirection,
   type SIPMessageRole,
@@ -186,12 +184,6 @@ const gridSx = {
     overflowWrap: "anywhere",
   },
 };
-
-const settingsOf = (s: SIPMessageSettingsState): SIPMessageSettings => ({
-  enabled: s.enabled,
-  retention_days: s.retention_days,
-  max_size_gb: s.max_size_gb,
-});
 
 const isRole = (v: string): v is SIPMessageRole =>
   SIP_MESSAGE_ROLES.includes(v as SIPMessageRole);
@@ -438,7 +430,7 @@ export default function SIPMessages() {
               size="small"
               checked={s?.enabled ?? false}
               onChange={(_e, checked) =>
-                s && toggle.mutate({ ...settingsOf(s), enabled: checked })
+                s && toggle.mutate({ ...s, enabled: checked })
               }
               disabled={
                 !s ||
@@ -479,12 +471,6 @@ export default function SIPMessages() {
           SIP messages are not being stored. Signalling is not recorded until
           storage is turned back on. Messages already stored are kept until the
           retention period removes them.
-        </Alert>
-      )}
-      {s?.status.throttled && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          Capture cannot keep up: some messages were not recorded (
-          {s.status.dropped_total} in total since Ella IMS started).
         </Alert>
       )}
       <QueryAlert query={messages} subject="SIP messages" />

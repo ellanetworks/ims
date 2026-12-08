@@ -16,10 +16,10 @@ func sipMessage(at time.Time, callID string) SIPMessage {
 	raw := []byte("MESSAGE sip:b@example.org SIP/2.0\r\nCall-ID: " + callID + "\r\n\r\n")
 
 	return SIPMessage{
-		Timestamp: at, Direction: SIPReceived, Role: "pcscf", Interface: "Gm", Transport: "udp",
+		Timestamp: at, Direction: SIPReceived, Role: "pcscf", Transport: "udp",
 		Local: netip.MustParseAddrPort("10.0.0.5:5060"), Remote: netip.MustParseAddrPort("10.45.0.3:5060"),
 		Method: "MESSAGE", CallID: callID, ICID: "icid-" + callID, From: "sip:alice@example.org", To: "sip:b@example.org",
-		RequestURI: "sip:b@example.org", IMPI: "alice@example.org", Size: len(raw), Raw: raw,
+		RequestURI: "sip:b@example.org", IMPI: "alice@example.org", Raw: raw,
 	}
 }
 
@@ -55,7 +55,7 @@ func TestSIPMessagesRoundTrip(t *testing.T) {
 
 	want.ID = one.ID
 	if one.Timestamp != want.Timestamp || one.Local != want.Local || one.Remote != want.Remote ||
-		string(one.Raw) != string(want.Raw) || one.Interface != "Gm" || one.IMPI != want.IMPI || one.Status != 0 {
+		string(one.Raw) != string(want.Raw) || one.ICID != want.ICID || one.IMPI != want.IMPI || one.Status != 0 {
 		t.Errorf("GetSIPMessage = %+v, want %+v", one, want)
 	}
 
@@ -69,7 +69,7 @@ func TestSIPMessagesFilter(t *testing.T) {
 
 	a := sipMessage(sipT0, "a")
 	b := sipMessage(sipT0.Add(time.Minute), "b")
-	b.Direction, b.Status, b.Role, b.Interface, b.TrunkID, b.IMPI, b.From = SIPSent, 486, "ibcf", "", "t1", "", "tel:+15145550199"
+	b.Direction, b.Status, b.Role, b.TrunkID, b.IMPI, b.From = SIPSent, 486, "ibcf", "t1", "", "tel:+15145550199"
 	c := sipMessage(sipT0.Add(2*time.Minute), "c")
 	c.Method = "INVITE"
 	insertSIP(t, d, a, b, c)
@@ -82,15 +82,12 @@ func TestSIPMessagesFilter(t *testing.T) {
 		{"all", SIPMessageFilter{}, []string{"c", "b", "a"}},
 		{"window", SIPMessageFilter{Start: sipT0.Add(time.Second), End: sipT0.Add(2 * time.Minute)}, []string{"b"}},
 		{"call", SIPMessageFilter{CallID: "a"}, []string{"a"}},
-		{"icid", SIPMessageFilter{ICID: "icid-c"}, []string{"c"}},
 		{"search impi", SIPMessageFilter{Search: "alice"}, []string{"c", "a"}},
 		{"search number", SIPMessageFilter{Search: "5550199"}, []string{"b"}},
 		{"search like escaped", SIPMessageFilter{Search: "%"}, nil},
 		{"method", SIPMessageFilter{Method: "invite"}, []string{"c"}},
 		{"status class", SIPMessageFilter{StatusMin: 400, StatusMax: 499}, []string{"b"}},
 		{"role", SIPMessageFilter{Role: "ibcf"}, []string{"b"}},
-		{"interface", SIPMessageFilter{Interface: "Gm"}, []string{"c", "a"}},
-		{"trunk", SIPMessageFilter{TrunkID: "t1"}, []string{"b"}},
 		{"direction", SIPMessageFilter{Direction: SIPReceived}, []string{"c", "a"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

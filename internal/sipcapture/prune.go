@@ -24,7 +24,7 @@ func (r *Recorder) prune(ctx context.Context) {
 func (r *Recorder) pruneOnce(ctx context.Context) {
 	limits := r.limits.Load()
 
-	n, err := r.cfg.Store.PruneSIPMessages(ctx, r.cfg.Now().Add(-limits.Retention()), limits.MaxBytes())
+	n, err := r.cfg.Store.PruneSIPMessages(ctx, r.cfg.Now().Add(-limits.Retention()), r.cfg.MaxBytes)
 
 	switch {
 	case err != nil && ctx.Err() == nil:

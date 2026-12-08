@@ -34,7 +34,6 @@ type SIPMessage struct {
 	Timestamp  time.Time
 	Direction  SIPDirection
 	Role       string
-	Interface  string
 	Transport  string
 	Local      netip.AddrPort
 	Remote     netip.AddrPort
@@ -49,21 +48,17 @@ type SIPMessage struct {
 	RequestURI string
 	Asserted   string
 	IMPI       string
-	Size       int
 	Raw        []byte
 }
 
 type SIPMessageFilter struct {
 	Start, End time.Time
 	CallID     string
-	ICID       string
 	Search     string
 	Method     string
 	StatusMin  int
 	StatusMax  int
 	Role       string
-	Interface  string
-	TrunkID    string
 	Direction  SIPDirection
 }
 
@@ -73,7 +68,6 @@ var sipMessageMigrations = []string{
 		timestamp INTEGER NOT NULL,
 		direction TEXT NOT NULL CHECK (direction IN ('received', 'sent')),
 		role TEXT NOT NULL,
-		interface TEXT,
 		transport TEXT NOT NULL CHECK (transport IN ('udp', 'tcp', 'tls')),
 		local TEXT NOT NULL,
 		remote TEXT NOT NULL,
@@ -87,17 +81,14 @@ var sipMessageMigrations = []string{
 		to_uri TEXT,
 		request_uri TEXT,
 		asserted TEXT,
-		impi TEXT,
-		size INTEGER NOT NULL
+		impi TEXT
 	);
 	CREATE TABLE sip_message_bodies (
 		id INTEGER PRIMARY KEY REFERENCES sip_messages (id) ON DELETE CASCADE,
 		raw BLOB NOT NULL
 	);
 	CREATE INDEX sip_messages_timestamp ON sip_messages (timestamp, id);
-	CREATE INDEX sip_messages_call_id ON sip_messages (call_id, timestamp);
-	CREATE INDEX sip_messages_icid ON sip_messages (icid, timestamp) WHERE icid IS NOT NULL;
-	CREATE INDEX sip_messages_impi ON sip_messages (impi, timestamp) WHERE impi IS NOT NULL;`,
+	CREATE INDEX sip_messages_call_id ON sip_messages (call_id, timestamp);`,
 }
 
 var errSIPMessagesClosed = errors.New("the SIP message store is closed")
@@ -259,9 +250,9 @@ func (d *DB) InsertSIPMessages(ctx context.Context, msgs []SIPMessage) (err erro
 
 	defer func() { _ = tx.Rollback() }()
 
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO sip_messages (timestamp, direction, role, interface, transport, local,
-		remote, trunk_id, method, status, reason, call_id, icid, from_uri, to_uri, request_uri, asserted, impi, size)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO sip_messages (timestamp, direction, role, transport, local,
+		remote, trunk_id, method, status, reason, call_id, icid, from_uri, to_uri, request_uri, asserted, impi)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return fmt.Errorf("insert SIP messages: %w", err)
 	}
@@ -276,10 +267,9 @@ func (d *DB) InsertSIPMessages(ctx context.Context, msgs []SIPMessage) (err erro
 	defer func() { _ = body.Close() }()
 
 	for _, m := range msgs {
-		res, err := stmt.ExecContext(ctx, m.Timestamp.UTC().UnixNano(), string(m.Direction), m.Role, nullString(m.Interface),
-			m.Transport, m.Local.String(), m.Remote.String(), nullString(m.TrunkID), m.Method, nullInt(m.Status), nullString(m.Reason), m.CallID,
+		res, err := stmt.ExecContext(ctx, m.Timestamp.UTC().UnixNano(), string(m.Direction), m.Role, m.Transport, m.Local.String(), m.Remote.String(), nullString(m.TrunkID), m.Method, nullInt(m.Status), nullString(m.Reason), m.CallID,
 			nullString(m.ICID), nullString(m.From), nullString(m.To), nullString(m.RequestURI), nullString(m.Asserted),
-			nullString(m.IMPI), m.Size)
+			nullString(m.IMPI))
 		if err != nil {
 			return fmt.Errorf("insert SIP messages: %w", err)
 		}
@@ -301,8 +291,8 @@ func (d *DB) InsertSIPMessages(ctx context.Context, msgs []SIPMessage) (err erro
 	return nil
 }
 
-const sipMessageColumns = `id, timestamp, direction, role, interface, transport, local, remote, trunk_id, method, status,
-	reason, call_id, icid, from_uri, to_uri, request_uri, asserted, impi, size`
+const sipMessageColumns = `id, timestamp, direction, role, transport, local, remote, trunk_id, method, status,
+	reason, call_id, icid, from_uri, to_uri, request_uri, asserted, impi`
 
 func (d *DB) ListSIPMessages(ctx context.Context, f SIPMessageFilter, page, perPage int) (_ []SIPMessage, _ int, err error) {
 	ctx, done := d.observe(ctx, "ListSIPMessages", poolSIPMessages)
@@ -628,15 +618,15 @@ func (s *sipMessageStore) pages(ctx context.Context) (pages, free, size int64, e
 
 func scanSIPMessage(scan func(dest ...any) error) (SIPMessage, error) {
 	var (
-		m                                                                SIPMessage
-		ts                                                               int64
-		direction, local, remote                                         string
-		iface, trunk, reason, icid, from, to, requestURI, asserted, impi sql.NullString
-		status                                                           sql.NullInt64
+		m                                                         SIPMessage
+		ts                                                        int64
+		direction, local, remote                                  string
+		trunk, reason, icid, from, to, requestURI, asserted, impi sql.NullString
+		status                                                    sql.NullInt64
 	)
 
-	if err := scan(&m.ID, &ts, &direction, &m.Role, &iface, &m.Transport, &local, &remote, &trunk, &m.Method, &status,
-		&reason, &m.CallID, &icid, &from, &to, &requestURI, &asserted, &impi, &m.Size); err != nil {
+	if err := scan(&m.ID, &ts, &direction, &m.Role, &m.Transport, &local, &remote, &trunk, &m.Method, &status,
+		&reason, &m.CallID, &icid, &from, &to, &requestURI, &asserted, &impi); err != nil {
 		return SIPMessage{}, err
 	}
 
@@ -644,7 +634,7 @@ func scanSIPMessage(scan func(dest ...any) error) (SIPMessage, error) {
 	m.Direction = SIPDirection(direction)
 	m.Local, _ = netip.ParseAddrPort(local)
 	m.Remote, _ = netip.ParseAddrPort(remote)
-	m.Interface, m.TrunkID, m.ICID = iface.String, trunk.String, icid.String
+	m.TrunkID, m.ICID = trunk.String, icid.String
 	m.From, m.To, m.RequestURI, m.Asserted, m.IMPI = from.String, to.String, requestURI.String, asserted.String, impi.String
 	m.Status, m.Reason = int(status.Int64), reason.String
 
@@ -673,10 +663,6 @@ func (f SIPMessageFilter) where() (string, []any) {
 		add(`call_id = ?`, f.CallID)
 	}
 
-	if f.ICID != "" {
-		add(`icid = ?`, f.ICID)
-	}
-
 	if f.Search != "" {
 		like := "%" + escapeLike(f.Search) + "%"
 		add(`(call_id LIKE ? ESCAPE '\' OR impi LIKE ? ESCAPE '\' OR from_uri LIKE ? ESCAPE '\' OR to_uri LIKE ? ESCAPE '\'
@@ -697,14 +683,6 @@ func (f SIPMessageFilter) where() (string, []any) {
 
 	if f.Role != "" {
 		add(`role = ?`, f.Role)
-	}
-
-	if f.Interface != "" {
-		add(`interface = ?`, f.Interface)
-	}
-
-	if f.TrunkID != "" {
-		add(`trunk_id = ?`, f.TrunkID)
 	}
 
 	if f.Direction != "" {

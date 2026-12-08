@@ -47,17 +47,6 @@ export const STATUS_CLASSES = [
   { value: "6xx", label: "6xx Global Failure" },
 ];
 
-export const formatBytes = (n: number): string => {
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let v = n;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return i === 0 ? `${v} B` : `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
-};
-
 const pad = (n: number, w = 2) => String(n).padStart(w, "0");
 
 export const formatPreciseClock = (iso: string): string => {

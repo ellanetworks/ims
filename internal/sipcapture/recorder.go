@@ -19,6 +19,7 @@ const (
 	DefaultBatchSize     = 500
 	DefaultFlushInterval = 250 * time.Millisecond
 	DefaultPruneInterval = time.Minute
+	DefaultMaxBytes      = 10 << 30
 )
 
 type Store interface {
@@ -37,11 +38,7 @@ type Config struct {
 	BatchSize     int
 	FlushInterval time.Duration
 	PruneInterval time.Duration
-}
-
-type Status struct {
-	Throttled bool
-	Dropped   uint64
+	MaxBytes      int64
 }
 
 type entry struct {
@@ -58,12 +55,7 @@ type Recorder struct {
 	enabled  atomic.Bool
 	limits   atomic.Pointer[settings.SIPMessages]
 	internal atomic.Pointer[map[netip.Addr]struct{}]
-	dropped  atomic.Uint64
-	throttle atomic.Bool
 	metrics  metrics
-
-	mu        sync.Mutex
-	lastDrops uint64
 }
 
 func New(cfg Config) *Recorder {
@@ -91,6 +83,10 @@ func New(cfg Config) *Recorder {
 		cfg.PruneInterval = DefaultPruneInterval
 	}
 
+	if cfg.MaxBytes <= 0 {
+		cfg.MaxBytes = DefaultMaxBytes
+	}
+
 	r := &Recorder{cfg: cfg, queue: make(chan entry, cfg.QueueSize), metrics: newMetrics()}
 	r.Apply(settings.DefaultSIPMessages())
 	r.refresh()
@@ -113,10 +109,6 @@ func (r *Recorder) SetInternal(addrs []netip.Addr) {
 	r.internal.Store(&set)
 }
 
-func (r *Recorder) Status() Status {
-	return Status{Throttled: r.throttle.Load(), Dropped: r.dropped.Load()}
-}
-
 func (r *Recorder) Capture(role string, f sip.Flow, sent bool, raw []byte) {
 	if role == "" || !r.enabled.Load() {
 		return
@@ -131,8 +123,6 @@ func (r *Recorder) Capture(role string, f sip.Flow, sent bool, raw []byte) {
 	select {
 	case r.queue <- e:
 	default:
-		r.dropped.Add(1)
-		r.throttle.Store(true)
 		r.metrics.dropped.Inc()
 	}
 }
@@ -184,7 +174,6 @@ func (r *Recorder) write(ctx context.Context) {
 			}
 		case <-ticker.C:
 			flush(ctx)
-			r.settle()
 			r.refresh()
 		}
 	}
@@ -207,18 +196,6 @@ func (r *Recorder) refresh() {
 	}
 }
 
-func (r *Recorder) settle() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	n := r.dropped.Load()
-	if n == r.lastDrops {
-		r.throttle.Store(false)
-	}
-
-	r.lastDrops = n
-}
-
 func (r *Recorder) message(e entry) (db.SIPMessage, bool) {
 	role := e.role
 
@@ -228,9 +205,9 @@ func (r *Recorder) message(e entry) (db.SIPMessage, bool) {
 	}
 
 	m := db.SIPMessage{
-		Timestamp: e.at, Direction: db.SIPReceived, Role: role, Interface: Interface(role),
+		Timestamp: e.at, Direction: db.SIPReceived, Role: role,
 		Transport: strings.ToLower(string(e.flow.Transport)), Local: e.flow.Local, Remote: e.flow.Remote,
-		Size: len(e.raw), Raw: e.raw,
+		Raw: e.raw,
 	}
 
 	if e.sent {
