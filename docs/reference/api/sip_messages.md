@@ -4,13 +4,11 @@ description: RESTful API reference for viewing the SIP messages captured on a no
 
 # SIP Messages
 
-Each node captures the SIP messages that cross the boundary of the IMS: those exchanged with phones, SIP trunks, application servers and other networks. Messages between the IMS's own functions are not captured. A node stores and serves only the messages it captured. The capture settings are the same on every node.
-
-Only an Admin reads and clears SIP messages, and changes their capture settings. Each list, read and clear is recorded in the audit log.
+SIP messages are the messages that Ella IMS exchanged with phones, SIP trunks, application servers and other networks, as captured on each node.
 
 ## List SIP Messages
 
-This path returns the SIP messages captured on the node that serves the request, newest first, without their raw bytes.
+This path returns the list of SIP messages.
 
 | Method | Path                   |
 | ------ | ---------------------- |
@@ -61,12 +59,6 @@ This path returns the SIP messages captured on the node that serves the request,
 | `size`        | int    | Size of the message, in bytes. |
 
 A value absent from the message is absent from the response.
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `400` | A parameter is not valid, or `end` is not after `start`. |
 
 ### Sample Response
 
@@ -120,7 +112,7 @@ A value absent from the message is absent from the response.
 
 ## Get a SIP Message
 
-This path returns a SIP message captured on the node that serves the request, with its raw bytes.
+This path returns a specific SIP message.
 
 | Method | Path                        |
 | ------ | --------------------------- |
@@ -139,12 +131,6 @@ The fields of [List SIP Messages](#list-sip-messages), and:
 | Field | Type   | Description |
 | ----- | ------ | ----------- |
 | `raw` | string | The message as it crossed the network. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No message on this node has this identifier. |
 
 ### Sample Response
 
@@ -175,7 +161,7 @@ The fields of [List SIP Messages](#list-sip-messages), and:
 
 ## Clear SIP Messages
 
-This path deletes every SIP message captured on the node that serves the request. Other nodes keep theirs.
+This path deletes all SIP messages.
 
 | Method | Path                   |
 | ------ | ---------------------- |
@@ -199,7 +185,7 @@ This path deletes every SIP message captured on the node that serves the request
 
 ## Get SIP Message Settings
 
-This path returns the capture settings and the state of the node that serves the request.
+This path returns the SIP message settings.
 
 | Method | Path                            |
 | ------ | ------------------------------- |
@@ -241,7 +227,7 @@ This path returns the capture settings and the state of the node that serves the
 
 ## Update SIP Message Settings
 
-This path changes the capture settings of every node. A lower retention or size takes effect at the next pruning, within a minute.
+This path updates the SIP message settings.
 
 | Method | Path                            |
 | ------ | ------------------------------- |
