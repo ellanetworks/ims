@@ -147,13 +147,15 @@ This path returns the list of group calls, oldest first.
 | `originator`              | string  | MCPTT ID of the member that started the call. |
 | `created_at`              | string  | Creation time (RFC 3339). |
 | `started_at`              | string  | When the originator was answered (RFC 3339). `null` while the call is set up. |
-| `ends_at`                 | string  | When the maximum duration (TNG3) releases the call (RFC 3339). `null` if none. |
+| `ends_at`                 | string  | When TNG3, or TNG2 in an emergency, expires (RFC 3339). `null` if none. |
 | `talker`                  | object  | Participant with the floor, with its `mcptt_id` and `since`. `null` if the floor is idle. |
 | `participants`            | array   | Members invited and joined, the originator first. |
 | `participants[].mcptt_id` | string  | MCPTT ID of the participant. |
 | `participants[].state`    | string  | `invited` or `joined`. |
 | `participants[].required` | boolean | Whether the participant is required. |
 | `participants[].recvonly` | boolean | Whether the participant may listen but not talk. |
+| `emergency`               | boolean | Whether the group is in emergency. |
+| `emergency_by`            | array   | MCPTT IDs of the users who started the emergency. |
 
 ### Response Codes
 
@@ -249,7 +251,9 @@ This path returns a specific group call.
                 "required": false,
                 "recvonly": true
             }
-        ]
+        ],
+        "emergency": false,
+        "emergency_by": []
     }
 }
 ```

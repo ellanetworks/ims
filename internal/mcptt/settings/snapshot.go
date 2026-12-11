@@ -95,6 +95,11 @@ func (s *Snapshot) ServerTimers(g *Group) floor.ServerTimers {
 	}
 }
 
+// TS 24.484 clause 8.4.2.7
+func (s *Snapshot) EmergencyGroupTimeLimit() time.Duration {
+	return *s.cfg.ServiceConfiguration.OnNetwork.EmergencyCall.GroupTimeLimit
+}
+
 func (u *User) ID() sip.URI { return u.id }
 
 // RFC 3261 section 19.1.4
@@ -150,6 +155,7 @@ func clone(c Settings) Settings {
 	on := &c.ServiceConfiguration.OnNetwork
 	on.NumLevelsPriorityHierarchy = clonePtr(on.NumLevelsPriorityHierarchy)
 	on.TransmitTime.TimeLimit = clonePtr(on.TransmitTime.TimeLimit)
+	on.EmergencyCall.GroupTimeLimit = clonePtr(on.EmergencyCall.GroupTimeLimit)
 
 	fc := &on.FCTimersCounters
 	fc.T1, fc.T3, fc.T7, fc.T8, fc.C7 = clonePtr(fc.T1), clonePtr(fc.T3), clonePtr(fc.T7), clonePtr(fc.T8), clonePtr(fc.C7)
@@ -268,12 +274,25 @@ func (v *validator) service(c *ServiceConfiguration) {
 		v.add(fc+"T1-end-of-rtp-media", "%s is below %s (media reported every 200 ms)", *t.T1, floor.MinT1)
 	}
 
+	if l := &on.EmergencyCall.GroupTimeLimit; *l == nil {
+		*l = ptr(DefaultEmergencyGroupTimeLimit)
+	} else if **l <= 0 {
+		v.add("service-configuration.on-network.emergency-call.group-time-limit", "%s is not positive", **l)
+	}
+
 	if t.C7 == nil {
 		t.C7 = ptr(def.C7)
 	} else if *t.C7 < 0 || *t.C7 > 65535 {
 		v.add(fc+"C7-floor-idle", "%d is not an unsignedShort (TS 24.484 §8.4.2.3)", *t.C7)
 	}
 }
+
+const DefaultEmergencyGroupTimeLimit = 30 * time.Minute
+
+var (
+	EmergencyResourcePriority = sip.ResourcePriority{Namespace: sip.ResourcePriorityMCPTTP, Priority: "15"}
+	NormalResourcePriority    = sip.ResourcePriority{Namespace: sip.ResourcePriorityMCPTTQ, Priority: "0"}
+)
 
 func (v *validator) timer(path string, d **time.Duration, def time.Duration, zero bool) {
 	switch {

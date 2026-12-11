@@ -232,6 +232,8 @@ type LegHandler struct {
 
 	Decorate func(l *Leg, m sip.Message)
 
+	Received func(ctx context.Context, l *Leg, m sip.Message)
+
 	Failed func(ctx context.Context, l *Leg, res *sip.Response, err error)
 
 	EarlyEnded func(ctx context.Context, l *Leg, s *ua.Session, e ua.End)
@@ -533,6 +535,11 @@ func (l *Leg) handler() ua.Handler {
 
 			if f := l.h.Decorate; f != nil {
 				f(l, m)
+			}
+		},
+		Received: func(ctx context.Context, s *ua.Session, m sip.Message) {
+			if f := l.h.Received; f != nil && l.mine(s) {
+				f(ctx, l, m)
 			}
 		},
 		Forked: func(ctx context.Context, s *ua.Session, res *sip.Response) bool {

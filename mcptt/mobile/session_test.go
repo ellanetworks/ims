@@ -218,7 +218,10 @@ func exampleSettings() serversettings.Settings {
 			},
 		},
 		Users: []serversettings.User{
-			{MCPTTUserID: "sip:alice@mcptt.example.com", IMPUs: []string{"sip:alice@ims.example.com"}, ImplicitAffiliations: []string{fire}},
+			{
+				MCPTTUserID: "sip:alice@mcptt.example.com", IMPUs: []string{"sip:alice@ims.example.com"}, ImplicitAffiliations: []string{fire},
+				AllowEmergencyGroupCall: true, AllowCancelGroupEmergency: true,
+			},
 			{
 				MCPTTUserID: "sip:bob@mcptt.example.com", IMPUs: []string{"sip:bob@ims.example.com", "tel:+15555550102"},
 				ImplicitAffiliations: []string{fire}, MaxAffiliationsN2: new(4), MaxSimultaneousCallsN6: new(2),
@@ -227,7 +230,7 @@ func exampleSettings() serversettings.Settings {
 		},
 		Groups: []serversettings.Group{{
 			URI: fire, InviteMembers: true, MaxParticipants: 100, Encodings: []string{"AMR-WB"}, T4: new(30 * time.Second),
-			TNG3: 10 * time.Minute, TNG1: 5 * time.Second, TNG1Action: serversettings.Proceed,
+			TNG3: 10 * time.Minute, TNG1: 5 * time.Second, TNG1Action: serversettings.Proceed, AllowEmergencyCall: true,
 			List: serversettings.List{Entries: []serversettings.Entry{
 				{URI: "sip:alice@mcptt.example.com", UserPriority: 2, Required: true},
 				{URI: "sip:bob@mcptt.example.com", UserPriority: 1},
@@ -914,5 +917,109 @@ func TestDefaultPSI(t *testing.T) {
 
 	if got := s.psi.String(); got != "sip:mcptt-participating@mcptt.ims.mnc001.mcc001.3gppnetwork.org" {
 		t.Errorf("PSI %s", got)
+	}
+}
+
+func awaitEmergency(t *testing.T, p *platform, want func(event) bool) event {
+	t.Helper()
+
+	timeout := time.After(10 * time.Second)
+
+	for {
+		select {
+		case e := <-p.events:
+			if e.Type == "emergency" && want(e) {
+				return e
+			}
+		case <-timeout:
+			t.Fatal("no emergency event")
+		}
+	}
+}
+
+func inEmergency(e event) bool { return e.Emergency }
+
+func notInEmergency(e event) bool { return !e.Emergency }
+
+func answered(e event) bool { return e.Status != 0 }
+
+// TS 24.379 clause 10.1.1.2.1.1
+// TS 24.379 clause 10.1.1.2.1.2
+// TS 24.379 clause 10.1.1.2.1.4
+// TS 24.379 clause 10.1.1.2.1.6
+func TestEmergencyCall(t *testing.T) {
+	addr := directServer(t)
+	alice, pa := session(t, addr, "alice", 2)
+	bob, pb := session(t, addr, "bob", 3)
+
+	if err := alice.EmergencyCall("a1", "sip:fire@mcptt.example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	if e := pa.await(t, "call", "established"); !e.Emergency || e.Initiator != "sip:alice@mcptt.example.com" {
+		t.Fatalf("established %+v", e)
+	}
+
+	in := pb.await(t, "call", "incoming")
+	if !in.Emergency || in.Initiator != "sip:alice@mcptt.example.com" {
+		t.Fatalf("invitation %+v", in)
+	}
+
+	if e := awaitEmergency(t, pb, inEmergency); e.Call != in.Call || e.UserEmergency || e.Initiator != "sip:alice@mcptt.example.com" {
+		t.Fatalf("bob's emergency %+v", e)
+	}
+
+	var state struct {
+		UserEmergency bool        `json:"userEmergency"`
+		Calls         []callState `json:"calls"`
+	}
+
+	if err := json.Unmarshal([]byte(alice.State()), &state); err != nil || !state.UserEmergency || len(state.Calls) != 1 || !state.Calls[0].Emergency {
+		t.Fatalf("alice's state %s", alice.State())
+	}
+
+	if err := bob.SetEmergency(in.Call, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if e := awaitEmergency(t, pb, answered); e.Status != 403 || !e.Emergency {
+		t.Fatalf("bob's refused cancel %+v", e)
+	}
+
+	if err := alice.SetEmergency("a1", false); err != nil {
+		t.Fatal(err)
+	}
+
+	if e := awaitEmergency(t, pa, func(e event) bool { return answered(e) && !e.Emergency }); e.Status != 200 || e.UserEmergency {
+		t.Fatalf("alice's cancel %+v", e)
+	}
+
+	if e := awaitEmergency(t, pb, notInEmergency); e.Initiator != "" {
+		t.Fatalf("bob's downgrade %+v", e)
+	}
+
+	if err := alice.SetEmergency("nope", false); !errors.Is(err, errNoCall) {
+		t.Fatalf("cancel of no call: %v", err)
+	}
+
+	alice.ClearEmergency()
+}
+
+// TS 24.379 clause 6.2.8.1.5
+func TestEmergencyCallNotAllowed(t *testing.T) {
+	addr := directServer(t)
+	_, _ = session(t, addr, "alice", 2)
+	bob, pb := session(t, addr, "bob", 3)
+
+	if err := bob.EmergencyCall("b1", "sip:fire@mcptt.example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	if e := pb.await(t, "call", "ended"); e.Status != 403 {
+		t.Fatalf("ended %+v", e)
+	}
+
+	if e := awaitEmergency(t, pb, answered); e.Status != 403 || e.Emergency || e.UserEmergency {
+		t.Fatalf("refusal %+v", e)
 	}
 }

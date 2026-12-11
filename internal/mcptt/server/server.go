@@ -38,6 +38,7 @@ type Config struct {
 	Media           *media.Relay
 	State           State
 	Cluster         Cluster
+	Metrics         *controlling.Metrics
 }
 
 type State interface {
@@ -105,7 +106,7 @@ func New(cfg Config) (*Server, error) {
 		u.Allow = slices.Clone(ua.Methods)
 	}
 
-	for _, m := range []string{"REGISTER", "PUBLISH", "SUBSCRIBE"} {
+	for _, m := range []string{"REGISTER", "PUBLISH", "SUBSCRIBE", "MESSAGE"} {
 		if !slices.Contains(u.Allow, m) {
 			u.Allow = append(u.Allow, m)
 		}
@@ -185,10 +186,15 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Cluster != nil {
 		ccfg.Peers, ccfg.Released = cfg.Cluster, s.released
 
+		if p, ok := cfg.Cluster.(controlling.Priorities); ok {
+			ccfg.Priorities = p
+		}
+
 		go s.saveAffiliations(a.Layer().Lifetime())
 	}
 
 	ccfg.Locals = s.locals
+	ccfg.Metrics = cfg.Metrics
 
 	s.ctrlCalls = controlling.New(ccfg)
 
@@ -504,6 +510,8 @@ func (s *Server) onRequest(ctx context.Context, r *ua.Request) {
 		_ = r.Reject(489)
 	case "OPTIONS":
 		_ = r.Respond(ua.Reply{Code: 200, Header: s.agent.Capabilities()})
+	case "MESSAGE":
+		s.message(ctx, r)
 	default:
 		_ = r.Reject(405, sip.Field{Name: "Allow", Value: s.allow()})
 	}

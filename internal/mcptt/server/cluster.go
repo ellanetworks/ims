@@ -305,3 +305,32 @@ func (f *fork) inEnded(ctx context.Context, _ *b2bua.Leg, _ ua.End) {
 		_ = l.End(ctx, ua.Reply{})
 	}
 }
+
+// TS 24.379 clause 12.1.2.2
+func (s *Server) message(ctx context.Context, r *ua.Request) {
+	req := r.Message()
+
+	if s.target(req.URI) != targetParticipating {
+		_ = r.Reject(404)
+		return
+	}
+
+	if !s.peer(req.Flow.Remote.Addr()) {
+		_ = r.Reject(403)
+		return
+	}
+
+	t := s.partCalls.Notify(req.Clone())
+	if len(t.Invites) == 0 {
+		_ = r.Respond(ua.Reply{Code: t.Code, Header: t.Header})
+		return
+	}
+
+	for _, msg := range t.Invites {
+		if err := s.agent.Request(ctx, msg, func(*sip.Response, error) {}); err != nil {
+			s.log.DebugContext(ctx, "emergency notification not relayed", slog.Any("error", err))
+		}
+	}
+
+	_ = r.Respond(ua.Reply{Code: 200})
+}

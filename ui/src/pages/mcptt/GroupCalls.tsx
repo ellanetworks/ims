@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Box,
   Chip,
@@ -107,6 +107,14 @@ function CallDrawer({
                     : "Nobody",
                 ],
                 ["Started By", names.user(call.originator)],
+                ...(call.emergency
+                  ? ([
+                      [
+                        "Emergency By",
+                        call.emergency_by.map(names.user).join(", ") || "—",
+                      ],
+                    ] as [string, ReactNode][])
+                  : []),
                 [
                   "Started",
                   call.started_at
@@ -181,6 +189,25 @@ export function CallsTab() {
       headerName: "Group",
       flex: 1,
       minWidth: 160,
+      renderCell: ({ row }) => (
+        <Stack
+          direction="row"
+          sx={{ alignItems: "center", gap: 1, flexWrap: "wrap" }}
+        >
+          <span>{names.group(row.group_id)}</span>
+          {row.emergency && (
+            <Chip
+              label={
+                row.emergency_by.length > 0
+                  ? `Emergency · ${row.emergency_by.map(names.user).join(", ")}`
+                  : "Emergency"
+              }
+              color="error"
+              size="small"
+            />
+          )}
+        </Stack>
+      ),
       valueGetter: (_v, row) => names.group(row.group_id),
     },
     {

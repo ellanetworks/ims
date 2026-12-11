@@ -54,13 +54,15 @@ This path returns the service configuration.
 | ------------------------ | ------ | ----------- |
 | `domain`                 | string | Domain of the organisation, of its MCPTT IDs and group IDs, and the IOI of its charging. The IMS home domain until set. |
 | `transmit_time_limit_ms` | int    | How long a participant may talk at a time, T2 (TS 24.380 Table 11.1.3-1). Absent if not set, in which case it is 30 s. |
+| `emergency_group_time_limit_ms` | int | How long a group emergency lasts unless cancelled, TNG2. Default 30 min. |
 
 ### Sample Response
 
 ```json
 {
     "result": {
-        "domain": "ims.mnc001.mcc001.3gppnetwork.org"
+        "domain": "ims.mnc001.mcc001.3gppnetwork.org",
+        "emergency_group_time_limit_ms": 1800000
     }
 }
 ```
@@ -79,13 +81,15 @@ This path replaces the service configuration.
 | ------------------------ | ------ | -------- | ----------- |
 | `domain`                 | string | Yes      | Domain of the organisation. |
 | `transmit_time_limit_ms` | int    | No       | At least 1. |
+| `emergency_group_time_limit_ms` | int | No | At least 1. |
 
 ### Sample Request
 
 ```json
 {
     "domain": "mcptt.example.com",
-    "transmit_time_limit_ms": 30000
+    "transmit_time_limit_ms": 30000,
+    "emergency_group_time_limit_ms": 1800000
 }
 ```
 
@@ -95,7 +99,8 @@ This path replaces the service configuration.
 {
     "result": {
         "domain": "mcptt.example.com",
-        "transmit_time_limit_ms": 30000
+        "transmit_time_limit_ms": 30000,
+        "emergency_group_time_limit_ms": 1800000
     }
 }
 ```

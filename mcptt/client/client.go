@@ -13,6 +13,7 @@ import (
 	"github.com/ellanetworks/ims/mcptt/identity"
 	"github.com/ellanetworks/ims/mcptt/media"
 	"github.com/ellanetworks/ims/sip"
+	"github.com/ellanetworks/ims/sip/mcpttinfo"
 	"github.com/ellanetworks/ims/sip/transaction"
 	"github.com/ellanetworks/ims/sip/ua"
 )
@@ -55,6 +56,8 @@ type Client struct {
 	groups map[string]*Call
 	reg    registration
 	aff    *publication
+	mes    bool
+	em     map[string]groupEmergency
 }
 
 var (
@@ -116,7 +119,7 @@ func New(cfg Config) (*Client, error) {
 
 	c := &Client{
 		cfg: cfg, clock: cfg.Agent.Layer().Clock(), st: cfg.Agent.NewStrand(),
-		next: cfg.MinPort, ssrcs: map[uint32]bool{}, groups: map[string]*Call{},
+		next: cfg.MinPort, ssrcs: map[uint32]bool{}, groups: map[string]*Call{}, em: map[string]groupEmergency{},
 	}
 
 	return c, nil
@@ -267,6 +270,10 @@ type Event struct {
 	End          ua.End
 	Transmitting bool
 	Mode         int
+	Method       string
+	Info         *mcpttinfo.Params
+	Group        sip.URI
+	Emergency    EmergencyState
 }
 
 type EventKind int
@@ -281,6 +288,8 @@ const (
 	EventRegistration
 	EventTransmit
 	EventModeRequest
+	EventInfo
+	EventEmergency
 )
 
 func (k EventKind) String() string {
@@ -303,6 +312,10 @@ func (k EventKind) String() string {
 		return "transmit"
 	case EventModeRequest:
 		return "mode"
+	case EventInfo:
+		return "info"
+	case EventEmergency:
+		return "emergency"
 	}
 
 	return "unknown"

@@ -36,6 +36,10 @@ type Call struct {
 	incoming      bool
 	manual        bool
 	group, caller sip.URI
+	requested     bool
+	setMES        bool
+	invitedOn     bool
+	rp            *sip.ResourcePriority
 
 	audio, rtcp, control media.Conn
 	ssrc                 uint32
@@ -136,10 +140,14 @@ func (c *Client) newCall(st *ua.Strand, incoming bool) (*Call, error) {
 // TS 24.379 clause 10.1.1.2.1.1
 // TS 24.379 clause 6.2.1
 // TS 24.380 clause 14.2
-func (c *Client) Call(ctx context.Context, group sip.URI) (*Call, error) {
+func (c *Client) Call(ctx context.Context, group sip.URI, opts ...CallOption) (*Call, error) {
 	call, err := c.newCall(c.cfg.Agent.NewStrand(), false)
 	if err != nil {
 		return nil, err
+	}
+
+	for _, o := range opts {
+		o(call)
 	}
 
 	call.group = group
@@ -154,6 +162,10 @@ func (c *Client) Call(ctx context.Context, group sip.URI) (*Call, error) {
 		return nil, ErrInCall
 	}
 
+	if call.requested {
+		call.setMES = call.requestEmergency()
+	}
+
 	req, err := call.invite()
 	if err == nil {
 		var out *ua.Outgoing
@@ -163,6 +175,10 @@ func (c *Client) Call(ctx context.Context, group sip.URI) (*Call, error) {
 			call.st.Post(func() { call.out = out })
 			return call, nil
 		}
+	}
+
+	if call.requested {
+		call.emergencyRefused(nil, call.setMES)
 	}
 
 	call.closeMedia()
@@ -184,16 +200,20 @@ func (call *Call) invite() (*sip.Request, error) {
 		return nil, err
 	}
 
-	info, err := mcpttinfo.Encode(mcpttinfo.Info{Params: &mcpttinfo.Params{
+	req := sip.NewRequest("INVITE", c.cfg.ParticipatingPSI)
+
+	p := &mcpttinfo.Params{
 		SessionType: mcpttinfo.SessionPrearranged,
 		RequestURI:  mcpttinfo.URI(call.group.String()),
 		ClientID:    mcpttinfo.Text(c.cfg.ClientID),
-	}})
+	}
+	call.emergencyParams(p, req)
+
+	info, err := mcpttinfo.Encode(mcpttinfo.Info{Params: p})
 	if err != nil {
 		return nil, err
 	}
 
-	req := sip.NewRequest("INVITE", c.cfg.ParticipatingPSI)
 	req.Header.Set("To", sip.Address{URI: c.cfg.ParticipatingPSI}.String())
 	req.Header.Set("Contact", c.contact().String())
 	req.Header.Set("Session-Expires", sip.SessionExpires{Seconds: sessionExpires}.String())
@@ -224,14 +244,24 @@ func (call *Call) uacHandler() ua.Handler {
 			}
 
 			res, _ := msg.(*sip.Response)
+			if call.requested {
+				call.emergencyGranted(res)
+			}
+
 			call.originated(ctx, res)
 		},
 		Failed: func(_ context.Context, _ *ua.Outgoing, res *sip.Response, err error) {
 			call.failed = true
 			call.release()
+
+			if call.requested {
+				call.emergencyRefused(res, call.setMES)
+			}
+
 			call.c.emit(Event{Kind: EventFailed, Call: call, Response: res, Err: err})
 		},
-		Ended: call.endedBy,
+		Ended:   call.endedBy,
+		Request: call.inDialog,
 	}
 }
 
@@ -316,11 +346,12 @@ func (call *Call) originated(ctx context.Context, res *sip.Response) {
 // TS 24.380 clause 14.3.3
 func (call *Call) newParticipant(ssrc uint32, priority uint8) bool {
 	p, err := floor.NewParticipant(floor.ParticipantConfig{
-		Clock:    strandClock{st: call.st, clock: call.c.clock},
-		Out:      participantOut{call},
-		Timers:   call.c.cfg.Floor,
-		SSRC:     ssrc,
-		Priority: priority,
+		Clock:     strandClock{st: call.st, clock: call.c.clock},
+		Out:       participantOut{call},
+		Timers:    call.c.cfg.Floor,
+		SSRC:      ssrc,
+		Priority:  priority,
+		Indicator: indicator(call.EmergencyState().Active()),
 	})
 	if err != nil {
 		call.bad = err
@@ -343,7 +374,7 @@ func (c *Client) OnInvite(r *ua.Request) ua.Handler {
 		return ua.Handler{}
 	}
 
-	h := ua.Handler{Established: call.answered, Ended: call.endedBy}
+	h := ua.Handler{Established: call.answered, Ended: call.endedBy, Request: call.inDialog}
 	call.req, call.sess = r, r.Session()
 	call.sess.SetPolicy(ua.ClientPolicy)
 
@@ -359,6 +390,10 @@ func (c *Client) OnInvite(r *ua.Request) ua.Handler {
 		_ = r.Reject(code)
 
 		return h
+	}
+
+	if call.invitedOn {
+		c.noticed(call.group, call.caller, true)
 	}
 
 	call.announced = true
@@ -407,6 +442,10 @@ func (call *Call) invited(r *ua.Request) int {
 		if info, _ := mcpttinfo.Decode(part.Body); info.Params != nil {
 			call.group = contentURI(info.Params.CallingGroupID)
 			call.caller = contentURI(info.Params.CallingUserID)
+
+			if info.Params.EmergencyInd != nil {
+				call.invitedOn, _ = info.Params.EmergencyInd.Bool()
+			}
 		}
 	}
 
@@ -501,6 +540,7 @@ func (call *Call) answered(context.Context, *ua.Session, sip.Message) {
 // TS 24.379 clause 6.2.6
 func (call *Call) endedBy(_ context.Context, _ *ua.Session, e ua.End) {
 	call.release()
+	call.emergencyReleased()
 
 	if call.failed || call.reported || call.incoming && !call.announced {
 		return

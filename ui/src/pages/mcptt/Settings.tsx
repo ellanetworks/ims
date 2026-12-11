@@ -7,6 +7,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import {
   DEFAULT_TRANSMIT_TIME_LIMIT_MS,
   EditDomainDialog,
+  EditEmergencyTimeLimitDialog,
   EditTalkTimeDialog,
 } from "@/components/mcptt/EditServiceConfigurationDialog";
 import { useMCPTTSettings } from "@/hooks/useMCPTT";
@@ -37,7 +38,9 @@ function Section({
 }
 
 export function SettingsTab({ status }: { status: MCPTTStatus }) {
-  const [editing, setEditing] = useState<"domain" | "talk-time" | null>(null);
+  const [editing, setEditing] = useState<
+    "domain" | "talk-time" | "emergency-time" | null
+  >(null);
   const editable = useAuth().can("mcptt:update");
   const { config, homeDomain } = useMCPTTSettings();
   const c = config.data;
@@ -104,6 +107,12 @@ export function SettingsTab({ status }: { status: MCPTTStatus }) {
                 : formatDuration(c.transmit_time_limit_ms)),
             onEdit: editable ? () => setEditing("talk-time") : undefined,
           },
+          {
+            label: "Emergency Time Limit",
+            help: "How long a group stays in emergency unless cancelled.",
+            value: c && formatDuration(c.emergency_group_time_limit_ms),
+            onEdit: editable ? () => setEditing("emergency-time") : undefined,
+          },
         ]}
       />
       {editing === "domain" && c && (
@@ -115,6 +124,12 @@ export function SettingsTab({ status }: { status: MCPTTStatus }) {
       )}
       {editing === "talk-time" && c && (
         <EditTalkTimeDialog config={c} onClose={() => setEditing(null)} />
+      )}
+      {editing === "emergency-time" && c && (
+        <EditEmergencyTimeLimitDialog
+          config={c}
+          onClose={() => setEditing(null)}
+        />
       )}
     </>
   );

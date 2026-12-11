@@ -211,6 +211,12 @@ func TestInvalid(t *testing.T) {
 			"service-configuration.on-network.fc-timers-counters.T8-floor-revoke: is zero",
 		}},
 		{
+			"zero TNG2", func(c *Settings) {
+				c.ServiceConfiguration.OnNetwork.EmergencyCall.GroupTimeLimit = ptr(time.Duration(0))
+			},
+			[]string{"service-configuration.on-network.emergency-call.group-time-limit: 0s is not positive"},
+		},
+		{
 			"IMPU as a PSI", func(c *Settings) { c.Users[0].IMPUs = []string{"sip:pf@example.com"} },
 			[]string{"users[0].impus[0]: sip:pf@example.com is also the participating PSI"},
 		},
@@ -337,5 +343,29 @@ func TestInvalid(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestEmergencyGroupTimeLimit(t *testing.T) {
+	s, err := New(valid())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if s.EmergencyGroupTimeLimit() != DefaultEmergencyGroupTimeLimit {
+		t.Errorf("default TNG2 %s", s.EmergencyGroupTimeLimit())
+	}
+
+	c := valid()
+	c.Users[0].AllowEmergencyGroupCall = true
+	c.Groups[0].AllowEmergencyCall = true
+	c.ServiceConfiguration.OnNetwork.EmergencyCall.GroupTimeLimit = ptr(time.Hour)
+
+	if s, err = New(c); err != nil {
+		t.Fatal(err)
+	}
+
+	if s.EmergencyGroupTimeLimit() != time.Hour {
+		t.Errorf("TNG2 %s", s.EmergencyGroupTimeLimit())
 	}
 }

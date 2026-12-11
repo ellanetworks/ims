@@ -36,6 +36,12 @@ type OnNetwork struct {
 	NumLevelsPriorityHierarchy *int
 	TransmitTime               TransmitTime
 	FCTimersCounters           FCTimersCounters
+	EmergencyCall              EmergencyCall
+}
+
+// TS 24.484 clause 8.4.2.1
+type EmergencyCall struct {
+	GroupTimeLimit *time.Duration
 }
 
 type TransmitTime struct {
@@ -54,12 +60,14 @@ type FCTimersCounters struct {
 
 // TS 24.484 clause 8.3.2.1
 type User struct {
-	MCPTTUserID            string
-	Alias                  string
-	IMPUs                  []string
-	ImplicitAffiliations   []string
-	MaxAffiliationsN2      *int
-	MaxSimultaneousCallsN6 *int
+	MCPTTUserID               string
+	Alias                     string
+	IMPUs                     []string
+	ImplicitAffiliations      []string
+	MaxAffiliationsN2         *int
+	MaxSimultaneousCallsN6    *int
+	AllowEmergencyGroupCall   bool
+	AllowCancelGroupEmergency bool
 
 	id       sip.URI
 	impus    []string
@@ -81,6 +89,7 @@ type Group struct {
 	MinimumAffiliated       int
 	List                    List
 	ReleaseOnInitiatorLeave bool
+	AllowEmergencyCall      bool
 
 	id      sip.URI
 	entries map[string]int

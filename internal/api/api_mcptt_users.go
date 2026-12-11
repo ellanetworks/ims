@@ -9,10 +9,12 @@ import (
 
 // TS 24.484 clause 8.3
 type MCPTTUser struct {
-	MCPTTID              string   `json:"mcptt_id"`
-	Alias                string   `json:"alias"`
-	IMPUs                []string `json:"impus"`
-	ImplicitAffiliations []string `json:"implicit_affiliations"`
+	MCPTTID                   string   `json:"mcptt_id"`
+	Alias                     string   `json:"alias"`
+	IMPUs                     []string `json:"impus"`
+	ImplicitAffiliations      []string `json:"implicit_affiliations"`
+	AllowEmergencyGroupCall   bool     `json:"allow_emergency_group_call"`
+	AllowCancelGroupEmergency bool     `json:"allow_cancel_group_emergency"`
 }
 
 type MCPTTUsers struct {
@@ -112,11 +114,13 @@ func DeleteMCPTTUser(cfg Config) http.Handler {
 func mcpttUserSettings(p MCPTTUser) mcpttsettings.User {
 	return mcpttsettings.User{
 		MCPTTUserID: p.MCPTTID, Alias: p.Alias, IMPUs: p.IMPUs, ImplicitAffiliations: p.ImplicitAffiliations,
+		AllowEmergencyGroupCall: p.AllowEmergencyGroupCall, AllowCancelGroupEmergency: p.AllowCancelGroupEmergency,
 	}
 }
 
 func mcpttUserResponse(u mcpttsettings.User) MCPTTUser {
 	return MCPTTUser{
 		MCPTTID: u.MCPTTUserID, Alias: u.Alias, IMPUs: orEmpty(u.IMPUs), ImplicitAffiliations: orEmpty(u.ImplicitAffiliations),
+		AllowEmergencyGroupCall: u.AllowEmergencyGroupCall, AllowCancelGroupEmergency: u.AllowCancelGroupEmergency,
 	}
 }

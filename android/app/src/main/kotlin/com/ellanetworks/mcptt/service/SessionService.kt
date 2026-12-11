@@ -50,6 +50,7 @@ class SessionService : LifecycleService() {
         app.sessions.start()
         lifecycleScope.launch { app.sessions.calls.ended.collect(::ended) }
         lifecycleScope.launch { app.sessions.calls.unrecordable.collect { unrecordable() } }
+        lifecycleScope.launch { app.sessions.calls.emergencyNotices.collect(::emergency) }
         lifecycleScope.launch { app.settings.data.collect { group = it.group } }
         keys.start()
         lifecycleScope.launch {
@@ -211,6 +212,27 @@ class SessionService : LifecycleService() {
         getSystemService(NotificationManager::class.java).notify(e.call.id.hashCode(), n)
     }
 
+    // TS 24.379 clause 12.1.1.3
+    private fun emergency(e: Event.Emergency) {
+        val group = e.group ?: return
+        val calls = app.sessions.calls.current.value
+        if (!noticed(e, app.sessions.visible.value, calls)) return
+        val (title, text) = if (e.emergency) {
+            getString(R.string.emergency_in, groupName(group)) to e.initiator?.let { getString(R.string.emergency_from, groupName(it)) }
+        } else {
+            getString(R.string.emergency_over, groupName(group)) to null
+        }
+        val n = NotificationCompat.Builder(this, CHANNEL_CALLS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(open())
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        getSystemService(NotificationManager::class.java).notify((EMERGENCY + group).hashCode(), n)
+    }
+
     private fun unrecordable() {
         val n = NotificationCompat.Builder(this, CHANNEL_PTT)
             .setSmallIcon(R.drawable.ic_notification)
@@ -224,6 +246,7 @@ class SessionService : LifecycleService() {
     }
 
     private fun callText(c: CallInfo): String = when {
+        c.state == CallInfo.State.RINGING && c.emergency -> getString(R.string.call_emergency_incoming, c.caller?.let(::groupName).orEmpty())
         c.state == CallInfo.State.RINGING -> getString(R.string.call_incoming, c.caller?.let(::groupName).orEmpty())
         c.state == CallInfo.State.CALLING -> getString(R.string.call_calling)
         c.state == CallInfo.State.HELD -> getString(R.string.call_held)
@@ -252,6 +275,7 @@ class SessionService : LifecycleService() {
         private const val ACTION_DECLINE = "com.ellanetworks.mcptt.DECLINE"
         private const val ACTION_LEAVE = "com.ellanetworks.mcptt.LEAVE"
         private const val EXTRA_CALL = "call"
+        private const val EMERGENCY = "emergency:"
 
         @Volatile
         private var running = false
@@ -283,10 +307,26 @@ internal fun shown(status: Status, calls: List<CallInfo>, group: String?): Shown
     val call = listOf(CallInfo.State.RINGING, CallInfo.State.ACTIVE, CallInfo.State.CALLING, CallInfo.State.HELD)
         .firstNotNullOfOrNull { state -> calls.lastOrNull { it.state == state } }
     val shown = call?.let {
-        CallInfo(id = it.id, group = it.group, caller = it.caller, state = it.state, talker = it.talker, transmitting = it.transmitting)
+        CallInfo(
+            id = it.id,
+            group = it.group,
+            caller = it.caller,
+            state = it.state,
+            talker = it.talker,
+            transmitting = it.transmitting,
+            emergency = it.emergency,
+        )
     }
     return Shown(status, shown, group)
 }
+
+// TS 24.379 clause 12.1.1.3
+internal fun noticed(e: Event.Emergency, visible: Boolean, calls: List<CallInfo>): Boolean = !visible &&
+    e.call == null &&
+    e.status == 0 &&
+    e.error == null &&
+    e.group != null &&
+    calls.none { it.group == e.group }
 
 fun Status.text(): Int = when (this) {
     Status.Stopped -> R.string.status_stopped

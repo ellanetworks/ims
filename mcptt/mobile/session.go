@@ -74,6 +74,7 @@ type callState struct {
 	Floor        string `json:"floor,omitempty"`
 	Talker       string `json:"talker,omitempty"`
 	Transmitting bool   `json:"transmitting"`
+	Emergency    bool   `json:"emergency,omitempty"`
 }
 
 type callRef struct {
@@ -81,8 +82,8 @@ type callRef struct {
 	call  *client.Call
 	state callState
 
-	group               sip.URI
-	retried, held, left bool
+	group                          sip.URI
+	retried, held, left, emergency bool
 }
 
 type Session struct {
@@ -270,7 +271,7 @@ func (s *Session) service(c func() *client.Client) ue.Service {
 		ICSI:          identity.ICSI,
 		Features:      features,
 		AcceptContact: prefs,
-		Allow:         []string{"INVITE", "UPDATE", "PRACK"},
+		Allow:         []string{"INVITE", "UPDATE", "PRACK", "INFO", "MESSAGE"},
 		RegisterBodies: func() []sip.BodyPart {
 			if cl := c(); cl != nil {
 				return cl.RegisterBodies()
@@ -286,6 +287,14 @@ func (s *Session) service(c func() *client.Client) ue.Service {
 			_ = r.Reject(480)
 
 			return ua.Handler{}
+		},
+		OnRequest: func(r *ua.Request) {
+			if cl := c(); cl != nil {
+				cl.OnRequest(r)
+				return
+			}
+
+			_ = r.Reject(480)
 		},
 	}
 }
@@ -680,7 +689,21 @@ var (
 )
 
 // TS 24.379 clause 10.1.1.2.1.1
-func (s *Session) Call(id, group string) error {
+func (s *Session) Call(id, group string) error { return s.place(id, group, false) }
+
+// TS 24.379 clause 10.1.1.2.1.1
+// TS 24.379 clause 6.2.8.1.1
+func (s *Session) EmergencyCall(id, group string) error { return s.place(id, group, true) }
+
+func (s *Session) callOn(g sip.URI, emergency bool) (*client.Call, error) {
+	if emergency {
+		return s.client.Call(context.Background(), g, client.Emergency())
+	}
+
+	return s.client.Call(context.Background(), g)
+}
+
+func (s *Session) place(id, group string, emergency bool) error {
 	g, err := sip.ParseURI(group)
 	if err != nil {
 		return err
@@ -693,12 +716,14 @@ func (s *Session) Call(id, group string) error {
 		return errCallID
 	}
 
-	c, err := s.client.Call(context.Background(), g)
+	c, err := s.callOn(g, emergency)
 	if err != nil {
 		return err
 	}
 
-	r := &callRef{id: id, call: c, state: callState{ID: id, State: "calling", Group: group}, group: g, held: true}
+	r := &callRef{
+		id: id, call: c, state: callState{ID: id, State: "calling", Group: group, Emergency: emergency}, group: g, held: true, emergency: emergency,
+	}
 	s.calls[id], s.byCall[c] = r, r
 
 	return nil
@@ -756,7 +781,7 @@ func (s *Session) retry(r *callRef, res *sip.Response) bool {
 
 		if err == nil && !r.left && !s.stopped {
 			var c *client.Call
-			if c, err = s.client.Call(context.Background(), r.group); err == nil {
+			if c, err = s.callOn(r.group, r.emergency); err == nil {
 				r.call, s.byCall[c] = c, r
 				if !r.held {
 					c.ReleasePTT()
@@ -878,6 +903,27 @@ func (s *Session) ReleasePTT(id string) error {
 	return s.do(id, (*client.Call).ReleasePTT)
 }
 
+// TS 24.379 clause 10.1.1.2.1.3
+// TS 24.379 clause 10.1.1.2.1.4
+func (s *Session) SetEmergency(id string, on bool) error {
+	return s.do(id, func(c *client.Call) { c.SetEmergency(context.Background(), on, s.emergencyDone(id)) })
+}
+
+// TS 24.379 clause G.1
+func (s *Session) ClearEmergency() {
+	if c := s.currentClient(); c != nil {
+		c.ClearEmergency()
+	}
+}
+
+func (s *Session) emergencyDone(id string) func(*sip.Response, error) {
+	return func(res *sip.Response, err error) {
+		if err != nil && res == nil {
+			s.events.emit(event{Type: "emergency", Call: id, Error: err.Error()})
+		}
+	}
+}
+
 func (s *Session) Accept(id string) error  { return s.do(id, (*client.Call).Accept) }
 func (s *Session) Decline(id string) error { return s.do(id, (*client.Call).Decline) }
 
@@ -917,15 +963,20 @@ func (s *Session) State() string {
 	s.mu.Lock()
 
 	out := struct {
-		Version    int         `json:"version"`
-		Registered bool        `json:"registered"`
-		Calls      []callState `json:"calls"`
+		Version       int         `json:"version"`
+		Registered    bool        `json:"registered"`
+		UserEmergency bool        `json:"userEmergency"`
+		Calls         []callState `json:"calls"`
 	}{Version: schemaVersion, Registered: s.registered, Calls: []callState{}}
 
 	for _, r := range s.calls {
 		out.Calls = append(out.Calls, r.state)
 	}
+
+	c := s.client
 	s.mu.Unlock()
+
+	out.UserEmergency = c != nil && c.Emergency()
 
 	b, _ := json.Marshal(out)
 

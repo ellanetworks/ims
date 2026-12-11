@@ -5226,6 +5226,13 @@ components:
           type: integer
           minimum: 1
           description: How long a participant may talk at a time, T2 (TS 24.380 Table 11.1.3-1); 30 s if absent.
+        emergency_group_time_limit_ms:
+          type: integer
+          minimum: 1
+          description: >-
+            How long the emergency state of a group lasts unless cancelled, TNG2 (TS 24.379 §6.3.3.5.2, TS 24.484
+            §8.4.2.7); 30 min if absent.
+          examples: [600000]
     MCPTTServiceConfigurationResult:
       type: object
       properties:
@@ -5257,6 +5264,14 @@ components:
           items:
             type: string
           examples: [["sip:fire@mcptt.example.com"]]
+        allow_emergency_group_call:
+          type: boolean
+          description: >-
+            The user may start an emergency group call, or upgrade a call to one, on groups that allow emergency calls
+            (TS 24.379 §6.3.3.1.13.2). False if absent.
+        allow_cancel_group_emergency:
+          type: boolean
+          description: The user may cancel the emergency state of a group (TS 24.379 §6.3.3.1.13.4). False if absent.
     MCPTTUserCreate:
       allOf:
         - $ref: "#/components/schemas/MCPTTUserInput"
@@ -5264,7 +5279,7 @@ components:
     MCPTTUser:
       allOf:
         - $ref: "#/components/schemas/MCPTTUserInput"
-        - required: [mcptt_id, alias, impus, implicit_affiliations]
+        - required: [mcptt_id, alias, impus, implicit_affiliations, allow_emergency_group_call, allow_cancel_group_emergency]
     MCPTTUserResult:
       type: object
       required: [result]
@@ -5321,6 +5336,11 @@ components:
         release_on_initiator_leave:
           type: boolean
           description: A call ends when the member that started it leaves (TS 24.379 §6.3.8.1 3).
+        allow_emergency_call:
+          type: boolean
+          description: >-
+            Emergency group calls may be made on the group by users allowed them (TS 24.379 §6.3.3.1.13.2). False if
+            absent.
         members:
           type: array
           items:
@@ -5334,12 +5354,26 @@ components:
     MCPTTGroup:
       allOf:
         - $ref: "#/components/schemas/MCPTTGroupInput"
-        - required: [group_id, display_name, maximum_duration_ms, release_on_initiator_leave, members]
+        - required: [group_id, display_name, maximum_duration_ms, release_on_initiator_leave, allow_emergency_call, members, emergency]
           properties:
             members:
               type: array
               items:
                 $ref: "#/components/schemas/MCPTTMember"
+            emergency:
+              type: boolean
+              description: >-
+                The group is in the emergency state (TS 24.379 annex G.2), which outlasts its call until cancelled or
+                until emergency_group_time_limit_ms (TNG2) passes.
+            emergency_by:
+              type: array
+              items:
+                type: string
+              description: The MCPTT IDs of the users that made the group's emergency. Absent unless emergency.
+            emergency_until:
+              type: string
+              format: date-time
+              description: When TNG2 ends the emergency state. Absent unless emergency.
     MCPTTGroupResult:
       type: object
       required: [result]
@@ -5405,7 +5439,7 @@ components:
 
     MCPTTCall:
       type: object
-      required: [id, session_id, group_id, originator, created_at, started_at, ends_at, talker, participants]
+      required: [id, session_id, group_id, originator, created_at, started_at, ends_at, talker, participants, emergency, emergency_by]
       properties:
         id:
           type: string
@@ -5457,6 +5491,14 @@ components:
                 type: boolean
               recvonly:
                 type: boolean
+        emergency:
+          type: boolean
+          description: The group is in the emergency state (TS 24.379 annex G.2).
+        emergency_by:
+          type: array
+          description: The MCPTT IDs of the users that made the call an emergency, empty unless emergency.
+          items:
+            type: string
 
     MCPTTStatus:
       type: object

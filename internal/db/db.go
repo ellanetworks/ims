@@ -490,6 +490,21 @@ var migrations = []string{
 		retention_days INTEGER NOT NULL CHECK (retention_days BETWEEN 1 AND 365)
 	);
 	INSERT INTO sip_message_settings VALUES (1, 1, 1);`,
+	`ALTER TABLE mcptt_service_configuration ADD COLUMN group_time_limit_ns INTEGER;
+	ALTER TABLE mcptt_users ADD COLUMN allow_emergency_group_call INTEGER NOT NULL DEFAULT 0
+		CHECK (allow_emergency_group_call IN (0, 1));
+	ALTER TABLE mcptt_users ADD COLUMN allow_cancel_group_emergency INTEGER NOT NULL DEFAULT 0
+		CHECK (allow_cancel_group_emergency IN (0, 1));
+	ALTER TABLE mcptt_groups ADD COLUMN allow_emergency_call INTEGER NOT NULL DEFAULT 0
+		CHECK (allow_emergency_call IN (0, 1));
+	CREATE TABLE mcptt_group_priority (
+		group_key TEXT PRIMARY KEY,
+		group_uri TEXT NOT NULL,
+		node_id TEXT NOT NULL,
+		emergency_by TEXT NOT NULL,
+		started_at INTEGER NOT NULL,
+		expires_at INTEGER NOT NULL
+	) WITHOUT ROWID;`,
 }
 
 var localMigrations = []string{

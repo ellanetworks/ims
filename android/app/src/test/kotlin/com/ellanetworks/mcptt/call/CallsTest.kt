@@ -290,6 +290,73 @@ class CallsTest {
         }
     }
 
+    @Test
+    fun emergencyPlacesAnEmergencyCall() {
+        val id = requireNotNull(calls.startEmergency(GROUP))
+        eventually { ops.log.size == 2 }
+        assertEquals(listOf("emergency $id $GROUP", "release $id"), ops.log.toList())
+        assertTrue(calls.current.value.single().emergency)
+        calls.event(Event.Ended(id, Event.Cause.REJECTED, 403, null))
+        eventually { ends.isNotEmpty() }
+        val e = ends.single()
+        assertTrue(e.setupFailed && e.call.emergency)
+        assertEquals(403, e.status)
+    }
+
+    @Test
+    fun emergencyUpgradesTheCall() {
+        val refused = Collections.synchronizedList(mutableListOf<EmergencyRefusal>())
+        collector.launch(start = CoroutineStart.UNDISPATCHED) { calls.emergencyRefused.collect { refused += it } }
+        val id = active()
+        assertEquals(id, calls.startEmergency(GROUP))
+        eventually { "upgrade $id" in ops.log }
+        calls.emergency(Event.Emergency(id, GROUP, emergency = true, initiator = null, userEmergency = true))
+        calls.emergency(Event.Emergency(id, GROUP, emergency = false, initiator = null, userEmergency = false, status = 403))
+        eventually { refused.isNotEmpty() }
+        assertEquals(EmergencyRefusal(GROUP, cancel = false, status = 403, error = null), refused.single())
+        assertEquals("denied", cues.log.last())
+
+        calls.startEmergency(GROUP)
+        calls.emergency(Event.Emergency(id, GROUP, emergency = true, initiator = "sip:me@mcptt.example", userEmergency = true, status = 200))
+        eventually { calls.emergencies.value.of(GROUP)?.initiator == "sip:me@mcptt.example" }
+        assertTrue(calls.emergencies.value.user)
+        assertTrue(calls.current.value.single().emergency)
+
+        calls.cancelEmergency(GROUP)
+        eventually { "cancel $id" in ops.log }
+        calls.emergency(Event.Emergency(id, GROUP, emergency = true, initiator = "sip:me@mcptt.example", userEmergency = false, status = 403))
+        eventually { refused.size == 2 }
+        assertTrue(refused.last().cancel)
+    }
+
+    @Test
+    fun emergencyOfTheGroup() {
+        val notices = Collections.synchronizedList(mutableListOf<Event.Emergency>())
+        collector.launch(start = CoroutineStart.UNDISPATCHED) { calls.emergencyNotices.collect { notices += it } }
+        val on = Event.Emergency(null, GROUP, emergency = true, initiator = "sip:alice@mcptt.example", userEmergency = false)
+        calls.emergency(on)
+        calls.emergency(on)
+        eventually { calls.emergencies.value.of(GROUP) != null }
+        assertEquals("sip:alice@mcptt.example", calls.emergencies.value.of(GROUP)?.initiator)
+        assertFalse(calls.emergencies.value.user)
+
+        calls.cancelEmergency(GROUP)
+        eventually { "clear" in ops.log }
+
+        calls.emergency(Event.Emergency(null, GROUP, emergency = false, initiator = null, userEmergency = false))
+        eventually { calls.emergencies.value.of(GROUP) == null }
+        eventually { notices.size == 2 }
+        assertEquals(listOf(true, false), notices.map { it.emergency })
+        assertTrue(cues.log.isEmpty())
+    }
+
+    @Test
+    fun emergencyIncoming() {
+        calls.event(Event.Incoming("in-1", GROUP, "sip:alice@mcptt.example", manual = true, emergency = true, initiator = "sip:alice@mcptt.example"))
+        eventually { calls.current.value.singleOrNull()?.emergency == true }
+        assertEquals("sip:alice@mcptt.example", calls.current.value.single().initiator)
+    }
+
     private fun active(): String {
         val id = requireNotNull(calls.talk(GROUP))
         telecom.await()
@@ -354,6 +421,18 @@ class CallsTest {
 
         override fun release(id: String) {
             log += "release $id"
+        }
+
+        override fun emergency(id: String, group: String) {
+            log += "emergency $id $group"
+        }
+
+        override fun setEmergency(id: String, on: Boolean) {
+            log += if (on) "upgrade $id" else "cancel $id"
+        }
+
+        override fun clearEmergency() {
+            log += "clear"
         }
 
         override fun nextSpeech(id: String) = ByteArray(1)

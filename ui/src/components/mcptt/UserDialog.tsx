@@ -1,5 +1,11 @@
 import { useState } from "react";
-import { Autocomplete, Chip, TextField } from "@mui/material";
+import {
+  Autocomplete,
+  Checkbox,
+  Chip,
+  FormControlLabel,
+  TextField,
+} from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import EditDialog from "@/components/EditDialog";
 import {
@@ -53,6 +59,12 @@ export default function UserDialog({
   const [impuInput, setIMPUInput] = useState("");
   const [implicit, setImplicit] = useState<string[]>(
     user?.implicit_affiliations ?? [],
+  );
+  const [emergency, setEmergency] = useState(
+    user?.allow_emergency_group_call ?? false,
+  );
+  const [cancelEmergency, setCancelEmergency] = useState(
+    user?.allow_cancel_group_emergency ?? false,
   );
 
   const registered = useQuery({
@@ -126,6 +138,8 @@ export default function UserDialog({
           alias,
           impus: all,
           implicit_affiliations: implicit,
+          allow_emergency_group_call: emergency,
+          allow_cancel_group_emergency: cancelEmergency,
         })
       }
       onClose={onClose}
@@ -222,6 +236,24 @@ export default function UserDialog({
           )}
         />
       )}
+      <FormControlLabel
+        control={
+          <Checkbox
+            checked={emergency}
+            onChange={(e) => setEmergency(e.target.checked)}
+          />
+        }
+        label="Emergency calls"
+      />
+      <FormControlLabel
+        control={
+          <Checkbox
+            checked={cancelEmergency}
+            onChange={(e) => setCancelEmergency(e.target.checked)}
+          />
+        }
+        label="Cancel group emergencies"
+      />
     </EditDialog>
   );
 }

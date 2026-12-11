@@ -145,6 +145,9 @@ func (e *env) user(name string, i int, outbound netip.AddrPort, configure func(*
 
 	u.agent = e.agent(u.addr, outbound, func(cfg *ua.Config) {
 		cfg.OnInvite = func(_ context.Context, r *ua.Request) ua.Handler { return c.OnInvite(r) }
+		cfg.OnRequest = func(_ context.Context, r *ua.Request) { c.OnRequest(r) }
+
+		cfg.Allow = append(slices.Clone(ua.Methods), "INFO", "MESSAGE")
 	})
 
 	speaker := clienttest.NewSpeaker(u.agent.Layer().Clock())
@@ -271,6 +274,10 @@ type standIn struct {
 	members                                []invitee
 	answerMode                             string
 	grant, lateFloor, badAudio, noImplicit bool
+	refuse                                 *ua.Reply
+	memberParams                           func(*mcpttinfo.Params)
+	reinvites                              []*sip.Request
+	reinviteReply                          *ua.Reply
 
 	origin       *ua.Request
 	originLeg    *media.Leg
@@ -421,20 +428,39 @@ func (s *standIn) onInvite(_ context.Context, r *ua.Request) ua.Handler {
 	from, _ := r.Message().Header.From()
 	s.origin, s.originLeg, s.originParams, s.originID = r, l, params, "sip:"+from.URI.User+"@"+domain
 
+	if s.refuse != nil {
+		s.origin = nil
+		_ = r.Respond(*s.refuse)
+
+		return ua.Handler{}
+	}
+
 	for _, inv := range s.members {
 		s.invite(inv)
 	}
 
 	s.pending = len(s.members)
 
-	return ua.Handler{Ended: func(_ context.Context, _ *ua.Session, _ ua.End) {
-		for _, ss := range s.sessions {
-			_ = ss.Bye(context.Background(), ua.Change{}, nil)
-		}
+	return ua.Handler{
+		Ended: func(_ context.Context, _ *ua.Session, _ ua.End) {
+			for _, ss := range s.sessions {
+				_ = ss.Bye(context.Background(), ua.Change{}, nil)
+			}
 
-		s.fs.Release()
-		s.call.Close()
-	}}
+			s.fs.Release()
+			s.call.Close()
+		},
+		Request: func(_ context.Context, _ *ua.Session, r *ua.Request) {
+			s.reinvites = append(s.reinvites, r.Message().Clone())
+
+			if s.reinviteReply != nil {
+				_ = r.Respond(*s.reinviteReply)
+				return
+			}
+
+			_ = r.RespondDefault()
+		},
+	}
 }
 
 func (s *standIn) invite(inv invitee) {
@@ -449,9 +475,14 @@ func (s *standIn) invite(inv invitee) {
 	req.Header.Set("Contact", "<sip:fire@"+s.addr.String()+">")
 	req.Header.Set("Answer-Mode", s.answerMode)
 
-	info, err := mcpttinfo.Encode(mcpttinfo.Info{Params: &mcpttinfo.Params{
+	p := &mcpttinfo.Params{
 		SessionType: mcpttinfo.SessionPrearranged, CallingUserID: mcpttinfo.URI(s.originID), CallingGroupID: mcpttinfo.URI(fire),
-	}})
+	}
+	if s.memberParams != nil {
+		s.memberParams(p)
+	}
+
+	info, err := mcpttinfo.Encode(mcpttinfo.Info{Params: p})
 	if err != nil {
 		s.t.Fatal(err)
 	}

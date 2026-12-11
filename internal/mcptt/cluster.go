@@ -9,6 +9,7 @@ import (
 
 	"github.com/ellanetworks/ims/internal/db"
 	"github.com/ellanetworks/ims/internal/mcptt/affiliation"
+	"github.com/ellanetworks/ims/internal/mcptt/controlling"
 	"github.com/ellanetworks/ims/sip"
 )
 
@@ -73,3 +74,41 @@ func (s *Shared) Release(group sip.URI, claim string) {
 }
 
 func (s *Shared) Wait() { s.releases.Wait() }
+
+// TS 24.379 annex G.2
+func (s *Shared) Priority(ctx context.Context, group sip.URI) (controlling.Priority, bool, error) {
+	p, err := s.DB.MCPTTGroupPriority(ctx, group)
+
+	switch {
+	case errors.Is(err, db.ErrNotFound):
+		return controlling.Priority{}, false, nil
+	case err != nil:
+		return controlling.Priority{}, false, err
+	}
+
+	out := controlling.Priority{Started: p.StartedAt, Until: p.ExpiresAt}
+
+	for _, v := range p.EmergencyBy {
+		if u, err := sip.ParseURI(v); err == nil {
+			out.By = append(out.By, u)
+		}
+	}
+
+	return out, true, nil
+}
+
+// TS 24.379 annex G.2
+func (s *Shared) SavePriority(ctx context.Context, group sip.URI, p controlling.Priority, on bool) error {
+	if !on {
+		return s.DB.DeleteMCPTTGroupPriority(ctx, group)
+	}
+
+	by := make([]string, 0, len(p.By))
+	for _, u := range p.By {
+		by = append(by, u.String())
+	}
+
+	return s.DB.PutMCPTTGroupPriority(ctx, db.MCPTTGroupPriority{
+		Group: group.String(), NodeID: s.Node, EmergencyBy: by, StartedAt: p.Started, ExpiresAt: p.Until,
+	})
+}

@@ -16,16 +16,20 @@ import (
 	"github.com/ellanetworks/ims/mcptt/media"
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/ua"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // TS 24.379 clause 9.2.2.3.2
 type Affiliations interface {
 	Affiliated(now time.Time, group, user sip.URI, client string) bool
 	Members(now time.Time, group sip.URI) []affiliation.Member
+	Eligible(group, user sip.URI) bool
+	ImplicitAffiliate(now time.Time, group, user sip.URI, client string) bool
 }
 
 type Participating interface {
 	Terminate(req *sip.Request) participating.Termination
+	Notify(req *sip.Request) participating.Termination
 }
 
 // TS 24.379 clause 10.1.1.4.1.1
@@ -43,6 +47,8 @@ type Config struct {
 	Peers         Peers
 	Locals        []netip.AddrPort
 	Released      func(group sip.URI)
+	Priorities    Priorities
+	Metrics       *Metrics
 	Logger        *slog.Logger
 }
 
@@ -59,8 +65,10 @@ type Controlling struct {
 const tracerName = "github.com/ellanetworks/ims/internal/mcptt/controlling"
 
 type group struct {
-	st   *ua.Strand
-	sess *session
+	st    *ua.Strand
+	sess  *session
+	em    emergency
+	cause trace.SpanContext
 }
 
 func New(cfg Config) *Controlling {

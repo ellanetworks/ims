@@ -36,6 +36,16 @@ class EventTest {
             Event.Transmit("c1", false, null),
             Event.ModeRequest("c1", 0),
             Event.Heard("c1", "sip:bob@mcptt.example"),
+            Event.Incoming("in-2", "sip:fire@mcptt.example", "sip:alice@mcptt.example", false, emergency = true, initiator = "sip:alice@mcptt.example"),
+            Event.Established("c5", emergency = true, initiator = "sip:carol@mcptt.example"),
+            Event.Floor("c5", Event.Notice.TAKEN, "sip:alice@mcptt.example", emergency = true),
+            Event.Emergency("c5", "sip:fire@mcptt.example", true, null, true),
+            Event.Emergency("c5", "sip:fire@mcptt.example", true, "sip:carol@mcptt.example", true, status = 200),
+            Event.Emergency(null, "sip:fire@mcptt.example", true, "sip:alice@mcptt.example", false),
+            Event.Emergency(null, "sip:fire@mcptt.example", false, null, false),
+            Event.Emergency("c6", "sip:police@mcptt.example", false, null, false, status = 403),
+            Event.Emergency(null, null, false, null, false),
+            Event.Emergency("c6", null, false, null, false, error = "client: the call has no session"),
         )
 
         assertEquals(want, events())

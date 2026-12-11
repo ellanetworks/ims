@@ -65,12 +65,20 @@ function UserDetail({
         ))}
       </Stack>,
     ],
+    [
+      "Emergency Calls",
+      user.allow_emergency_group_call ? "Allowed" : "Not allowed",
+    ],
+    [
+      "Cancel Emergencies",
+      user.allow_cancel_group_emergency ? "Allowed" : "Not allowed",
+    ],
   ];
 
   return (
     <Stack
       spacing={3}
-      sx={{ p: 3, "& dl": { gridTemplateColumns: "8.5rem 1fr" } }}
+      sx={{ p: 3, "& dl": { gridTemplateColumns: "9.5rem 1fr" } }}
     >
       <Stack direction="row" sx={{ alignItems: "flex-start", gap: 1 }}>
         <Typography

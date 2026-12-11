@@ -19,6 +19,8 @@ type Call struct {
 	Talker                 sip.URI
 	TalkingSince           time.Time
 	Participants           []Participant
+	Emergency              bool
+	EmergencyBy            []sip.URI
 }
 
 type Participant struct {
@@ -105,8 +107,10 @@ func (s *session) snapshot() *Call {
 		Group: s.g.ID(), Session: s.id.Clone(), ID: s.gr, Originator: s.origin.id, Created: s.created, Started: s.started,
 	}
 
-	if s.g.TNG3 > 0 {
-		call.Ends = s.created.Add(s.g.TNG3)
+	call.Ends = s.ends
+
+	if e := &s.grp.em; e.on {
+		call.Emergency, call.EmergencyBy = true, slices.Clone(e.by)
 	}
 
 	if fm, since := s.fs.Talker(); fm != nil {

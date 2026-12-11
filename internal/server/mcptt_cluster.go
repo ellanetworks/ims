@@ -45,6 +45,7 @@ type mcpttSweep struct {
 	node     *cluster.Node
 	after    time.Duration
 	logger   *slog.Logger
+	expire   func(group sip.URI, until time.Time)
 }
 
 // TS 23.379 clause 7.4.2.3.2
@@ -65,7 +66,37 @@ func (w mcpttSweep) run(ctx context.Context) {
 	}
 }
 
+// TS 24.379 clause 6.3.3.1.16
+func (w mcpttSweep) sweepPriorities(ctx context.Context) {
+	if w.expire == nil {
+		return
+	}
+
+	ps, err := w.database.MCPTTGroupPriorities(ctx)
+	if err != nil {
+		return
+	}
+
+	now := time.Now()
+
+	for _, p := range ps {
+		if now.Sub(p.ExpiresAt) < w.after {
+			continue
+		}
+
+		g, err := sip.ParseURI(p.Group)
+		if err != nil {
+			continue
+		}
+
+		w.logger.InfoContext(ctx, "expiring the MCPTT group emergency of a lost node", slog.String("group", p.Group), slog.String("node", p.NodeID))
+		w.expire(g, p.ExpiresAt)
+	}
+}
+
 func (w mcpttSweep) sweep(ctx context.Context) {
+	w.sweepPriorities(ctx)
+
 	calls, err := w.database.MCPTTGroupCalls(ctx)
 	if err != nil || len(calls) == 0 {
 		return

@@ -24,3 +24,13 @@
 {"version":1,"type":"transmit","call":"c1","on":false}
 {"version":1,"type":"mode","call":"c1","mode":0}
 {"version":1,"type":"heard","call":"c1","party":"sip:bob@mcptt.example"}
+{"version":1,"type":"call","call":"in-2","kind":"incoming","group":"sip:fire@mcptt.example","caller":"sip:alice@mcptt.example","emergency":true,"initiator":"sip:alice@mcptt.example"}
+{"version":1,"type":"call","call":"c5","kind":"established","emergency":true,"initiator":"sip:carol@mcptt.example"}
+{"version":1,"type":"floor","call":"c5","emergency":true,"notice":"taken","party":"sip:alice@mcptt.example"}
+{"version":1,"type":"emergency","call":"c5","group":"sip:fire@mcptt.example","emergency":true,"userEmergency":true}
+{"version":1,"type":"emergency","call":"c5","group":"sip:fire@mcptt.example","emergency":true,"initiator":"sip:carol@mcptt.example","userEmergency":true,"status":200}
+{"version":1,"type":"emergency","group":"sip:fire@mcptt.example","emergency":true,"initiator":"sip:alice@mcptt.example"}
+{"version":1,"type":"emergency","group":"sip:fire@mcptt.example"}
+{"version":1,"type":"emergency","call":"c6","group":"sip:police@mcptt.example","status":403}
+{"version":1,"type":"emergency"}
+{"version":1,"type":"emergency","call":"c6","error":"client: the call has no session"}

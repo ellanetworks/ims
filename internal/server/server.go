@@ -561,6 +561,11 @@ func (s *Server) finish(ctx context.Context) error {
 		if cfg.MCPTT != nil && cfg.Cluster != nil {
 			mcpttSweep{
 				database: database, node: node, after: cmp.Or(s.MCPTTOrphanAfter, mcpttserver.DefaultSessionInterval), logger: s.Logger,
+				expire: func(group sip.URI, until time.Time) {
+					if a := s.mcptt.Load(); a != nil {
+						a.ExpireOrphanPriority(group, until)
+					}
+				},
 			}.run(sweepCtx)
 		}
 	}()

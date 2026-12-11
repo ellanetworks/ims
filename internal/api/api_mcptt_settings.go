@@ -53,6 +53,7 @@ func invalidMCPTT(ctx context.Context, w http.ResponseWriter, message string, lo
 
 var mcpttPrefixes = []struct{ from, to string }{
 	{"on-network.transmit-time.time-limit", "transmit_time_limit_ms"},
+	{"on-network.emergency-call.group-time-limit", "emergency_group_time_limit_ms"},
 	{"list.entries", "members"},
 }
 
@@ -62,6 +63,7 @@ var mcpttNames = map[string]string{
 	"on-network-hang-timer":       "hang_timer_ms",
 	"on-network-maximum-duration": "maximum_duration_ms",
 	"on-network-recvonly":         "recvonly",
+	"allow-MCPTT-emergency-call":  "allow_emergency_call",
 }
 
 func mcpttMemberField(path string) string {
