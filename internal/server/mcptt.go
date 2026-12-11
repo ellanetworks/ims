@@ -23,7 +23,7 @@ func (s *Server) startMCPTT(ctx context.Context, domains homedomain.Domains) err
 
 	mc := mcptt.Config{
 		MCPTT: *cfg, Addresses: s.Config.SIP.Addresses, Network: s.ases.network, HomeDomain: homeDomain,
-		DB: s.database, Logger: s.Logger, TracerProvider: s.tracerProvider,
+		DB: s.database, Logger: s.Logger, TracerProvider: s.tracerProvider, Metrics: s.metrics.mcptt,
 	}
 
 	var shared *mcpttCluster
@@ -182,10 +182,30 @@ func (v mcpttView) Call(ctx context.Context, id string) (api.MCPTTCall, bool, er
 	return mcpttCall(c), true, nil
 }
 
+func (v mcpttView) GroupPriority(ctx context.Context, group string) (api.MCPTTGroupPriority, error) {
+	a, err := v.as()
+	if err != nil {
+		return api.MCPTTGroupPriority{}, err
+	}
+
+	g, err := sip.ParseURI(group)
+	if err != nil {
+		return api.MCPTTGroupPriority{}, nil
+	}
+
+	p, on, err := a.GroupPriority(ctx, g)
+	if err != nil || !on {
+		return api.MCPTTGroupPriority{}, err
+	}
+
+	return api.MCPTTGroupPriority{Emergency: true, EmergencyBy: uriStrings(p.By), Until: p.Until}, nil
+}
+
 func mcpttCall(c controlling.Call) api.MCPTTCall {
 	out := api.MCPTTCall{
 		ID: c.ID, SessionID: c.Session.String(), GroupID: c.Group.String(), Originator: c.Originator.String(),
-		Created: c.Created, Started: c.Started, Ends: c.Ends, TalkingSince: c.TalkingSince,
+		Created: c.Created, Started: c.Started, Ends: c.Ends, TalkingSince: c.TalkingSince, Emergency: c.Emergency,
+		EmergencyBy: uriStrings(c.EmergencyBy),
 	}
 
 	if c.Talker.Host != "" {

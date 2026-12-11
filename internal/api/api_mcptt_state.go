@@ -15,6 +15,14 @@ type MCPTTState interface {
 	Affiliations() ([]MCPTTAffiliation, error)
 	Calls(ctx context.Context) ([]MCPTTCall, error)
 	Call(ctx context.Context, id string) (MCPTTCall, bool, error)
+	GroupPriority(ctx context.Context, group string) (MCPTTGroupPriority, error)
+}
+
+// TS 24.379 annex G.2
+type MCPTTGroupPriority struct {
+	Emergency   bool
+	EmergencyBy []string
+	Until       time.Time
 }
 
 // TS 24.379 clause 7.3.2
@@ -49,6 +57,8 @@ type MCPTTCall struct {
 	Talker       string
 	TalkingSince time.Time
 	Participants []MCPTTParticipant
+	Emergency    bool
+	EmergencyBy  []string
 }
 
 type MCPTTParticipant struct {
@@ -88,6 +98,8 @@ type MCPTTCallResponse struct {
 	EndsAt       *string                    `json:"ends_at"`
 	Talker       *MCPTTTalkerResponse       `json:"talker"`
 	Participants []MCPTTParticipantResponse `json:"participants"`
+	Emergency    bool                       `json:"emergency"`
+	EmergencyBy  []string                   `json:"emergency_by"`
 }
 
 type MCPTTTalkerResponse struct {
@@ -238,6 +250,7 @@ func mcpttCallResponse(c MCPTTCall) MCPTTCallResponse {
 	resp := MCPTTCallResponse{
 		ID: c.ID, SessionID: c.SessionID, GroupID: c.GroupID, Originator: c.Originator, CreatedAt: formatTime(c.Created),
 		StartedAt: optionalTime(c.Started), EndsAt: optionalTime(c.Ends), Participants: []MCPTTParticipantResponse{},
+		Emergency: c.Emergency, EmergencyBy: orEmpty(c.EmergencyBy),
 	}
 
 	if c.Talker != "" {

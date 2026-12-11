@@ -25,10 +25,12 @@ func (d *DB) GetMCPTTSettings(ctx context.Context) (_ settings.Settings, err err
 
 	defer func() { _ = tx.Rollback() }()
 
-	return getMCPTTSettings(ctx, tx)
+	return getMCPTTSettings(ctx, tx, d.Schema())
 }
 
-func getMCPTTSettings(ctx context.Context, tx *sql.Tx) (settings.Settings, error) {
+const mcpttEmergencySchema = 6
+
+func getMCPTTSettings(ctx context.Context, tx *sql.Tx, schema int) (settings.Settings, error) {
 	var s settings.Settings
 
 	var (
@@ -36,21 +38,26 @@ func getMCPTTSettings(ctx context.Context, tx *sql.Tx) (settings.Settings, error
 		users, groups = map[int64]int{}, map[int64]int{}
 	)
 
-	if err := tx.QueryRowContext(ctx, `SELECT domain, time_limit_ns FROM mcptt_service_configuration WHERE id = 1`).Scan(
-		&s.ServiceConfiguration.Domain, &t2); err != nil {
+	var tng2 sql.NullInt64
+
+	if err := tx.QueryRowContext(ctx, `SELECT domain, time_limit_ns, `+mcpttColumns(schema, "group_time_limit_ns", "NULL")+
+		` FROM mcptt_service_configuration WHERE id = 1`).Scan(&s.ServiceConfiguration.Domain, &t2, &tng2); err != nil {
 		return settings.Settings{}, fmt.Errorf("get MCPTT service configuration: %w", err)
 	}
 
-	s.ServiceConfiguration.OnNetwork.TransmitTime.TimeLimit = durationOf(t2)
+	on := &s.ServiceConfiguration.OnNetwork
+	on.TransmitTime.TimeLimit = durationOf(t2)
+	on.EmergencyCall.GroupTimeLimit = durationOf(tng2)
 
-	err := queryRows(ctx, tx, "get MCPTT users", `SELECT id, mcptt_id, alias FROM mcptt_users ORDER BY id`,
+	err := queryRows(ctx, tx, "get MCPTT users", `SELECT id, mcptt_id, alias, `+
+		mcpttColumns(schema, "allow_emergency_group_call, allow_cancel_group_emergency", "0, 0")+` FROM mcptt_users ORDER BY id`,
 		func(rows *sql.Rows) error {
 			var (
 				id int64
 				u  settings.User
 			)
 
-			if err := rows.Scan(&id, &u.MCPTTUserID, &u.Alias); err != nil {
+			if err := rows.Scan(&id, &u.MCPTTUserID, &u.Alias, &u.AllowEmergencyGroupCall, &u.AllowCancelGroupEmergency); err != nil {
 				return err
 			}
 
@@ -63,8 +70,8 @@ func getMCPTTSettings(ctx context.Context, tx *sql.Tx) (settings.Settings, error
 		return settings.Settings{}, err
 	}
 
-	err = queryRows(ctx, tx, "get MCPTT groups", `SELECT id, uri, display_name, t4_ns, tng3_ns, release_on_initiator_leave
-		FROM mcptt_groups ORDER BY id`, func(rows *sql.Rows) error {
+	err = queryRows(ctx, tx, "get MCPTT groups", `SELECT id, uri, display_name, t4_ns, tng3_ns, release_on_initiator_leave, `+
+		mcpttColumns(schema, "allow_emergency_call", "0")+` FROM mcptt_groups ORDER BY id`, func(rows *sql.Rows) error {
 		var (
 			id   int64
 			g    = settings.Group{InviteMembers: true}
@@ -72,7 +79,7 @@ func getMCPTTSettings(ctx context.Context, tx *sql.Tx) (settings.Settings, error
 			tng3 int64
 		)
 
-		if err := rows.Scan(&id, &g.URI, &g.DisplayName, &t4, &tng3, &g.ReleaseOnInitiatorLeave); err != nil {
+		if err := rows.Scan(&id, &g.URI, &g.DisplayName, &t4, &tng3, &g.ReleaseOnInitiatorLeave, &g.AllowEmergencyCall); err != nil {
 			return err
 		}
 
@@ -166,6 +173,22 @@ func getMCPTTSettings(ctx context.Context, tx *sql.Tx) (settings.Settings, error
 
 var errOrphan = errors.New("of no user or group")
 
+func mcpttColumns(schema int, columns, before string) string {
+	if schema < mcpttEmergencySchema {
+		return before
+	}
+
+	return columns
+}
+
+func mcpttEmergencyNeeded(a *applyCtx, used bool, what string) error {
+	if used && a.schema < mcpttEmergencySchema {
+		return fmt.Errorf("%w: %s needs schema %d, the database has %d", ErrUpgradePending, what, mcpttEmergencySchema, a.schema)
+	}
+
+	return nil
+}
+
 func orphan(what, value string) error { return fmt.Errorf("%s %s: %w", what, value, errOrphan) }
 
 func queryRows(ctx context.Context, tx *sql.Tx, what, query string, scan func(*sql.Rows) error) error {
@@ -199,10 +222,24 @@ func (d *DB) UpdateMCPTTServiceConfiguration(ctx context.Context, c settings.Ser
 }
 
 func applyUpdateMCPTTServiceConfiguration(a *applyCtx, c settings.ServiceConfiguration) (struct{}, error) {
+	on := c.OnNetwork
+
+	tng2 := on.EmergencyCall.GroupTimeLimit
+
+	if err := mcpttEmergencyNeeded(a, tng2 != nil && *tng2 != settings.DefaultEmergencyGroupTimeLimit,
+		"an MCPTT emergency group time limit"); err != nil {
+		return struct{}{}, err
+	}
+
 	res, err := a.tx.ExecContext(a.ctx, `UPDATE mcptt_service_configuration SET domain = ?, time_limit_ns = ?
-		WHERE id = 1`, c.Domain, nullDuration(c.OnNetwork.TransmitTime.TimeLimit))
+		WHERE id = 1`, c.Domain, nullDuration(on.TransmitTime.TimeLimit))
 	if err == nil {
 		err = checkAffected(res)
+	}
+
+	if err == nil && a.schema >= mcpttEmergencySchema {
+		_, err = a.tx.ExecContext(a.ctx, `UPDATE mcptt_service_configuration SET group_time_limit_ns = ? WHERE id = 1`,
+			nullDuration(tng2))
 	}
 
 	if err == nil {
@@ -235,6 +272,10 @@ func (d *DB) CreateMCPTTUser(ctx context.Context, u settings.User) (err error) {
 
 func applyCreateMCPTTUser(a *applyCtx, p settings.User) (struct{}, error) {
 	err := createMCPTTUserTx(a.ctx, a.tx, p)
+	if err == nil {
+		err = putMCPTTUserEmergency(a, p)
+	}
+
 	if err == nil {
 		a.events.MCPTT = true
 	}
@@ -274,6 +315,10 @@ func (d *DB) UpdateMCPTTUser(ctx context.Context, u settings.User) (err error) {
 func applyUpdateMCPTTUser(a *applyCtx, p settings.User) (struct{}, error) {
 	err := updateMCPTTUserTx(a.ctx, a.tx, p)
 	if err == nil {
+		err = putMCPTTUserEmergency(a, p)
+	}
+
+	if err == nil {
 		a.events.MCPTT = true
 	}
 
@@ -296,6 +341,41 @@ func updateMCPTTUserTx(ctx context.Context, tx *sql.Tx, u settings.User) error {
 	}
 
 	return putMCPTTUserLists(ctx, tx, id, u)
+}
+
+func putMCPTTUserEmergency(a *applyCtx, u settings.User) error {
+	if err := mcpttEmergencyNeeded(a, u.AllowEmergencyGroupCall || u.AllowCancelGroupEmergency, "an MCPTT emergency permission"); err != nil {
+		return err
+	}
+
+	if a.schema < mcpttEmergencySchema {
+		return nil
+	}
+
+	_, err := a.tx.ExecContext(a.ctx, `UPDATE mcptt_users SET allow_emergency_group_call = ?, allow_cancel_group_emergency = ?
+		WHERE key = ?`, u.AllowEmergencyGroupCall, u.AllowCancelGroupEmergency, mustKey(u.MCPTTUserID))
+
+	return err
+}
+
+func putMCPTTGroupEmergency(a *applyCtx, g settings.Group) error {
+	if err := mcpttEmergencyNeeded(a, g.AllowEmergencyCall, "an MCPTT emergency group"); err != nil {
+		return err
+	}
+
+	if a.schema < mcpttEmergencySchema {
+		return nil
+	}
+
+	_, err := a.tx.ExecContext(a.ctx, `UPDATE mcptt_groups SET allow_emergency_call = ? WHERE key = ?`, g.AllowEmergencyCall,
+		mustKey(g.URI))
+
+	return err
+}
+
+func mustKey(uri string) string {
+	k, _ := mcpttKey(uri)
+	return k
 }
 
 func putMCPTTUserLists(ctx context.Context, tx *sql.Tx, id int64, u settings.User) error {
@@ -390,6 +470,10 @@ type createMCPTTGroupCmd struct {
 func applyCreateMCPTTGroup(a *applyCtx, p createMCPTTGroupCmd) (struct{}, error) {
 	err := createMCPTTGroupTx(a.ctx, a.tx, p.G, p.Users)
 	if err == nil {
+		err = putMCPTTGroupEmergency(a, p.G)
+	}
+
+	if err == nil {
 		a.events.MCPTT = true
 	}
 
@@ -437,6 +521,10 @@ type updateMCPTTGroupCmd struct {
 
 func applyUpdateMCPTTGroup(a *applyCtx, p updateMCPTTGroupCmd) (struct{}, error) {
 	err := updateMCPTTGroupTx(a.ctx, a.tx, p.G, p.Users)
+	if err == nil {
+		err = putMCPTTGroupEmergency(a, p.G)
+	}
+
 	if err == nil {
 		a.events.MCPTT = true
 	}

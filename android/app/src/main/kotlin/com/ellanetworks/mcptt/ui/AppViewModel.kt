@@ -6,6 +6,8 @@ import com.ellanetworks.mcptt.LogLine
 import com.ellanetworks.mcptt.McpttApp
 import com.ellanetworks.mcptt.Status
 import com.ellanetworks.mcptt.call.CallInfo
+import com.ellanetworks.mcptt.call.Emergencies
+import com.ellanetworks.mcptt.call.EmergencyRefusal
 import com.ellanetworks.mcptt.call.Ended
 import com.ellanetworks.mcptt.call.PttController
 import com.ellanetworks.mcptt.service.SessionService
@@ -23,6 +25,8 @@ class AppViewModel(private val app: McpttApp) : ViewModel() {
     val log: StateFlow<List<LogLine>> = app.sessions.log
     val calls: StateFlow<List<CallInfo>> = app.sessions.calls.current
     val ended: SharedFlow<Ended> = app.sessions.calls.ended
+    val emergencies: StateFlow<Emergencies> = app.sessions.calls.emergencies
+    val emergencyRefused: SharedFlow<EmergencyRefusal> = app.sessions.calls.emergencyRefused
     val microphone: StateFlow<Boolean> = app.sessions.microphone
     val debug: StateFlow<Boolean> = app.sessions.debug
     val settings: StateFlow<UserSettings?> =
@@ -53,6 +57,10 @@ class AppViewModel(private val app: McpttApp) : ViewModel() {
     fun decline(id: String) = app.sessions.calls.decline(id)
 
     fun leave(id: String) = app.sessions.calls.leave(id)
+
+    fun startEmergency(group: String) = app.sessions.calls.startEmergency(group)
+
+    fun cancelEmergency(group: String) = app.sessions.calls.cancelEmergency(group)
 
     fun route(id: String, type: Int) = app.sessions.calls.route(id, type)
 

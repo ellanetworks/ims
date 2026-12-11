@@ -44,6 +44,22 @@ var contractEvents = []event{
 	{Type: "transmit", Call: "c1", On: ptr(false)},
 	{Type: "mode", Call: "c1", Mode: ptr(0)},
 	{Type: "heard", Call: "c1", Party: "sip:bob@mcptt.example"},
+	{
+		Type: "call", Call: "in-2", Kind: "incoming", Group: "sip:fire@mcptt.example", Caller: "sip:alice@mcptt.example",
+		Emergency: true, Initiator: "sip:alice@mcptt.example",
+	},
+	{Type: "call", Call: "c5", Kind: "established", Emergency: true, Initiator: "sip:carol@mcptt.example"},
+	{Type: "floor", Call: "c5", Notice: "taken", Party: "sip:alice@mcptt.example", Emergency: true},
+	{Type: "emergency", Call: "c5", Group: "sip:fire@mcptt.example", Emergency: true, UserEmergency: true},
+	{
+		Type: "emergency", Call: "c5", Group: "sip:fire@mcptt.example", Emergency: true, Initiator: "sip:carol@mcptt.example",
+		UserEmergency: true, Status: 200,
+	},
+	{Type: "emergency", Group: "sip:fire@mcptt.example", Emergency: true, Initiator: "sip:alice@mcptt.example"},
+	{Type: "emergency", Group: "sip:fire@mcptt.example"},
+	{Type: "emergency", Call: "c6", Group: "sip:police@mcptt.example", Status: 403},
+	{Type: "emergency"},
+	{Type: "emergency", Call: "c6", Error: "client: the call has no session"},
 }
 
 func TestContractEvents(t *testing.T) {

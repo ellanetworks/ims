@@ -45,7 +45,12 @@ const (
 	WarnUnableToDecrypt            = "140 unable to decrypt XML content"
 	WarnUserUnknown                = "141 user unknown to the participating function"
 	WarnNoControlling              = "142 unable to determine the controlling function"
+	WarnInfoPending                = "149 SIP INFO request pending"
+	WarnInvalidCombination         = "150 invalid combinations of data received in MIME body"
 )
+
+// TS 24.379 annex J.2
+const InfoPackage = "g.3gpp.mcptt-info"
 
 // TS 24.379 clause 6.3.2.1.5
 // TS 24.379 clause 6.3.3.2.3

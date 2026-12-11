@@ -24,7 +24,7 @@ export function useMCPTTStatus() {
   return { status: data, error };
 }
 
-export function useMCPTTSettings(enabled = true) {
+export function useMCPTTSettings(enabled = true, liveGroups = false) {
   const config = useQuery({
     queryKey: mcpttKeys.serviceConfiguration,
     queryFn: getServiceConfiguration,
@@ -39,6 +39,7 @@ export function useMCPTTSettings(enabled = true) {
     queryKey: mcpttKeys.groups,
     queryFn: listGroups,
     enabled,
+    refetchInterval: liveGroups ? LIVE_REFRESH_MS : false,
   });
   const operator = useQuery({
     queryKey: ["operator"],

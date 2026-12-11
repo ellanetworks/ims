@@ -22,6 +22,7 @@ export const mcpttStatus: MCPTTStatus = {
 
 export const serviceConfiguration: ServiceConfiguration = {
   domain: "mcptt.example.com",
+  emergency_group_time_limit_ms: 1800000,
 };
 
 export const alice: MCPTTUser = {
@@ -29,6 +30,8 @@ export const alice: MCPTTUser = {
   alias: "Alice",
   impus: ["sip:15550000001@ims.mnc001.mcc001.3gppnetwork.org"],
   implicit_affiliations: ["sip:fire@mcptt.example.com"],
+  allow_emergency_group_call: true,
+  allow_cancel_group_emergency: true,
 };
 
 export const bob: MCPTTUser = {
@@ -36,6 +39,8 @@ export const bob: MCPTTUser = {
   alias: "",
   impus: ["sip:15550000002@ims.mnc001.mcc001.3gppnetwork.org"],
   implicit_affiliations: [],
+  allow_emergency_group_call: false,
+  allow_cancel_group_emergency: false,
 };
 
 const member = (mcptt_id: string, implicit: boolean, recvonly = false) => ({
@@ -49,7 +54,9 @@ export const fire: Group = {
   display_name: "Fire",
   maximum_duration_ms: 600000,
   release_on_initiator_leave: false,
+  allow_emergency_call: true,
   members: [member(alice.mcptt_id, true), member(bob.mcptt_id, false)],
+  emergency: false,
 };
 
 export const registrations: ClientRegistration[] = [
@@ -98,6 +105,8 @@ export const call: GroupCall = {
       recvonly: false,
     },
   ],
+  emergency: false,
+  emergency_by: [],
 };
 
 const page = (items: unknown[]) =>

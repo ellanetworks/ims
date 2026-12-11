@@ -132,6 +132,9 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
         private fun s() = session ?: error("no session")
 
         override fun place(id: String, group: String) = s().call(id, group)
+        override fun emergency(id: String, group: String) = s().emergencyCall(id, group)
+        override fun setEmergency(id: String, on: Boolean) = quietly { it.setEmergency(id, on) }
+        override fun clearEmergency() = quietly { it.clearEmergency() }
         override fun accept(id: String) = quietly { it.accept(id) }
         override fun decline(id: String) = quietly { it.decline(id) }
         override fun leave(id: String) = quietly { it.leave(id) }
@@ -325,6 +328,7 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
             is Event.Deregistered -> publish(Status.Registering)
             is Event.Stopped -> if (e.reason == Event.StopReason.REJECTED) publish(Status.Rejected)
             is Event.OfCall -> calls.event(e)
+            is Event.Emergency -> calls.emergency(e)
             is Event.Affiliation -> Unit
         }
     }

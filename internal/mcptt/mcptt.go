@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/ellanetworks/ims/internal/as"
 	"github.com/ellanetworks/ims/internal/config"
@@ -37,6 +38,7 @@ type Config struct {
 	DB             *db.DB
 	Logger         *slog.Logger
 	TracerProvider trace.TracerProvider
+	Metrics        *controlling.Metrics
 }
 
 func Host(homeDomain string) string { return identity.Host(homeDomain) }
@@ -141,6 +143,7 @@ func Start(ctx context.Context, cfg Config) (_ *AS, err error) {
 		Media:           relay,
 		State:           store{d: cfg.DB, home: cfg.HomeDomain},
 		Cluster:         cfg.Cluster,
+		Metrics:         cfg.Metrics,
 	})
 	if err != nil {
 		kill()
@@ -223,6 +226,14 @@ func (a *AS) Calls(ctx context.Context) ([]controlling.Call, error) { return a.s
 
 func (a *AS) Call(ctx context.Context, id string) (controlling.Call, bool, error) {
 	return a.srv.Calls().Call(ctx, id)
+}
+
+func (a *AS) GroupPriority(ctx context.Context, group sip.URI) (controlling.Priority, bool, error) {
+	return a.srv.Calls().GroupPriority(ctx, group)
+}
+
+func (a *AS) ExpireOrphanPriority(group sip.URI, until time.Time) {
+	a.srv.Calls().ExpireOrphanPriority(group, until)
 }
 
 func (a *AS) Settings() *settings.Live { return a.settings }

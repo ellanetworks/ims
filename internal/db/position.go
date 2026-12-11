@@ -594,6 +594,15 @@ func StripSecrets(ctx context.Context, path string) error {
 	defer func() { _ = tx.Rollback() }()
 
 	for _, t := range strippedTables {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, t).Scan(&n); err != nil {
+			return err
+		}
+
+		if n == 0 {
+			continue
+		}
+
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+t); err != nil {
 			return err
 		}

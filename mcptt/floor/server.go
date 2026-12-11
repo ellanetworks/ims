@@ -80,6 +80,7 @@ type MemberConfig struct {
 	AudioSSRC    uint32
 	Priority     uint8
 	ReceiveOnly  bool
+	PreEmptive   bool
 }
 
 type generalState int
@@ -117,6 +118,11 @@ type Server struct {
 	location floorctl.Field
 	seq      uint16
 	pending  *Member
+
+	emergency bool
+	preemptor *Member
+	preempted uint8
+	preemptAt floorctl.Field
 
 	t1, t2, t3, t4, t7 timer
 	c7                 int
@@ -156,6 +162,37 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 
 func (m *Member) Config() MemberConfig { return m.cfg }
 
+// TS 24.380 clause 4.1.1.4
+func (m *Member) SetPreEmptive(on bool) {
+	m.cfg.PreEmptive = on
+
+	if !on && m.s.preemptor == m {
+		m.s.preemptor = nil
+	}
+}
+
+// TS 24.380 clause 8.2.3.15
+func (s *Server) SetEmergency(on bool) { s.emergency = on }
+
+func (s *Server) Emergency() bool { return s.emergency }
+
+// TS 24.380 clause 6.3.4.4.12
+// TS 24.380 clause 6.3.4.3.6
+func (m *Member) ImplicitRequest() {
+	s := m.s
+	if m.state == uReleasing || s.state == gStartStop || s.state == gReleasing {
+		return
+	}
+
+	switch {
+	case s.granted == m:
+	case s.state == gIdle:
+		s.request(m, implicitRequest(m))
+	case s.granted != nil:
+		s.preempt(m, implicitRequest(m))
+	}
+}
+
 // TS 24.380 clause 6.3.5.2.2
 func (s *Server) Join(cfg MemberConfig, implicit bool) *Member {
 	m := &Member{s: s, cfg: cfg}
@@ -180,6 +217,20 @@ func (s *Server) Join(cfg MemberConfig, implicit bool) *Member {
 	default:
 		s.send(m, s.taken())
 	}
+
+	return m
+}
+
+// TS 24.380 clause 6.3.5.2.2
+// TS 24.380 clause 6.3.4.4.12
+func (s *Server) JoinPreempting(cfg MemberConfig) *Member {
+	if s.granted == nil || s.state != gTaken && s.state != gPendingRevoke {
+		return s.Join(cfg, true)
+	}
+
+	m := &Member{s: s, cfg: cfg, state: uNotPermittedTaken}
+	s.members = append(s.members, m)
+	s.preempt(m, implicitRequest(m))
 
 	return m
 }
@@ -226,7 +277,7 @@ func (s *Server) Release() {
 		s.cfg.Out.Forward(s.granted, false)
 	}
 
-	s.state, s.granted, s.pending = gReleasing, nil, nil
+	s.state, s.granted, s.pending, s.preemptor = gReleasing, nil, nil, nil
 	s.stopTimers()
 
 	for _, m := range s.members {
@@ -265,8 +316,13 @@ func (m *Member) receiveRequest(msg floorctl.Message) {
 		}
 	case uNotPermittedTaken:
 		cause := floorctl.DenyAnotherHasPermission
-		if m.cfg.ReceiveOnly {
+
+		switch {
+		case m.cfg.ReceiveOnly:
 			cause = floorctl.DenyReceiveOnly
+		case s.preemptive(m, msg):
+			s.preempt(m, msg)
+			return
 		}
 
 		s.send(m, s.deny(cause))
@@ -404,6 +460,10 @@ func (m *Member) Leave() {
 		s.pending = nil
 	}
 
+	if s.preemptor == m {
+		s.preemptor = nil
+	}
+
 	for i, o := range s.members {
 		if o == m {
 			s.members = append(s.members[:i], s.members[i+1:]...)
@@ -418,6 +478,36 @@ func (m *Member) Leave() {
 		s.drain.stop()
 		s.endGrant()
 	}
+}
+
+// TS 24.380 clause 6.3.5.4.4
+// TS 24.380 clause 4.1.1.4
+func (s *Server) preemptive(m *Member, msg floorctl.Message) bool {
+	return m.cfg.PreEmptive && msg.Indicator != nil && *msg.Indicator&floorctl.IndicatorEmergency != 0 && s.granted != nil &&
+		s.granted != m && !s.granted.cfg.PreEmptive && s.preemptor == nil
+}
+
+// TS 24.380 clause 6.3.4.4.7
+// TS 24.380 clause 6.3.4.4.12
+func (s *Server) preempt(m *Member, msg floorctl.Message) {
+	s.preemptor, s.preempted, s.preemptAt = m, s.requested(m, msg), location(msg)
+
+	if s.state == gPendingRevoke {
+		return
+	}
+
+	if s.drain.running() {
+		s.endGrant()
+		return
+	}
+
+	s.t1.stop()
+	s.state = gPendingRevoke
+
+	t := s.granted
+	t.revoke = s.revokeMessage(floorctl.RevokePreempted)
+	s.send(t, t.revoke)
+	s.t3.start(s.cfg.Clock, s.cfg.Timers.T3, s.expireT3)
 }
 
 // TS 24.380 clause 6.3.4.3.3
@@ -506,6 +596,19 @@ func (s *Server) endGrant() {
 	s.granted = nil
 	s.t1.stop()
 	s.drain.stop()
+
+	if p := s.preemptor; p != nil {
+		s.preemptor = nil
+
+		if p.state != uReleasing {
+			s.t2.stop()
+			s.t3.stop()
+			s.grant(p, s.preempted, s.preemptAt)
+
+			return
+		}
+	}
+
 	s.enterIdle()
 }
 
@@ -661,6 +764,7 @@ func (s *Server) grantedMessage(m *Member) floorctl.Message {
 		Duration:    ptr(seconds(s.cfg.Timers.T2)),
 		Priority:    ptr(s.priority),
 		GrantedSSRC: ptr(m.cfg.AudioSSRC),
+		Indicator:   s.indicator(),
 	}
 }
 
@@ -675,6 +779,7 @@ func (s *Server) taken() floorctl.Message {
 		SequenceNumber: ptr(s.seq),
 		GrantedSSRC:    ptr(s.granted.cfg.AudioSSRC),
 		Other:          []floorctl.Field{s.location},
+		Indicator:      s.indicator(),
 	}
 }
 
@@ -682,15 +787,25 @@ func (s *Server) taken() floorctl.Message {
 func (s *Server) idle() floorctl.Message {
 	s.seq++
 
-	return floorctl.Message{Type: floorctl.Idle, SequenceNumber: ptr(s.seq)}
+	return floorctl.Message{Type: floorctl.Idle, SequenceNumber: ptr(s.seq), Indicator: s.indicator()}
 }
 
 func (s *Server) deny(cause floorctl.Cause) floorctl.Message {
-	return floorctl.Message{Type: floorctl.Deny, RejectCause: &floorctl.RejectCause{Cause: cause}}
+	return floorctl.Message{Type: floorctl.Deny, RejectCause: &floorctl.RejectCause{Cause: cause}, Indicator: s.indicator()}
 }
 
+// TS 24.380 clause 6.3.4.5.2
 func (s *Server) revokeMessage(cause floorctl.Cause) floorctl.Message {
-	return floorctl.Message{Type: floorctl.Revoke, RejectCause: &floorctl.RejectCause{Cause: cause}}
+	return floorctl.Message{Type: floorctl.Revoke, RejectCause: &floorctl.RejectCause{Cause: cause}, Indicator: s.indicator()}
+}
+
+// TS 24.380 clause 8.2.3.15
+func (s *Server) indicator() *floorctl.Indicator {
+	if !s.emergency {
+		return nil
+	}
+
+	return ptr(floorctl.IndicatorEmergency)
 }
 
 func ptr[T any](v T) *T { return &v }

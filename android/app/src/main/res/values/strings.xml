@@ -131,4 +131,20 @@
     <string name="missed_call">Missed call: %1$s</string>
     <string name="missed_from">From %1$s</string>
     <string name="status_group">%1$s · %2$s</string>
+
+    <string name="emergency">Emergency</string>
+    <string name="emergency_start_title">Start an emergency call?</string>
+    <string name="emergency_start_text">Calls %1$s as an emergency, with priority over the other talkers.</string>
+    <string name="emergency_start">Start emergency</string>
+    <string name="emergency_in">Emergency in %1$s</string>
+    <string name="emergency_by">Emergency in %1$s, started by %2$s</string>
+    <string name="emergency_you">You are in emergency</string>
+    <string name="emergency_cancel">Cancel emergency</string>
+    <string name="emergency_clear">Clear</string>
+    <string name="emergency_not_allowed">Emergency not allowed</string>
+    <string name="emergency_cancel_not_allowed">Not allowed to cancel the emergency</string>
+    <string name="emergency_failed">Emergency request failed</string>
+    <string name="emergency_over">Emergency over in %1$s</string>
+    <string name="emergency_from">Started by %1$s</string>
+    <string name="call_emergency_incoming">Emergency call from %1$s</string>
 </resources>

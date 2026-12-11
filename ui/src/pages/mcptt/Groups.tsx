@@ -31,7 +31,7 @@ export function GroupsTab() {
   const queryClient = useQueryClient();
   const { showSnackbar } = useSnackbar();
   const editable = useAuth().can("mcptt:update");
-  const { users, groups, domain } = useMCPTTSettings();
+  const { users, groups, domain } = useMCPTTSettings(true, true);
   const { affiliations, calls } = useMCPTTLive();
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<{ group?: Group } | null>(null);
@@ -114,19 +114,25 @@ export function GroupsTab() {
       minWidth: 180,
       renderCell: ({ row }) => {
         const call = callOf(row);
-        if (!call)
+        const emergency = row.emergency === true;
+        if (!call && !emergency)
           return (
             <Typography variant="body2" color="text.secondary">
               —
             </Typography>
           );
         return (
-          <Chip
-            size="small"
-            color="success"
-            icon={<MicIcon />}
-            label={call.talker ? nameOf(call.talker.mcptt_id) : "In call"}
-          />
+          <Stack direction="row" sx={{ gap: 0.5, flexWrap: "wrap" }}>
+            {emergency && <Chip label="Emergency" color="error" size="small" />}
+            {call && (
+              <Chip
+                size="small"
+                color="success"
+                icon={<MicIcon />}
+                label={call.talker ? nameOf(call.talker.mcptt_id) : "In call"}
+              />
+            )}
+          </Stack>
         );
       },
     },

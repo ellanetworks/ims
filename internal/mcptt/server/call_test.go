@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ellanetworks/ims/internal/mcptt/controlling"
 	"github.com/ellanetworks/ims/internal/mcptt/registrar"
 	"github.com/ellanetworks/ims/internal/mcptt/server"
 	"github.com/ellanetworks/ims/internal/mcptt/settings"
@@ -76,6 +77,7 @@ func callConfiguration() settings.Settings {
 	g[5].MaxParticipants = 2
 	g[6].MinimumAffiliated = 4
 	g[8].MinimumToStart = 2
+	g[0].AllowEmergencyCall = true
 
 	return settings.Settings{
 		System: settings.System{ParticipatingPSI: psi, ControllingPSI: "sip:mcptt-controlling@mcptt.example.com"},
@@ -84,13 +86,17 @@ func callConfiguration() settings.Settings {
 			OnNetwork: settings.OnNetwork{
 				TransmitTime:     settings.TransmitTime{TimeLimit: new(20 * time.Second)},
 				FCTimersCounters: settings.FCTimersCounters{T7: new(2 * time.Second), C7: new(0)},
+				EmergencyCall:    settings.EmergencyCall{GroupTimeLimit: new(30 * time.Minute)},
 			},
 		},
 		Users: []settings.User{
-			{MCPTTUserID: alice, IMPUs: []string{"sip:alice@ims.example.com"}, ImplicitAffiliations: every},
-			{MCPTTUserID: bob, IMPUs: []string{"sip:bob@ims.example.com"}, ImplicitAffiliations: every},
+			{
+				MCPTTUserID: alice, IMPUs: []string{"sip:alice@ims.example.com"}, ImplicitAffiliations: every,
+				AllowEmergencyGroupCall: true, AllowCancelGroupEmergency: true,
+			},
+			{MCPTTUserID: bob, IMPUs: []string{"sip:bob@ims.example.com"}, ImplicitAffiliations: every, AllowEmergencyGroupCall: true},
 			{MCPTTUserID: carol, IMPUs: []string{"sip:carol@ims.example.com"}, ImplicitAffiliations: every, MaxSimultaneousCallsN6: new(1)},
-			{MCPTTUserID: dave, IMPUs: []string{"sip:dave@ims.example.com"}},
+			{MCPTTUserID: dave, IMPUs: []string{"sip:dave@ims.example.com"}, AllowEmergencyGroupCall: true},
 		},
 		Groups: g,
 	}
@@ -137,16 +143,17 @@ func (tr *trace) take() []string {
 }
 
 type world struct {
-	t     *testing.T
-	n     *siptest.Net
-	m     *mediatest.Net
-	s     *server.Server
-	addr  netip.AddrPort
-	trace *trace
-	src   *reloadable
-	users map[string]*user
-	last  []client.Event
-	logs  *logs
+	t       *testing.T
+	n       *siptest.Net
+	m       *mediatest.Net
+	s       *server.Server
+	addr    netip.AddrPort
+	trace   *trace
+	src     *reloadable
+	users   map[string]*user
+	last    []client.Event
+	logs    *logs
+	metrics *controlling.Metrics
 }
 
 type user struct {
@@ -178,7 +185,7 @@ func newTracedWorld(t *testing.T, configure func(name string, cfg *client.Config
 	}
 
 	n := siptest.NewNet(t)
-	w := &world{t: t, n: n, m: mediatest.New(n.Scheduler()), addr: n.Addr(), trace: &trace{names: map[netip.AddrPort]string{}}, src: &reloadable{}, users: map[string]*user{}, logs: &logs{}}
+	w := &world{t: t, n: n, m: mediatest.New(n.Scheduler()), addr: n.Addr(), trace: &trace{names: map[netip.AddrPort]string{}}, src: &reloadable{}, users: map[string]*user{}, logs: &logs{}, metrics: controlling.NewMetrics()}
 	w.src.p.Store(snap)
 
 	relay, err := media.New(media.Config{
@@ -210,9 +217,10 @@ func newTracedWorld(t *testing.T, configure func(name string, cfg *client.Config
 			},
 			Logger: slog.New(slog.NewJSONHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		},
-		Source: w.src,
-		Mode:   registrar.Direct,
-		Media:  relay,
+		Source:  w.src,
+		Mode:    registrar.Direct,
+		Media:   relay,
+		Metrics: w.metrics,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -259,6 +267,8 @@ func (w *world) user(name string, i int, configure func(string, *client.Config))
 
 			return u.OnInvite(r)
 		},
+		OnRequest: func(_ context.Context, r *ua.Request) { u.OnRequest(r) },
+		Allow:     append(slices.Clone(ua.Methods), "INFO", "MESSAGE"),
 	}
 
 	a, err := ua.New(cfg)

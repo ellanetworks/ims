@@ -43,6 +43,9 @@ fun groupName(uri: String): String = uri.substringAfter(':').substringBefore('@'
 
 interface CallOps {
     fun place(id: String, group: String)
+    fun emergency(id: String, group: String)
+    fun setEmergency(id: String, on: Boolean)
+    fun clearEmergency()
     fun accept(id: String)
     fun decline(id: String)
     fun leave(id: String)
@@ -74,6 +77,8 @@ data class CallInfo(
     val talkFor: Long? = null,
     val refused: Long? = null,
     val audioFailed: Long? = null,
+    val emergency: Boolean = false,
+    val initiator: String? = null,
 ) {
     enum class State {
         CALLING,
@@ -84,6 +89,15 @@ data class CallInfo(
         HELD,
     }
 }
+
+data class GroupEmergency(val initiator: String?)
+
+// TS 24.379 clause 4.6.1
+data class Emergencies(val user: Boolean = false, val groups: Map<String, GroupEmergency> = emptyMap()) {
+    fun of(group: String): GroupEmergency? = groups[group]
+}
+
+data class EmergencyRefusal(val group: String, val cancel: Boolean, val status: Int, val error: String?)
 
 class Calls(
     private val context: Context,
@@ -99,7 +113,7 @@ class Calls(
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ellamcptt:call")
         .apply { setReferenceCounted(false) }
 
-    private val events = Channel<Event.OfCall>(Channel.UNLIMITED)
+    private val events = Channel<Event>(Channel.UNLIMITED)
     private val queue = Channel<() -> Unit>(Channel.UNLIMITED)
 
     private val calls = LinkedHashMap<String, Call>()
@@ -116,6 +130,18 @@ class Calls(
     private val refusals = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     val unrecordable: SharedFlow<Unit> = refusals.asSharedFlow()
+
+    private val emergencyState = MutableStateFlow(Emergencies())
+
+    val emergencies: StateFlow<Emergencies> = emergencyState.asStateFlow()
+
+    private val notices = MutableSharedFlow<Event.Emergency>(extraBufferCapacity = ENDINGS)
+
+    val emergencyNotices: SharedFlow<Event.Emergency> = notices.asSharedFlow()
+
+    private val emergencyRefusals = MutableSharedFlow<EmergencyRefusal>(extraBufferCapacity = ENDINGS)
+
+    val emergencyRefused: SharedFlow<EmergencyRefusal> = emergencyRefusals.asSharedFlow()
 
     @Volatile
     var tones = true
@@ -153,6 +179,9 @@ class Calls(
 
         @Volatile
         var permitPending: Long? = null
+
+        @Volatile
+        var cancelling: Boolean? = null
 
         @Synchronized
         fun media() {
@@ -211,6 +240,10 @@ class Calls(
         events.trySend(e)
     }
 
+    fun emergency(e: Event.Emergency) {
+        events.trySend(e)
+    }
+
     // TS 24.380 clause 14.2.5
     fun talk(group: String): String? {
         val c = synchronized(calls) { calls.values.lastOrNull { it.info.value.group == group } }
@@ -227,14 +260,47 @@ class Calls(
     }
 
     // TS 24.379 clause 10.1.1.2.1.1
-    private fun place(group: String): String {
+    // TS 24.379 clause 10.1.1.2.1.3
+    fun startEmergency(group: String): String? {
+        val c = synchronized(calls) { calls.values.lastOrNull { it.info.value.group == group } }
+        val id = when (c?.info?.value?.state) {
+            null -> place(group, emergency = true).also { release(it) }
+
+            CallInfo.State.ACTIVE, CallInfo.State.HELD -> c.id.also { id ->
+                c.cancelling = false
+                later { ops.setEmergency(id, true) }
+            }
+
+            else -> null
+        }
+        if (id == null) cues.denied()
+        return id
+    }
+
+    // TS 24.379 clause 10.1.1.2.1.4
+    // TS 24.379 clause G.1
+    fun cancelEmergency(group: String) {
+        val c = synchronized(calls) {
+            calls.values.lastOrNull { it.info.value.group == group && it.info.value.state in listOf(CallInfo.State.ACTIVE, CallInfo.State.HELD) }
+        }
+        if (c == null) {
+            later { ops.clearEmergency() }
+            return
+        }
+        c.cancelling = true
+        later { ops.setEmergency(c.id, false) }
+    }
+
+    // TS 24.379 clause 10.1.1.2.1.1
+    private fun place(group: String, emergency: Boolean = false): String {
         val id = UUID.randomUUID().toString()
         val c = track(Call(id, group, null, CallInfo.State.CALLING))
+        if (emergency) c.info.update { it.copy(emergency = true) }
         c.media()
         later {
             if (c.ended.isCompleted) return@later
             try {
-                ops.place(id, group)
+                if (emergency) ops.emergency(id, group) else ops.place(id, group)
             } catch (e: Exception) {
                 Log.w(TAG, "call to $group: $e")
                 cues.denied()
@@ -309,16 +375,58 @@ class Calls(
         for (c in all) end(c, error())
     }
 
-    private fun handle(e: Event.OfCall) {
+    // TS 24.379 clause 10.1.1.2.1.6
+    // TS 24.379 clause 12.1.1.3
+    private fun handleEmergency(e: Event.Emergency) {
+        val group = e.group
+        val c = e.call?.let { synchronized(calls) { calls[it] } }
+        val changed = group != null && e.error == null && emergencyState.value.groups.containsKey(group) != e.emergency
+        if (e.error == null) {
+            emergencyState.update { s ->
+                val groups = when {
+                    group == null -> s.groups
+                    e.emergency -> s.groups + (group to GroupEmergency(e.initiator))
+                    else -> s.groups - group
+                }
+                Emergencies(e.userEmergency, groups)
+            }
+            if (c != null) {
+                c.info.update { it.copy(emergency = e.emergency, initiator = e.initiator) }
+                publish()
+            }
+        }
+        val cancel = c?.cancelling
+        val answered = e.error != null || e.status > 0
+        if (c != null && cancel != null && answered) {
+            c.cancelling = null
+            if (e.error != null || e.status >= REFUSED) {
+                cues.denied()
+                emergencyRefusals.tryEmit(EmergencyRefusal(c.info.value.group, cancel, e.status, e.error))
+            }
+        }
+        if (changed) notices.tryEmit(e)
+    }
+
+    private fun handle(e: Event) {
+        if (e is Event.Emergency) {
+            handleEmergency(e)
+            return
+        }
+        if (e !is Event.OfCall) return
         if (e is Event.Incoming) {
             val c = track(Call(e.call, e.group, e.caller, if (e.manual) CallInfo.State.RINGING else CallInfo.State.CALLING))
+            c.info.update { it.copy(emergency = e.emergency, initiator = e.initiator) }
+            publish()
             scope.launch { add(c, CallAttributesCompat.DIRECTION_INCOMING, autoAnswer = !e.manual) }
             return
         }
         val c = synchronized(calls) { calls[e.call] } ?: return
         when (e) {
             is Event.Established -> {
-                c.info.update { if (it.state == CallInfo.State.HELD) it else it.copy(state = CallInfo.State.ACTIVE) }
+                c.info.update {
+                    val active = if (it.state == CallInfo.State.HELD) it else it.copy(state = CallInfo.State.ACTIVE)
+                    if (e.emergency) active.copy(emergency = true, initiator = e.initiator) else active
+                }
                 if (c.info.value.caller == null) scope.launch { activate(c) { setActive() } }
             }
 
@@ -338,6 +446,7 @@ class Calls(
                 if (e.notice == Event.Notice.GRANTED && e.duration != null) talkTime(c, e.duration)
                 c.info.update {
                     it.copy(
+                        emergency = it.emergency || e.emergency,
                         floor = e.notice,
                         refused = if (e.notice == Event.Notice.DENIED || e.notice == Event.Notice.REVOKED) SystemClock.elapsedRealtime() else it.refused,
                         talker = when (e.notice) {
@@ -595,6 +704,7 @@ class Calls(
         private const val WARN_MS = 5_000L
         private const val PERMIT_MS = 3_000L
         private const val ENDINGS = 16
+        private const val REFUSED = 300
 
         fun error() = if (Build.VERSION.SDK_INT >= SDK_ERROR) {
             DisconnectCause(DisconnectCause.ERROR)

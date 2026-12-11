@@ -22,15 +22,23 @@ sealed interface Event {
         val call: String
     }
 
-    data class Incoming(override val call: String, val group: String, val caller: String, val manual: Boolean) : OfCall
+    // TS 24.379 clause 10.1.1.2.1.2
+    data class Incoming(
+        override val call: String,
+        val group: String,
+        val caller: String,
+        val manual: Boolean,
+        val emergency: Boolean = false,
+        val initiator: String? = null,
+    ) : OfCall
 
-    data class Established(override val call: String) : OfCall
+    data class Established(override val call: String, val emergency: Boolean = false, val initiator: String? = null) : OfCall
 
     data class Ended(override val call: String, val cause: Cause, val status: Int, val error: String?) : OfCall
 
     // TS 24.380 clause 6.2.4
     // TS 24.380 clause 8.2.3.3
-    data class Floor(override val call: String, val notice: Notice, val party: String?, val duration: Int? = null) : OfCall
+    data class Floor(override val call: String, val notice: Notice, val party: String?, val duration: Int? = null, val emergency: Boolean = false) : OfCall
 
     data class Transmit(override val call: String, val on: Boolean, val mode: Int?) : OfCall
 
@@ -38,6 +46,17 @@ sealed interface Event {
     data class ModeRequest(override val call: String, val mode: Int) : OfCall
 
     data class Heard(override val call: String, val party: String) : OfCall
+
+    // TS 24.379 clause 4.6.1
+    data class Emergency(
+        val call: String?,
+        val group: String?,
+        val emergency: Boolean,
+        val initiator: String?,
+        val userEmergency: Boolean,
+        val status: Int = 0,
+        val error: String? = null,
+    ) : Event
 
     @Serializable
     enum class StopReason {
@@ -110,19 +129,21 @@ sealed interface Event {
                 "affiliation" -> Affiliation(w.status, w.error)
 
                 "call" -> when (w.kind) {
-                    "incoming" -> Incoming(call, need(w.group, "group"), need(w.caller, "caller"), w.manual)
-                    "established" -> Established(call)
+                    "incoming" -> Incoming(call, need(w.group, "group"), need(w.caller, "caller"), w.manual, w.emergency, w.initiator)
+                    "established" -> Established(call, w.emergency, w.initiator)
                     "ended" -> Ended(call, enumOf(need(w.cause, "cause")), w.status, w.error)
                     else -> throw SerializationException("call event of kind ${w.kind}")
                 }
 
-                "floor" -> Floor(call, enumOf(need(w.notice, "notice")), w.party, w.duration)
+                "floor" -> Floor(call, enumOf(need(w.notice, "notice")), w.party, w.duration, w.emergency)
 
                 "transmit" -> need(w.on, "on").let { Transmit(call, it, if (it) need(w.mode, "mode") else null) }
 
                 "mode" -> ModeRequest(call, need(w.mode, "mode"))
 
                 "heard" -> Heard(call, need(w.party, "party"))
+
+                "emergency" -> Emergency(w.call, w.group, w.emergency, w.initiator, w.userEmergency, w.status, w.error)
 
                 else -> throw SerializationException("event of type ${w.type}")
             }
@@ -153,4 +174,7 @@ private data class Wire(
     val mode: Int? = null,
     val status: Int = 0,
     val error: String? = null,
+    val emergency: Boolean = false,
+    val initiator: String? = null,
+    val userEmergency: Boolean = false,
 )

@@ -29,6 +29,8 @@ This path returns the list of users, in the order they were created in.
 | `alias`                 | string | Alias of the user (TS 24.484 §8.3.2.7). Empty if none. |
 | `impus`                 | array  | IMS public user identities of the user, such as `sip:mcptt-<MSISDN>@<home domain>`. |
 | `implicit_affiliations` | array  | Group IDs the user's clients are affiliated to when they register. |
+| `allow_emergency_group_call` | boolean | Whether the user may make emergency calls. |
+| `allow_cancel_group_emergency` | boolean | Whether the user may cancel a group emergency. |
 
 ### Sample Response
 
@@ -90,7 +92,9 @@ This path returns the details of a specific user.
         "mcptt_id": "sip:alice@mcptt.example.com",
         "alias": "Alice",
         "impus": ["sip:mcptt-15550000001@ims.mnc001.mcc001.3gppnetwork.org"],
-        "implicit_affiliations": ["sip:fire@mcptt.example.com"]
+        "implicit_affiliations": ["sip:fire@mcptt.example.com"],
+        "allow_emergency_group_call": true,
+        "allow_cancel_group_emergency": false
     }
 }
 ```
@@ -111,6 +115,8 @@ This path creates a user.
 | `alias`                 | string | No       | Up to 64 characters. |
 | `impus`                 | array  | Yes      | At least one. |
 | `implicit_affiliations` | array  | No       | Group IDs of groups the user is a member of. |
+| `allow_emergency_group_call` | boolean | No | Default `false`. |
+| `allow_cancel_group_emergency` | boolean | No | Default `false`. |
 
 ### Response Codes
 

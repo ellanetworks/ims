@@ -28,6 +28,7 @@ import (
 	"github.com/ellanetworks/ims/internal/db"
 	"github.com/ellanetworks/ims/internal/hsstest"
 	"github.com/ellanetworks/ims/internal/ipsec"
+	"github.com/ellanetworks/ims/internal/n5"
 	"github.com/ellanetworks/ims/internal/netnstest"
 	"github.com/ellanetworks/ims/internal/pcftest"
 	"github.com/ellanetworks/ims/internal/pcrftest"
@@ -137,6 +138,12 @@ func newSceneWith(t *testing.T, configure func(*server.Server)) *scene {
 func newPolicyScene(t *testing.T, iface string, configure func(*server.Server)) *scene {
 	t.Helper()
 
+	return newPolicySceneOf(t, iface, "", configure)
+}
+
+func newPolicySceneOf(t *testing.T, iface string, pcfFeatures n5.SupportedFeatures, configure func(*server.Server)) *scene {
+	t.Helper()
+
 	s := &scene{
 		t: t, ims: netnstest.Current(t), hosts: map[int]*host{}, db: filepath.Join(t.TempDir(), "ims.db"),
 		wire: &wireLog{}, rec: &recorder{},
@@ -176,7 +183,7 @@ func newPolicyScene(t *testing.T, iface string, configure func(*server.Server)) 
 	var (
 		routes []settings.Route
 		pol    settings.Policy
-		n5     *config.N5
+		n5cfg  *config.N5
 	)
 
 	switch iface {
@@ -197,21 +204,25 @@ func newPolicyScene(t *testing.T, iface string, configure func(*server.Server)) 
 		routes = []settings.Route{{Application: settings.ApplicationRx, Realm: s.pcrf.Realm()}}
 		pol = settings.Policy{Interface: settings.PolicyRx}
 	case policyN5:
-		s.pcf = pcftest.New(t, pcftest.Config{UEs: ues, Location: &nrCell, UEIdentity: &unregisteredUE, Logger: testLogger(t)})
+		s.pcf = pcftest.New(t, pcftest.Config{
+			UEs: ues, Features: pcfFeatures, Location: &nrCell, UEIdentity: &unregisteredUE, Logger: testLogger(t),
+		})
 		s.pol = &n5Policy{s: s}
 
 		pol = settings.Policy{Interface: settings.PolicyN5, PCFURI: s.pcf.URL()}
-		n5 = &config.N5{Notify: config.N5Notify{Address: netip.MustParseAddr("127.0.0.1"), Port: 0}}
+		n5cfg = &config.N5{Notify: config.N5Notify{Address: netip.MustParseAddr("127.0.0.1"), Port: 0}}
 	case policyN5TLS:
 		ca := sbitlstest.NewCA(t, "ca")
 		pcfCert := ca.Issue(t, "pcf", sbitlstest.Leaf{Hosts: []string{"127.0.0.1"}})
 		ims := ca.Issue(t, "ims", sbitlstest.Leaf{Hosts: []string{"127.0.0.1"}})
 
-		s.pcf = pcftest.New(t, pcftest.Config{UEs: ues, TLS: sbitlstest.Peer(pcfCert.Cert, ca), Location: &nrCell, Logger: testLogger(t)})
+		s.pcf = pcftest.New(t, pcftest.Config{
+			UEs: ues, Features: pcfFeatures, TLS: sbitlstest.Peer(pcfCert.Cert, ca), Location: &nrCell, Logger: testLogger(t),
+		})
 		s.pol = &n5Policy{s: s}
 
 		pol = settings.Policy{Interface: settings.PolicyN5, PCFURI: s.pcf.URL()}
-		n5 = &config.N5{
+		n5cfg = &config.N5{
 			Notify: config.N5Notify{Address: netip.MustParseAddr("127.0.0.1"), Port: 0},
 			TLS:    &config.TLS{CA: ims.Files.CA, Cert: ims.Files.Cert, Key: ims.Files.Key},
 		}
@@ -231,7 +242,7 @@ func newPolicyScene(t *testing.T, iface string, configure func(*server.Server)) 
 		ICSCF:    config.ICSCF{Port: 5070},
 		SCSCF:    config.SCSCF{Port: 5080},
 		Diameter: config.Diameter{Address: s.hss.Addr().Addr(), HostLabel: settings.DefaultDiameterLabel},
-		N5:       n5,
+		N5:       n5cfg,
 	}, Logger: testLogger(t), BcryptCost: bcrypt.MinCost}
 
 	if configure != nil {

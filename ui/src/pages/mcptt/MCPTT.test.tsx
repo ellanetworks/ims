@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import PushToTalk from "@/pages/mcptt/PushToTalk";
-import { alice, bob, fire, mcpttRoutes, mcpttStatus } from "@/test/mcptt";
+import { alice, bob, call, fire, mcpttRoutes, mcpttStatus } from "@/test/mcptt";
 import { json, readOnlyAuth, renderWithClient, stubApi } from "@/test/render";
 
 const serve = (...args: Parameters<typeof mcpttRoutes>) => {
@@ -146,6 +146,8 @@ describe("MCPTT pages", () => {
           alias: "Carol",
           impus: ["sip:mcptt-15550000003@ims.mnc001.mcc001.3gppnetwork.org"],
           implicit_affiliations: [],
+          allow_emergency_group_call: false,
+          allow_cancel_group_emergency: false,
         },
       ]),
     );
@@ -197,9 +199,57 @@ describe("MCPTT pages", () => {
           alias: "",
           impus: ["sip:mcptt-15550000003@ims.mnc001.mcc001.3gppnetwork.org"],
           implicit_affiliations: [],
+          allow_emergency_group_call: false,
+          allow_cancel_group_emergency: false,
         },
       ]),
     );
+  });
+
+  it("allow a user emergency calls", async () => {
+    const userPath = `/api/v1/mcptt/users/${encodeURIComponent(bob.mcptt_id)}`;
+    const fetch = serve({ [userPath]: () => json(200, { result: bob }) });
+    renderAt("users");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit bob" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const cancel = within(dialog).getByRole("checkbox", {
+      name: "Cancel group emergencies",
+    });
+    expect(cancel).not.toBeChecked();
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Emergency calls" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update" }));
+
+    await waitFor(() =>
+      expect(requests(fetch, "PUT", userPath)).toEqual([
+        {
+          mcptt_id: bob.mcptt_id,
+          alias: "",
+          impus: bob.impus,
+          implicit_affiliations: [],
+          allow_emergency_group_call: true,
+          allow_cancel_group_emergency: false,
+        },
+      ]),
+    );
+  });
+
+  it("show what a user may do in an emergency", async () => {
+    serve();
+    renderAt("users");
+
+    fireEvent.click(await screen.findByText("Alice"));
+
+    const drawer = await screen.findByRole("presentation");
+    expect(
+      within(drawer).getByText("Emergency Calls").nextSibling,
+    ).toHaveTextContent("Allowed");
+    expect(
+      within(drawer).getByText("Cancel Emergencies").nextSibling,
+    ).toHaveTextContent("Allowed");
   });
 
   it("make a member always affiliated from its group", async () => {
@@ -247,6 +297,7 @@ describe("MCPTT pages", () => {
           display_name: "Fire Brigade",
           maximum_duration_ms: 600000,
           release_on_initiator_leave: false,
+          allow_emergency_call: true,
           members: fire.members.map(({ mcptt_id, recvonly }) => ({
             mcptt_id,
             recvonly,
@@ -254,6 +305,99 @@ describe("MCPTT pages", () => {
         },
       ]),
     );
+  });
+
+  it("disallow emergency calls on a group", async () => {
+    const groupPath = `/api/v1/mcptt/groups/${encodeURIComponent(fire.group_id)}`;
+    const fetch = serve({ [groupPath]: () => json(200, { result: fire }) });
+    renderAt("groups");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Fire" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const emergency = within(dialog).getByRole("checkbox", {
+      name: "Emergency calls",
+    });
+    expect(emergency).toBeChecked();
+    fireEvent.click(emergency);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update" }));
+
+    await waitFor(() =>
+      expect(requests(fetch, "PUT", groupPath)).toEqual([
+        expect.objectContaining({ allow_emergency_call: false }),
+      ]),
+    );
+  });
+
+  it("show a group in emergency after its call", async () => {
+    serve({
+      "/api/v1/mcptt/calls": () =>
+        json(200, {
+          result: { items: [], page: 1, per_page: 100, total_count: 0 },
+        }),
+      "/api/v1/mcptt/groups": () =>
+        json(200, {
+          result: {
+            items: [
+              {
+                ...fire,
+                emergency: true,
+                emergency_by: [alice.mcptt_id],
+                emergency_until: "2026-10-25T12:30:00.000Z",
+              },
+            ],
+            page: 1,
+            per_page: 100,
+            total_count: 1,
+          },
+        }),
+    });
+    renderAt("groups");
+
+    const grid = await screen.findByRole("grid", { name: "Groups" });
+    const row = (await within(grid).findByText("Fire")).closest(
+      '[role="row"]',
+    ) as HTMLElement;
+    expect(await within(row).findByText("Emergency")).toBeInTheDocument();
+
+    fireEvent.click(within(row).getByText("Fire"));
+
+    const drawer = await screen.findByRole("presentation");
+    expect(
+      within(drawer).getByText(/^Emergency started by Alice\. Ends by /),
+    ).toBeInTheDocument();
+    expect(
+      within(drawer).getByText("Emergency Calls").nextSibling,
+    ).toHaveTextContent("Allowed");
+  });
+
+  it("show an emergency call and who started it", async () => {
+    serve({
+      "/api/v1/mcptt/calls": () =>
+        json(200, {
+          result: {
+            items: [
+              { ...call, emergency: true, emergency_by: [alice.mcptt_id] },
+            ],
+            page: 1,
+            per_page: 100,
+            total_count: 1,
+          },
+        }),
+    });
+    renderAt("calls");
+
+    const grid = await screen.findByRole("grid", { name: "Group calls" });
+    expect(
+      await within(grid).findByText("Emergency · Alice"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(grid).getByText("Fire"));
+
+    const drawer = await screen.findByRole("presentation");
+    expect(
+      within(drawer).getByText("Emergency By").nextSibling,
+    ).toHaveTextContent("Alice");
   });
 
   it("show the group calls and who talks", async () => {
@@ -264,6 +408,7 @@ describe("MCPTT pages", () => {
     await within(grid).findByText("Fire");
     expect(within(grid).getByText(/^Alice · /)).toBeInTheDocument();
     expect(within(grid).getByText("1 of 2")).toBeInTheDocument();
+    expect(within(grid).queryByText(/^Emergency/)).not.toBeInTheDocument();
   });
 
   it("show the server name to enter in the HSS", async () => {
@@ -311,6 +456,62 @@ describe("MCPTT pages", () => {
         { domain: "mcptt.example.com", transmit_time_limit_ms: 15000 },
       ]),
     );
+  });
+
+  it("show the emergency settings", async () => {
+    serve({
+      "/api/v1/mcptt/service-configuration": () =>
+        json(200, {
+          result: {
+            domain: "mcptt.example.com",
+            emergency_group_time_limit_ms: 600000,
+          },
+        }),
+    });
+    renderAt("settings");
+
+    const table = await screen.findByRole("table", { name: "Service" });
+    expect(await within(table).findByText("10 min")).toBeInTheDocument();
+  });
+
+  it("set the emergency time limit", async () => {
+    const fetch = serve({
+      "/api/v1/mcptt/service-configuration": (_url, init) =>
+        json(200, {
+          result:
+            init?.method === "PUT"
+              ? JSON.parse(String(init.body))
+              : {
+                  domain: "mcptt.example.com",
+                  emergency_group_time_limit_ms: 1800000,
+                },
+        }),
+    });
+    renderAt("settings");
+
+    await screen.findByText("30 min");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Emergency Time Limit" }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "Emergency Time Limit" }),
+      { target: { value: "600" } },
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update" }));
+
+    await waitFor(() =>
+      expect(
+        requests(fetch, "PUT", "/api/v1/mcptt/service-configuration"),
+      ).toEqual([
+        {
+          domain: "mcptt.example.com",
+          emergency_group_time_limit_ms: 600000,
+        },
+      ]),
+    );
+    expect(await screen.findByText("10 min")).toBeInTheDocument();
   });
 
   it("keep each tab at its path", async () => {

@@ -425,3 +425,6 @@ func (p *Participant) notify(kind NoticeKind, msg floorctl.Message) {
 
 	p.cfg.Out.Notify(n)
 }
+
+// TS 24.380 clause 6.2.4.3.5
+func (p *Participant) SetIndicator(i floorctl.Indicator) { p.cfg.Indicator = i }

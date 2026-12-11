@@ -194,6 +194,53 @@ func TestAnnexA13MCPTTPriorityOfTheOriginatingResponse(t *testing.T) {
 	wantPriority(t, aar, "mcpttp", 11)
 }
 
+// TS 29.214 clause A.13.2
+// TS 24.229 clause 5.2.9.1
+func TestAnnexA13MCPTTPriorityRaisedByTheOriginatingFinalResponse(t *testing.T) {
+	s, u, pcrf, _ := newMCPTTScene(t)
+
+	invite := s.ueInvite(u, func(r *sip.Request) {
+		r.Header.Add("P-Preferred-Identity", "<"+testTel+">")
+		r.Header.Add("Resource-Priority", "mcpttp.15")
+		r.SetBody("application/sdp", sdpBody(ueAddr.String(), "4000"))
+	})
+	u.uc.Send(sip.UDP, s.ps, invite)
+	wantStatus(t, first(u.us.RecvResponse()), 100)
+
+	got, f := s.scscf.RecvRequest()
+	tag := sip.NewTag()
+
+	progress := s.coreResponse(got, 183, tag)
+	progress.Header.Add("Feature-Caps", `*;+g.3gpp.icsi-ref="urn%3Aurn-7%3A3gpp-service.ims.icsi.mcptt"`)
+	progress.SetBody("application/sdp", sdpBody("192.0.2.9", "5000"))
+	s.scscf.Send(f.Transport, f.Remote, progress)
+
+	session, initial := pcrf.aar()
+
+	wantStatus(t, first(u.us.RecvResponse()), 183)
+	wantNoPriority(t, initial)
+
+	final := s.coreResponse(got, 200, tag)
+	final.Header.Add("Resource-Priority", "mcpttp.15")
+	s.scscf.Send(f.Transport, f.Remote, final)
+
+	id, raised := pcrf.aar()
+
+	answered, _ := u.us.RecvResponse()
+	wantStatus(t, answered, 200)
+	wantResourcePriority(t, answered.Header, "mcpttp.15")
+
+	if id != session || *raised.RequestType != rx.RequestUpdate || raised.AFApplicationIdentifier != mcpttICSI ||
+		len(raised.MediaComponents) != 1 ||
+		!slices.Contains(raised.MediaComponents[0].SubComponents[0].FlowDescriptions, "permit in 17 from 127.0.0.2 to 192.0.2.9 5000") {
+		t.Errorf("AAR %s %s for %q %+v, want an update of %s for the MCPTT ICSI with the media authorised so far",
+			id, raised.RequestType, raised.AFApplicationIdentifier, raised.MediaComponents, session)
+	}
+
+	wantPriority(t, raised, "mcpttp", rx.ReservationPriorityFifteen)
+	pcrf.none()
+}
+
 // TS 24.229 clause 3.1
 // TS 24.229 clause 5.2.9.1
 func TestAnnexA13MCPTTPriorityFromTheUEIsNotAuthorised(t *testing.T) {

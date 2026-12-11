@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -15,7 +16,12 @@ type fakeMCPTTState struct {
 	regs  []MCPTTRegistration
 	affs  []MCPTTAffiliation
 	calls []MCPTTCall
+	prio  map[string]MCPTTGroupPriority
 	err   error
+}
+
+func (f fakeMCPTTState) GroupPriority(_ context.Context, group string) (MCPTTGroupPriority, error) {
+	return f.prio[group], f.err
 }
 
 func (f fakeMCPTTState) Registrations() ([]MCPTTRegistration, error) { return f.regs, f.err }
@@ -139,6 +145,7 @@ func TestMCPTTCalls(t *testing.T) {
 			{MCPTTID: "sip:alice@mcptt.example.com", State: "joined"},
 			{MCPTTID: "sip:carol@mcptt.example.com", State: "invited", Required: true, RecvOnly: true},
 		},
+		EmergencyBy: []string{},
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("call\n%+v\nwant\n%+v", c, want)
@@ -149,8 +156,48 @@ func TestMCPTTCalls(t *testing.T) {
 
 func TestMCPTTStateUnavailable(t *testing.T) {
 	e := newMCPTTEnv(t).withState(fakeMCPTTState{err: errors.New("MCPTT is restarting")})
+	e.provision()
 
-	for _, path := range []string{"/api/v1/mcptt/registrations", "/api/v1/mcptt/affiliations", "/api/v1/mcptt/calls", "/api/v1/mcptt/calls/x"} {
+	for _, path := range []string{
+		"/api/v1/mcptt/registrations", "/api/v1/mcptt/affiliations", "/api/v1/mcptt/calls", "/api/v1/mcptt/calls/x",
+		"/api/v1/mcptt/groups", "/api/v1/mcptt/groups/sip:fire@mcptt.example.com",
+	} {
 		e.fails(http.StatusServiceUnavailable, "GET", path, "", "MCPTT is unavailable")
+	}
+}
+
+func TestMCPTTGroupEmergency(t *testing.T) {
+	st := liveState()
+	st.prio = map[string]MCPTTGroupPriority{"sip:fire@mcptt.example.com": {
+		Emergency: true, EmergencyBy: []string{"sip:alice@mcptt.example.com"}, Until: t0.Add(time.Hour),
+	}}
+
+	e := newMCPTTEnv(t).withState(st)
+	e.provision()
+	e.ok(http.StatusCreated, "POST", "/api/v1/mcptt/groups", `{"group_id": "sip:police@mcptt.example.com", "maximum_duration_ms": 600000}`, nil)
+
+	var g MCPTTGroup
+
+	e.ok(http.StatusOK, "GET", "/api/v1/mcptt/groups/sip:fire@mcptt.example.com", "", &g)
+
+	if until := "2026-10-25T13:00:00.000Z"; !g.Emergency || !slices.Equal(g.EmergencyBy, []string{"sip:alice@mcptt.example.com"}) ||
+		g.EmergencyUntil == nil || *g.EmergencyUntil != until {
+		t.Errorf("group %+v", g)
+	}
+
+	var gs MCPTTGroups
+
+	e.ok(http.StatusOK, "GET", "/api/v1/mcptt/groups", "", &gs)
+
+	for _, g := range gs.Items {
+		if on := g.GroupID == "sip:fire@mcptt.example.com"; g.Emergency != on || (len(g.EmergencyBy) > 0) != on || (g.EmergencyUntil != nil) != on {
+			t.Errorf("listed group %+v", g)
+		}
+	}
+
+	code, res := e.do("GET", "/api/v1/mcptt/groups/sip:police@mcptt.example.com", "")
+	if code != http.StatusOK || !strings.Contains(string(res), `"emergency":false`) || strings.Contains(string(res), "emergency_by") ||
+		strings.Contains(string(res), "emergency_until") {
+		t.Errorf("group not in emergency: %d %s", code, res)
 	}
 }

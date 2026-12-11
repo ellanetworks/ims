@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,7 +16,11 @@ type MCPTTGroup struct {
 	HangTimerMS             *int64        `json:"hang_timer_ms,omitempty"`
 	MaximumDurationMS       int64         `json:"maximum_duration_ms"`
 	ReleaseOnInitiatorLeave bool          `json:"release_on_initiator_leave"`
+	AllowEmergencyCall      bool          `json:"allow_emergency_call"`
 	Members                 []MCPTTMember `json:"members"`
+	Emergency               bool          `json:"emergency"`
+	EmergencyBy             []string      `json:"emergency_by,omitempty"`
+	EmergencyUntil          *string       `json:"emergency_until,omitempty"`
 }
 
 type MCPTTMember struct {
@@ -41,8 +46,16 @@ func ListMCPTTGroups(cfg Config) http.Handler {
 		s := cfg.MCPTT.Get()
 		resp := MCPTTGroups{Items: []MCPTTGroup{}, Page: page, PerPage: perPage, TotalCount: len(s.Groups)}
 
+		ctx, cancel := context.WithTimeout(r.Context(), mcpttStateTimeout)
+		defer cancel()
+
 		for _, g := range paged(s.Groups, page, perPage) {
-			resp.Items = append(resp.Items, mcpttGroupResponse(g, s))
+			item := mcpttGroupResponse(g, s)
+			if !withEmergency(ctx, w, cfg, &item) {
+				return
+			}
+
+			resp.Items = append(resp.Items, item)
 		}
 
 		writeResponse(r.Context(), w, resp, http.StatusOK, cfg.Logger)
@@ -59,8 +72,34 @@ func GetMCPTTGroup(cfg Config) http.Handler {
 			return
 		}
 
-		writeResponse(r.Context(), w, mcpttGroupResponse(s.Groups[i], s), http.StatusOK, cfg.Logger)
+		ctx, cancel := context.WithTimeout(r.Context(), mcpttStateTimeout)
+		defer cancel()
+
+		resp := mcpttGroupResponse(s.Groups[i], s)
+		if !withEmergency(ctx, w, cfg, &resp) {
+			return
+		}
+
+		writeResponse(r.Context(), w, resp, http.StatusOK, cfg.Logger)
 	})
+}
+
+func withEmergency(ctx context.Context, w http.ResponseWriter, cfg Config, g *MCPTTGroup) bool {
+	if cfg.MCPTTState == nil {
+		return true
+	}
+
+	p, err := cfg.MCPTTState.GroupPriority(ctx, g.GroupID)
+	if err != nil {
+		writeError(ctx, w, http.StatusServiceUnavailable, "MCPTT is unavailable", err, cfg.Logger)
+		return false
+	}
+
+	if p.Emergency {
+		g.Emergency, g.EmergencyBy, g.EmergencyUntil = true, p.EmergencyBy, optionalTime(p.Until)
+	}
+
+	return true
 }
 
 func CreateMCPTTGroup(cfg Config) http.Handler {
@@ -190,6 +229,7 @@ func mcpttImplicit(members []MCPTTMember) mcpttsettings.Implicit {
 func mcpttGroupSettings(p MCPTTGroup) (mcpttsettings.Group, string) {
 	g := mcpttsettings.Group{
 		URI: p.GroupID, DisplayName: p.DisplayName, InviteMembers: true, ReleaseOnInitiatorLeave: p.ReleaseOnInitiatorLeave,
+		AllowEmergencyCall: p.AllowEmergencyCall,
 	}
 
 	var problems []string
@@ -220,7 +260,8 @@ func mcpttEntrySettings(m MCPTTMember) mcpttsettings.Entry {
 func mcpttGroupResponse(g mcpttsettings.Group, s mcpttsettings.Settings) MCPTTGroup {
 	resp := MCPTTGroup{
 		GroupID: g.URI, DisplayName: g.DisplayName, HangTimerMS: optionalMilliseconds(g.T4),
-		MaximumDurationMS: milliseconds(g.TNG3), ReleaseOnInitiatorLeave: g.ReleaseOnInitiatorLeave, Members: []MCPTTMember{},
+		MaximumDurationMS: milliseconds(g.TNG3), ReleaseOnInitiatorLeave: g.ReleaseOnInitiatorLeave, AllowEmergencyCall: g.AllowEmergencyCall,
+		Members: []MCPTTMember{},
 	}
 
 	for _, e := range g.List.Entries {

@@ -83,6 +83,8 @@ const (
 	cmdPutCellLocation
 	cmdDeleteCellLocation
 	cmdUpdateSIPMessages
+	cmdPutMCPTTGroupPriority
+	cmdDeleteMCPTTGroupPriority
 )
 
 const entryBatch uint16 = 1

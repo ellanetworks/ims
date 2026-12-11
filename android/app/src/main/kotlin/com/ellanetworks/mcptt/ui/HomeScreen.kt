@@ -77,6 +77,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ellanetworks.mcptt.R
 import com.ellanetworks.mcptt.Status
 import com.ellanetworks.mcptt.call.CallInfo
+import com.ellanetworks.mcptt.call.EmergencyRefusal
 import com.ellanetworks.mcptt.call.groupName
 import com.ellanetworks.mcptt.service.text
 import com.ellanetworks.mcptt.session.Event
@@ -96,16 +97,22 @@ fun HomeScreen(vm: AppViewModel, onSettings: () -> Unit, onDiagnostics: () -> Un
     val calls by vm.calls.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val microphone by vm.microphone.collectAsStateWithLifecycle()
+    val emergencies by vm.emergencies.collectAsStateWithLifecycle()
     val needs = rememberNeeds(vm)
     var lost by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf<Failed?>(null) }
     var picking by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf<EmergencyRefusal?>(null) }
 
     LaunchedEffect(Unit) {
         vm.ended.collect { e ->
             if (e.cause == Event.Cause.ERROR && e.call.state == CallInfo.State.ACTIVE) lost = e.call.group
-            if (e.setupFailed) failed = Failed(e.call.group, e.status, SystemClock.elapsedRealtime())
+            if (e.setupFailed) failed = Failed(e.call.group, e.status, SystemClock.elapsedRealtime(), e.call.emergency)
         }
+    }
+    LaunchedEffect(Unit) {
+        vm.emergencyRefused.collect { refused = it }
     }
 
     val groups = settings?.groups.orEmpty()
@@ -142,6 +149,15 @@ fun HomeScreen(vm: AppViewModel, onSettings: () -> Unit, onDiagnostics: () -> Un
                         n.action,
                     )
                 }
+                refused?.let { r ->
+                    Banner(
+                        r.reason(),
+                        MaterialTheme.colorScheme.errorContainer,
+                        MaterialTheme.colorScheme.onErrorContainer,
+                        stringResource(R.string.dismiss),
+                        onAction = { refused = null },
+                    )
+                }
                 lost?.let { g ->
                     Banner(
                         stringResource(R.string.call_lost, groupName(g)) + "\n" + stringResource(R.string.call_lost_detail),
@@ -159,6 +175,12 @@ fun HomeScreen(vm: AppViewModel, onSettings: () -> Unit, onDiagnostics: () -> Un
                     EmptyState(stringResource(R.string.no_groups), stringResource(R.string.no_groups_detail))
                 } else {
                     GroupHeader(group, groups.size > 1) { picking = true }
+                    val emergency = emergencies.of(group)
+                    if (emergency != null || emergencies.user || call?.emergency == true) {
+                        val inCall = call != null && call.state in listOf(CallInfo.State.ACTIVE, CallInfo.State.HELD)
+                        EmergencyBanner(group, emergency, emergencies.user, inCall, onCancel = { vm.cancelEmergency(group) })
+                    }
+                    EmergencyButton(onClick = { confirming = true })
                 }
                 for (o in others) OtherCall(o) { vm.select(o.group) }
             }
@@ -179,6 +201,17 @@ fun HomeScreen(vm: AppViewModel, onSettings: () -> Unit, onDiagnostics: () -> Un
                 Spacer(Modifier.navigationBarsPadding())
             }
         }
+    }
+
+    if (confirming && group != null) {
+        EmergencyConfirm(
+            group,
+            onConfirm = {
+                confirming = false
+                vm.startEmergency(group)
+            },
+            onDismiss = { confirming = false },
+        )
     }
 
     if (picking && settings != null) {
@@ -352,12 +385,13 @@ internal fun pttOf(registered: Boolean, call: CallInfo?, failed: Failed?): Pair<
     }
 }
 
-internal data class Failed(val group: String, val status: Int, val at: Long)
+internal data class Failed(val group: String, val status: Int, val at: Long, val emergency: Boolean = false)
 
 @Composable
-private fun Failed.reason(): String = when (status) {
-    480 -> stringResource(R.string.call_failed_nobody, groupName(group))
-    403 -> stringResource(R.string.call_failed_forbidden)
+private fun Failed.reason(): String = when {
+    status == 480 -> stringResource(R.string.call_failed_nobody, groupName(group))
+    status == FORBIDDEN && emergency -> stringResource(R.string.emergency_not_allowed)
+    status == FORBIDDEN -> stringResource(R.string.call_failed_forbidden)
     else -> stringResource(R.string.call_failed)
 }
 
@@ -383,7 +417,10 @@ private fun Incoming(vm: AppViewModel, call: CallInfo) {
     ) {
         Column(Modifier.fillMaxWidth().padding(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
             Text(groupName(call.group), style = MaterialTheme.typography.headlineMedium)
-            call.caller?.let { Text(stringResource(R.string.call_incoming, alias(it)), style = MaterialTheme.typography.headlineSmall) }
+            call.caller?.let {
+                val text = if (call.emergency) R.string.call_emergency_incoming else R.string.call_incoming
+                Text(stringResource(text, alias(it)), style = MaterialTheme.typography.headlineSmall)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 OutlinedButton(
                     onClick = { vm.decline(call.id) },

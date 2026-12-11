@@ -419,6 +419,45 @@ func (p *Participating) Terminate(req *sip.Request) Termination {
 	return Termination{Invites: invites, Unconfirmed: true}
 }
 
+// TS 24.379 clause 12.1.2.2
+// TS 24.379 clause 6.3.2.2.11
+func (p *Participating) Notify(req *sip.Request) Termination {
+	snap := p.cfg.Source.Current()
+
+	info, raw, ok := infoOf(req)
+	if !ok {
+		return refused(404)
+	}
+
+	id, okID := uriOf(info.Params.RequestURI)
+	if !okID || p.cfg.Router == nil {
+		return refused(404)
+	}
+
+	now := p.cfg.Clock.Now()
+
+	bs := slices.DeleteFunc(slices.Clone(p.cfg.Bindings.Bindings(id)), func(b registrar.Binding) bool { return !now.Before(b.Expires) })
+	if len(bs) == 0 {
+		return refused(404)
+	}
+
+	slices.SortFunc(bs, func(a, b registrar.Binding) int { return strings.Compare(a.ClientID, b.ClientID) })
+
+	out := sip.NewRequest("MESSAGE", bs[0].IMPU)
+	out.Header.Set("From", req.Header.Get("From"))
+	out.Header.Set("To", sip.Address{URI: bs[0].IMPU}.String())
+	copyFields(out, req, "Accept-Contact", "Reject-Contact")
+	out.Header.Add("P-Asserted-Identity", sip.Address{URI: snap.ParticipatingPSI()}.String())
+	out.SetBodies(sip.NewBodyPart(mcpttinfo.ContentType, raw))
+
+	msgs := p.cfg.Router.Route(out, bs)
+	if len(msgs) == 0 {
+		return refused(404)
+	}
+
+	return Termination{Invites: msgs}
+}
+
 func (p *Participating) affiliated(id, group sip.URI) []registrar.Binding {
 	now := p.cfg.Clock.Now()
 

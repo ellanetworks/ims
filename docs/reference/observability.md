@@ -23,6 +23,7 @@ Ella IMS exposes Prometheus metrics at `GET /api/v1/metrics`.
 | `ellaims_peer_requests_total` | Counter | Requests to the HSS, the policy function, the SMSCs and the MMEs and SMSFs, by interface (`cx`, `rx`, `n5`, `sh`, `s6c`, `sgd`) and result (`success`, `failure`, `error`, `timeout`). |
 | `ellaims_peer_request_duration_seconds` | Histogram | Duration of requests to the HSS, the policy function, the SMSCs and the MMEs and SMSFs, by interface. |
 | `ellaims_ipsmgw_short_messages_total` | Counter | Short messages the IP-SM-GW carried, by direction (`mo`, `mt`), domain (`smsc` for `mo`; `ims`, `mme`, `sgsn`, `smsf_3gpp`, `smsf_non_3gpp`, `none` for `mt`, the last tried) and result (`success`, `failure`). |
+| `ellaims_mcptt_group_emergencies_total` | Counter | MCPTT group emergency state changes on the node, by change (`started`, `cancelled`, `expired`). |
 | `ellaims_trunk_info` | Gauge | 1 per SIP trunk, by trunk ID and name. |
 | `ellaims_trunk_up` | Gauge | 1 if a SIP trunk answers its OPTIONS keepalives, 0 if it is down, by trunk ID. A trunk without keepalives, disabled, or not probed yet, has no series. |
 | `ellaims_trunk_calls_total` | Counter | Calls over a SIP trunk that ended, by the ID of the trunk that gave the final answer, direction (`inbound`, `outbound`) and outcome, as `ellaims_calls_total`. |

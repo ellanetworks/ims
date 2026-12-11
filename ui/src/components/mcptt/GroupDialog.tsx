@@ -52,6 +52,9 @@ export default function GroupDialog({
   const [releaseOnLeave, setReleaseOnLeave] = useState(
     group?.release_on_initiator_leave ?? false,
   );
+  const [emergency, setEmergency] = useState(
+    group?.allow_emergency_call ?? false,
+  );
 
   const mutation = useMutation({
     mutationFn: (g: Group) => (group ? updateGroup(g) : createGroup(g)),
@@ -92,6 +95,7 @@ export default function GroupDialog({
       maximum_duration_ms: Math.round(minutes * 60000),
       hang_timer_ms: defaultHang ? undefined : Math.round(seconds * 1000),
       release_on_initiator_leave: releaseOnLeave,
+      allow_emergency_call: emergency,
       members: group
         ? group.members.map((m) => ({
             mcptt_id: m.mcptt_id,
@@ -207,6 +211,15 @@ export default function GroupDialog({
           />
         }
         label="End the call when the member who started it leaves"
+      />
+      <FormControlLabel
+        control={
+          <Checkbox
+            checked={emergency}
+            onChange={(e) => setEmergency(e.target.checked)}
+          />
+        }
+        label="Emergency calls"
       />
     </EditDialog>
   );

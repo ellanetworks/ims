@@ -42,6 +42,12 @@ func newMCPTTEnv(t *testing.T) *mcpttEnv {
 
 	t.Cleanup(func() { _ = d.Close() })
 
+	for v := d.Schema() + 1; v <= db.SchemaVersion(); v++ {
+		if err := d.Migrate(t.Context(), v); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	l, err := mcptt.NewSettings(t.Context(), d, homeDomain)
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +152,7 @@ func TestProvision(t *testing.T) {
 
 	e.ok(http.StatusOK, "GET", "/api/v1/mcptt/service-configuration", "", &sc)
 
-	if sc != (MCPTTServiceConfiguration{Domain: homeDomain}) {
+	if sc.Domain != homeDomain || sc.TransmitTimeLimitMS != nil || sc.EmergencyGroupTimeLimitMS == nil || *sc.EmergencyGroupTimeLimitMS != 1800000 {
 		t.Errorf("seed service configuration %+v", sc)
 	}
 
@@ -589,4 +595,56 @@ func TestMaxUsersThroughAPI(t *testing.T) {
 	e.live, e.h = l, testHandler(t, Config{MCPTT: l, Logger: slog.New(slog.DiscardHandler)})
 	e.fails(http.StatusConflict, "POST", "/api/v1/mcptt/users", `{"mcptt_id": "sip:dave@mcptt.example.com", "impus": ["tel:+1"]}`,
 		"1001 users: the server serves at most 1000")
+}
+
+func TestProvisionEmergency(t *testing.T) {
+	e := newMCPTTEnv(t)
+	e.provision()
+
+	e.fails(http.StatusBadRequest, "PUT", "/api/v1/mcptt/service-configuration",
+		`{"domain": "mcptt.example.com", "emergency_group_time_limit_ms": 0}`, "emergency_group_time_limit_ms: 0s is not positive")
+
+	var sc MCPTTServiceConfiguration
+
+	e.ok(http.StatusOK, "PUT", "/api/v1/mcptt/service-configuration",
+		`{"domain": "mcptt.example.com", "emergency_group_time_limit_ms": 600000}`, &sc)
+
+	if *sc.EmergencyGroupTimeLimitMS != 600000 {
+		t.Errorf("service configuration %+v", sc)
+	}
+
+	var u MCPTTUser
+
+	e.ok(http.StatusOK, "PUT", "/api/v1/mcptt/users/sip:bob@mcptt.example.com",
+		`{"impus": ["sip:bob@ims.example.com"], "allow_emergency_group_call": true, "allow_cancel_group_emergency": true}`, &u)
+
+	if !u.AllowEmergencyGroupCall || !u.AllowCancelGroupEmergency {
+		t.Errorf("user %+v", u)
+	}
+
+	var g MCPTTGroup
+
+	e.ok(http.StatusOK, "GET", "/api/v1/mcptt/groups/sip:fire@mcptt.example.com", "", &g)
+	g.AllowEmergencyCall = true
+
+	body, err := json.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	e.ok(http.StatusOK, "PUT", "/api/v1/mcptt/groups/sip:fire@mcptt.example.com", string(body), &g)
+
+	if !g.AllowEmergencyCall {
+		t.Errorf("group %+v", g)
+	}
+
+	if tng2 := e.live.Current().EmergencyGroupTimeLimit(); tng2 != 10*time.Minute {
+		t.Errorf("snapshot TNG2 %s", tng2)
+	}
+
+	e.ok(http.StatusOK, "PUT", "/api/v1/mcptt/service-configuration", `{"domain": "mcptt.example.com"}`, &sc)
+
+	if *sc.EmergencyGroupTimeLimitMS != 1800000 || e.live.Current().EmergencyGroupTimeLimit() != 30*time.Minute {
+		t.Errorf("default service configuration %+v", sc)
+	}
 }

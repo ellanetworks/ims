@@ -123,3 +123,49 @@ export function EditTalkTimeDialog({
     </EditDialog>
   );
 }
+
+export function EditEmergencyTimeLimitDialog({
+  config,
+  onClose,
+}: {
+  config: ServiceConfiguration;
+  onClose: () => void;
+}) {
+  const [seconds, setSeconds] = useState(
+    String(config.emergency_group_time_limit_ms / 1000),
+  );
+  const mutation = useUpdate(onClose);
+  const value = /^\d+(\.\d{1,3})?$/.test(seconds.trim())
+    ? Math.round(Number(seconds) * 1000)
+    : NaN;
+  const error = value > 0 ? undefined : "A positive number of seconds";
+
+  return (
+    <EditDialog
+      title="Edit Emergency Time Limit"
+      valid={error === undefined}
+      pending={mutation.isPending}
+      error={mutation.error}
+      onSubmit={() =>
+        mutation.mutate({ ...config, emergency_group_time_limit_ms: value })
+      }
+      onClose={onClose}
+    >
+      <TextField
+        label="Emergency Time Limit"
+        value={seconds}
+        onChange={(e) => setSeconds(e.target.value)}
+        error={error !== undefined}
+        helperText={
+          error ??
+          "How long a group stays in emergency unless cancelled. 30 min by default."
+        }
+        slotProps={{
+          input: {
+            endAdornment: <InputAdornment position="end">s</InputAdornment>,
+          },
+        }}
+      />
+    </EditDialog>
+  );
+}

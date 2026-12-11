@@ -30,10 +30,20 @@ This path returns the list of groups, in the order they were created in.
 | `hang_timer_ms`                  | int     | How long a call lasts without anyone talking, T4 (TS 24.380 Table 11.1.3-1). `0` releases the call as soon as the floor is idle. Absent if not set, in which case it is 30 s. |
 | `maximum_duration_ms`            | int     | How long a call lasts at most, TNG3 (TS 24.379 §6.3.3.5). |
 | `release_on_initiator_leave`     | boolean | Whether a call ends when the member that started it leaves (TS 24.379 §6.3.8.1). |
+| `allow_emergency_call`           | boolean | Whether emergency calls are allowed on the group. |
 | `members`                        | array   | Members of the group. |
 | `members[].mcptt_id`             | string  | MCPTT ID of the member. |
 | `members[].recvonly`             | boolean | Whether the member may listen but not talk. |
 | `members[].implicit_affiliation` | boolean | Whether the group is one of the member's `implicit_affiliations`. |
+| `emergency`                      | boolean | Whether the group is in emergency. |
+| `emergency_by`                   | array   | MCPTT IDs of the users who started the emergency. Absent if not in emergency. |
+| `emergency_until`                | string  | When the emergency ends unless cancelled, TNG2 (RFC 3339). Absent if not in emergency. |
+
+### Response Codes
+
+| Code  | Description |
+| ----- | ----------- |
+| `503` | The MCPTT AS is restarting or busy. |
 
 ### Sample Response
 
@@ -46,13 +56,15 @@ This path returns the list of groups, in the order they were created in.
                 "display_name": "Fire",
                 "maximum_duration_ms": 300000,
                 "release_on_initiator_leave": false,
+                "allow_emergency_call": false,
                 "members": [
                     {
                         "mcptt_id": "sip:alice@mcptt.example.com",
                         "recvonly": false,
                         "implicit_affiliation": true
                     }
-                ]
+                ],
+                "emergency": false
             },
             {
                 "group_id": "sip:police@mcptt.example.com",
@@ -60,6 +72,7 @@ This path returns the list of groups, in the order they were created in.
                 "hang_timer_ms": 10000,
                 "maximum_duration_ms": 600000,
                 "release_on_initiator_leave": true,
+                "allow_emergency_call": true,
                 "members": [
                     {
                         "mcptt_id": "sip:bob@mcptt.example.com",
@@ -71,7 +84,10 @@ This path returns the list of groups, in the order they were created in.
                         "recvonly": false,
                         "implicit_affiliation": true
                     }
-                ]
+                ],
+                "emergency": true,
+                "emergency_by": ["sip:bob@mcptt.example.com"],
+                "emergency_until": "2026-10-26T19:15:10.402Z"
             }
         ],
         "page": 1,
@@ -100,6 +116,7 @@ This path returns the details of a specific group.
 | Code  | Description |
 | ----- | ----------- |
 | `404` | No group has this group ID. |
+| `503` | The MCPTT AS is restarting or busy. |
 
 ### Sample Response
 
@@ -111,6 +128,7 @@ This path returns the details of a specific group.
         "hang_timer_ms": 10000,
         "maximum_duration_ms": 600000,
         "release_on_initiator_leave": true,
+        "allow_emergency_call": true,
         "members": [
             {
                 "mcptt_id": "sip:bob@mcptt.example.com",
@@ -122,7 +140,10 @@ This path returns the details of a specific group.
                 "recvonly": false,
                 "implicit_affiliation": true
             }
-        ]
+        ],
+        "emergency": true,
+        "emergency_by": ["sip:bob@mcptt.example.com"],
+        "emergency_until": "2026-10-26T19:15:10.402Z"
     }
 }
 ```
@@ -144,6 +165,7 @@ This path creates a group.
 | `hang_timer_ms`                  | int     | No       | |
 | `maximum_duration_ms`            | int     | Yes      | At least 1. |
 | `release_on_initiator_leave`     | boolean | No       | Default `false`. |
+| `allow_emergency_call`           | boolean | No       | Default `false`. |
 | `members`                        | array   | No       | |
 | `members[].mcptt_id`             | string  | Yes      | MCPTT ID of a user. |
 | `members[].recvonly`             | boolean | No       | Default `false`. |

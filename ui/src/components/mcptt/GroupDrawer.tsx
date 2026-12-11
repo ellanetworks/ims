@@ -38,6 +38,7 @@ import {
   type MCPTTUser,
   putMember,
 } from "@/queries/mcptt";
+import { formatTimestamp } from "@/utils/dates";
 import {
   formatDuration,
   formatElapsed,
@@ -197,6 +198,7 @@ function GroupDetail({
       "Initiator Leaves",
       group.release_on_initiator_leave ? "The call ends" : "The call goes on",
     ],
+    ["Emergency Calls", group.allow_emergency_call ? "Allowed" : "Not allowed"],
   ];
 
   return (
@@ -218,6 +220,15 @@ function GroupDetail({
         </IconButton>
       </Stack>
       <Divider />
+      {group.emergency && (
+        <Alert severity="error">
+          {group.emergency_by?.length
+            ? `Emergency started by ${group.emergency_by.map(nameOf).join(", ")}.`
+            : "Emergency in progress."}
+          {group.emergency_until &&
+            ` Ends by ${formatTimestamp(group.emergency_until)}.`}
+        </Alert>
+      )}
       {call && (
         <Alert severity="success" icon={<MicIcon />}>
           {call.talker

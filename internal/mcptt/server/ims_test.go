@@ -615,6 +615,8 @@ func (w *imsWorld) user(name string, i int, alias string, kamailio bool) {
 
 			return u.OnInvite(r)
 		},
+		OnRequest: func(_ context.Context, r *ua.Request) { u.OnRequest(r) },
+		Allow:     append(slices.Clone(ua.Methods), "INFO", "MESSAGE"),
 	})
 	if err != nil {
 		t.Fatal(err)

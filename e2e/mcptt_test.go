@@ -4,8 +4,10 @@ package e2e
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -15,13 +17,16 @@ import (
 	"testing"
 	"time"
 
+	mcpttsettings "github.com/ellanetworks/ims/internal/mcptt/settings"
 	"github.com/ellanetworks/ims/mcptt/client"
 	"github.com/ellanetworks/ims/mcptt/client/clienttest"
 	"github.com/ellanetworks/ims/mcptt/controlchannel"
 	"github.com/ellanetworks/ims/mcptt/floor"
+	"github.com/ellanetworks/ims/mcptt/floorctl"
 	"github.com/ellanetworks/ims/mcptt/identity"
 	"github.com/ellanetworks/ims/mcptt/media"
 	"github.com/ellanetworks/ims/sip"
+	"github.com/ellanetworks/ims/sip/mcpttinfo"
 	"github.com/ellanetworks/ims/sip/sdp"
 	"github.com/ellanetworks/ims/sip/ua"
 	"github.com/ellanetworks/ims/testue"
@@ -71,7 +76,7 @@ const mcpttService = "mcptt"
 
 // TS 24.379 clause 7.2.1
 // TS 24.379 clause 10.1.1.2.1.1
-func service(c *atomic.Pointer[client.Client]) imsue.Service {
+func service(c *atomic.Pointer[client.Client], in *inbound) imsue.Service {
 	var features sip.FeatureSet
 
 	icsiRef := sip.NewFeature(identity.ICSITag).Tag
@@ -94,7 +99,7 @@ func service(c *atomic.Pointer[client.Client]) imsue.Service {
 		ICSI:          identity.ICSI,
 		Features:      features,
 		AcceptContact: prefs,
-		Allow:         []string{"INVITE", "UPDATE", "PRACK"},
+		Allow:         []string{"INVITE", "UPDATE", "PRACK", "INFO", "MESSAGE"},
 		Match: func(req *sip.Request) bool {
 			part, ok, err := req.Content().Find("application/sdp")
 			if err != nil || !ok {
@@ -114,15 +119,38 @@ func service(c *atomic.Pointer[client.Client]) imsue.Service {
 		},
 		Disabled: true,
 		OnInvite: func(r *ua.Request) ua.Handler {
+			cl := c.Load()
+			if cl == nil {
+				_ = r.Reject(480)
+				return ua.Handler{}
+			}
+
+			select {
+			case in.invites <- r.Message().Clone():
+			default:
+			}
+
+			if code := in.reject.Load(); code != 0 {
+				_ = r.Reject(int(code))
+				return ua.Handler{}
+			}
+
+			return cl.OnInvite(r)
+		},
+		OnRequest: func(r *ua.Request) {
 			if cl := c.Load(); cl != nil {
-				return cl.OnInvite(r)
+				cl.OnRequest(r)
+				return
 			}
 
 			_ = r.Reject(480)
-
-			return ua.Handler{}
 		},
 	}
+}
+
+type inbound struct {
+	invites chan *sip.Request
+	reject  atomic.Int32
 }
 
 type nsNetwork struct{ ns *netns }
@@ -147,6 +175,7 @@ type user struct {
 	client string
 	ue     *mcUE
 	events chan client.Event
+	in     *inbound
 }
 
 var floorTimers = floor.ParticipantTimers{T100: time.Second, T101: time.Second}
@@ -162,8 +191,9 @@ func newUser(t *testing.T, name string, i int) *user {
 	u := &user{
 		name: name, id: "sip:" + name + "@" + domain, sub: i,
 		client: fmt.Sprintf("urn:uuid:00000000-0000-1000-8000-%012d", i+1), events: make(chan client.Event, 1024),
+		in: &inbound{invites: make(chan *sip.Request, 64)},
 	}
-	u.ue = newMCUE(t, i, service(&c))
+	u.ue = newMCUE(t, i, service(&c, u.in))
 	register(t, u.ue.UE)
 
 	impu, err := sip.ParseURI(u.ue.State().DefaultIMPU)
@@ -447,7 +477,15 @@ func call(t *testing.T, group string, a, b, c *user) (ca, cb, cc *client.Call) {
 func callOf(t *testing.T, group string, a *user, members ...*user) []*client.Call {
 	t.Helper()
 
-	ca, err := a.Call(context.Background(), mustURI(t, group))
+	calls, _ := callWith(t, group, nil, a, members...)
+
+	return calls
+}
+
+func callWith(t *testing.T, group string, opts []client.CallOption, a *user, members ...*user) ([]*client.Call, *sip.Response) {
+	t.Helper()
+
+	ca, err := a.Call(context.Background(), mustURI(t, group), opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +501,9 @@ func callOf(t *testing.T, group string, a *user, members ...*user) []*client.Cal
 	})
 
 	es := a.expectOr(t, "failed", "established")
-	if e := event(es, client.EventEstablished); e == nil || e.Response == nil || e.Response.StatusCode != 200 {
+
+	e := event(es, client.EventEstablished)
+	if e == nil || e.Response == nil || e.Response.StatusCode != 200 {
 		t.Fatalf("%s: 200 %+v", a.name, e)
 	}
 
@@ -477,7 +517,7 @@ func callOf(t *testing.T, group string, a *user, members ...*user) []*client.Cal
 		}
 	}
 
-	return calls
+	return calls, e.Response
 }
 
 func warned(res *sip.Response, text string) bool {
@@ -755,4 +795,369 @@ func TestMCPTTCallQoSFlows(t *testing.T) {
 	}
 
 	waitQoSFlows(t, core, before)
+}
+
+var emergency = []client.CallOption{client.Emergency()}
+
+type mcpttGroup struct {
+	Emergency      bool     `json:"emergency"`
+	EmergencyBy    []string `json:"emergency_by"`
+	EmergencyUntil string   `json:"emergency_until"`
+}
+
+func groupPath(group string) string {
+	return "/api/v1/mcptt/groups/" + url.PathEscape(group)
+}
+
+// TS 24.379 clause G.2
+func wantGroupEmergency(t *testing.T, core *netns, on bool, by string) {
+	t.Helper()
+
+	poll(t, core, groupPath(police), func(g mcpttGroup) bool {
+		if !on {
+			return !g.Emergency && len(g.EmergencyBy) == 0 && g.EmergencyUntil == ""
+		}
+
+		_, err := time.Parse(time.RFC3339, g.EmergencyUntil)
+
+		return g.Emergency && slices.Equal(g.EmergencyBy, []string{by}) && err == nil
+	})
+}
+
+type mcpttCall struct {
+	GroupID     string   `json:"group_id"`
+	Emergency   bool     `json:"emergency"`
+	EmergencyBy []string `json:"emergency_by"`
+}
+
+// TS 24.379 clause 10.1.1.4.7
+func clearEmergency(t *testing.T, core *netns, u *user) {
+	t.Helper()
+
+	t.Cleanup(func() {
+		status, body := httpGet(t, core, imsAPI, groupPath(police), os.Getenv("E2E_IMS_TOKEN"))
+		if status != http.StatusOK || !apiResult[mcpttGroup](t, groupPath(police), body).Emergency {
+			return
+		}
+
+		var (
+			c   *client.Call
+			err error
+		)
+
+		for deadline := time.Now().Add(wait); ; time.Sleep(200 * time.Millisecond) {
+			c, err = u.Call(context.Background(), mustURI(t, police))
+			if !errors.Is(err, client.ErrInCall) || time.Now().After(deadline) {
+				break
+			}
+		}
+
+		if err != nil {
+			t.Errorf("%s: call to cancel the emergency: %v", u.name, err)
+			return
+		}
+
+		u.expectOr(t, "failed", "established")
+		setEmergency(t, u, c, false)
+		c.Leave(context.Background())
+		u.expect(t, "ended")
+		wantGroupEmergency(t, core, false, "")
+	})
+}
+
+func reinvite(t *testing.T, u *user, c *client.Call, on bool) *sip.Response {
+	t.Helper()
+
+	done := make(chan *sip.Response, 1)
+
+	c.SetEmergency(context.Background(), on, func(r *sip.Response, err error) {
+		if err != nil {
+			t.Errorf("%s: re-INVITE: %v", u.name, err)
+		}
+
+		done <- r
+	})
+
+	select {
+	case r := <-done:
+		if r == nil {
+			t.Fatalf("%s: re-INVITE failed", u.name)
+		}
+
+		return r
+	case <-time.After(wait):
+		t.Fatalf("%s: re-INVITE unanswered", u.name)
+	}
+
+	return nil
+}
+
+// TS 24.379 clause 10.1.1.2.1.3
+// TS 24.379 clause 10.1.1.2.1.4
+func setEmergency(t *testing.T, u *user, c *client.Call, on bool) {
+	t.Helper()
+
+	rp := mcpttsettings.NormalResourcePriority
+	if on {
+		rp = mcpttsettings.EmergencyResourcePriority
+	}
+
+	res := reinvite(t, u, c, on)
+	if res.StatusCode != 200 || res.Header.Get("Resource-Priority") != rp.String() {
+		t.Fatalf("%s: emergency %v answered %d, Resource-Priority %q", u.name, on, res.StatusCode, res.Header.Get("Resource-Priority"))
+	}
+}
+
+func (u *user) expectWhere(t *testing.T, want string, match func(client.Event) bool) client.Event {
+	t.Helper()
+
+	var got []client.Event
+
+	deadline := time.After(wait)
+
+	for {
+		select {
+		case e := <-u.events:
+			got = append(got, e)
+
+			if kind(e) == want && match(e) {
+				return e
+			}
+		case <-deadline:
+			t.Fatalf("%s: events %v, want a matching %s", u.name, kinds(got), want)
+		}
+	}
+}
+
+func (u *user) info(t *testing.T, method string) *mcpttinfo.Params {
+	t.Helper()
+
+	e := u.expectWhere(t, "info", func(e client.Event) bool { return e.Method == method && e.Info != nil })
+
+	return e.Info
+}
+
+// TS 24.379 clause 10.1.1.2.1.6
+func wantReinvited(t *testing.T, u *user, on bool) {
+	t.Helper()
+
+	if p := u.info(t, "INVITE"); flag(p.EmergencyInd) != strconv.FormatBool(on) {
+		t.Errorf("%s: re-INVITE emergency-ind %s, want %v", u.name, flag(p.EmergencyInd), on)
+	}
+}
+
+func (u *user) invited(t *testing.T) *sip.Request {
+	t.Helper()
+
+	select {
+	case r := <-u.in.invites:
+		return r
+	case <-time.After(wait):
+		t.Fatalf("%s: no INVITE", u.name)
+	}
+
+	return nil
+}
+
+func paramsOf(t *testing.T, m sip.Message) *mcpttinfo.Params {
+	t.Helper()
+
+	part, ok, err := m.Env().Content().Find(mcpttinfo.ContentType)
+	if !ok || err != nil {
+		t.Fatalf("no mcptt-info in:\n%s", m)
+	}
+
+	info, err := mcpttinfo.Decode(part.Body)
+	if err != nil || info.Params == nil {
+		t.Fatalf("mcptt-info: %v", err)
+	}
+
+	return info.Params
+}
+
+func flag(c *mcpttinfo.Content) string {
+	if c == nil {
+		return "absent"
+	}
+
+	if v, ok := c.Bool(); ok && v {
+		return "true"
+	}
+
+	return "false"
+}
+
+func uriOf(c *mcpttinfo.Content) string {
+	if c == nil {
+		return ""
+	}
+
+	u, _ := c.URI()
+
+	return u
+}
+
+// TS 24.379 clause 10.1.1.4.2
+// TS 24.379 clause 6.3.3.1.7
+// TS 24.379 clause 10.1.1.2.1.2
+// TS 23.379 clause 5.7.3
+func TestEmergencyGroupCall(t *testing.T) {
+	core := enter(t, pidOf(t, "E2E_OPEN5GS_PID"))
+	alice, bob, carol := users(t)
+	clearEmergency(t, core, alice)
+
+	fiveG := os.Getenv("E2E_RAT") == "5g"
+
+	var before int
+	if fiveG {
+		before = qosFlows(t, core)
+	}
+
+	calls, res := callWith(t, police, emergency, alice, bob, carol)
+	if got := res.Header.Get("Resource-Priority"); got != mcpttsettings.EmergencyResourcePriority.String() {
+		t.Errorf("alice's 200 Resource-Priority %q, want %q", got, mcpttsettings.EmergencyResourcePriority)
+	}
+
+	for _, u := range []*user{bob, carol} {
+		req := u.invited(t)
+		p := paramsOf(t, req)
+
+		if got := req.Header.Get("Resource-Priority"); got != mcpttsettings.EmergencyResourcePriority.String() {
+			t.Errorf("%s: INVITE Resource-Priority %q, want %q", u.name, got, mcpttsettings.EmergencyResourcePriority)
+		}
+
+		if flag(p.EmergencyInd) != "true" || flag(p.AlertInd) != "false" || uriOf(p.CallingUserID) != alice.id {
+			t.Errorf("%s: INVITE emergency-ind %s, alert-ind %s, calling user %s", u.name, flag(p.EmergencyInd),
+				flag(p.AlertInd), uriOf(p.CallingUserID))
+		}
+	}
+
+	wantGroupEmergency(t, core, true, alice.id)
+
+	if fiveG {
+		waitQoSFlows(t, core, before+3*2)
+
+		qis := fiveQIs(t, core)
+		for i, u := range []*user{alice, bob, carol} {
+			if got := qis["imsi-"+subscribers[i].imsi]; !slices.Contains(got, 65) || !slices.Contains(got, 69) {
+				t.Errorf("5QIs of %s's QoS flows %v, want 65 and 69 among them", u.name, got)
+			}
+		}
+	}
+
+	calls[0].Leave(context.Background())
+
+	for _, u := range []*user{alice, bob, carol} {
+		u.expect(t, "ended")
+	}
+
+	if fiveG {
+		waitQoSFlows(t, core, before)
+	}
+}
+
+// TS 24.379 clause 10.1.1.4.7
+// TS 24.379 clause 6.3.3.1.6
+// TS 24.380 clause 6.3.4.4.7
+// TS 24.380 clause 8.2.3.15
+func TestEmergencyUpgrade(t *testing.T) {
+	core := enter(t, pidOf(t, "E2E_OPEN5GS_PID"))
+	alice, bob, carol := users(t)
+	clearEmergency(t, core, alice)
+
+	ca, cb, _ := call(t, police, alice, bob, carol)
+
+	cb.PressPTT()
+	bob.expect(t, "floor:granted")
+	alice.expect(t, "floor:taken")
+	carol.expect(t, "floor:taken")
+
+	setEmergency(t, alice, ca, true)
+
+	for _, u := range []*user{bob, carol} {
+		wantReinvited(t, u, true)
+	}
+
+	wantGroupEmergency(t, core, true, alice.id)
+
+	ca.PressPTT()
+
+	revoked := bob.expectWhere(t, "floor:revoked", func(client.Event) bool { return true })
+	if revoked.Floor.Cause != floorctl.RevokePreempted {
+		t.Errorf("bob revoked with cause %d, want %d", revoked.Floor.Cause, floorctl.RevokePreempted)
+	}
+
+	cb.ReleasePTT()
+	alice.expect(t, "floor:granted")
+
+	for _, u := range []*user{bob, carol} {
+		u.expectWhere(t, "floor:taken", func(e client.Event) bool {
+			return e.Floor.Party == alice.id && e.Floor.Indicator&floorctl.IndicatorEmergency != 0
+		})
+	}
+
+	ca.ReleasePTT()
+}
+
+// TS 24.379 clause 10.1.1.4.7
+// TS 24.379 clause 6.3.3.1.10
+// TS 24.379 clause 6.3.3.1.13.4
+func TestEmergencyCancel(t *testing.T) {
+	core := enter(t, pidOf(t, "E2E_OPEN5GS_PID"))
+	alice, bob, carol := users(t)
+	clearEmergency(t, core, alice)
+
+	calls, _ := callWith(t, police, emergency, alice, bob, carol)
+	wantGroupEmergency(t, core, true, alice.id)
+
+	if res := reinvite(t, bob, calls[1], false); res.StatusCode != 403 || flag(paramsOf(t, res).EmergencyInd) != "true" {
+		t.Fatalf("bob's cancel answered %d", res.StatusCode)
+	}
+
+	wantGroupEmergency(t, core, true, alice.id)
+
+	setEmergency(t, alice, calls[0], false)
+
+	for _, u := range []*user{bob, carol} {
+		wantReinvited(t, u, false)
+	}
+
+	wantGroupEmergency(t, core, false, "")
+
+	poll(t, core, "/api/v1/mcptt/calls", func(p page[mcpttCall]) bool {
+		return slices.ContainsFunc(p.Items, func(c mcpttCall) bool {
+			return c.GroupID == police && !c.Emergency && len(c.EmergencyBy) == 0
+		})
+	})
+}
+
+// TS 24.379 clause 6.3.3.1.11
+// TS 24.379 clause 12.1.1.3
+func TestEmergencyNotifiesAffiliated(t *testing.T) {
+	core := enter(t, pidOf(t, "E2E_OPEN5GS_PID"))
+	alice, bob, carol := users(t)
+	clearEmergency(t, core, alice)
+
+	carol.in.reject.Store(486)
+
+	ca, err := alice.Call(context.Background(), mustURI(t, police))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { ca.Leave(context.Background()) })
+
+	alice.expectOr(t, "failed", "established")
+	bob.expect(t, "incoming", "established")
+	carol.invited(t)
+	carol.expectNot(t, "incoming")
+	carol.in.reject.Store(0)
+
+	setEmergency(t, alice, ca, true)
+
+	p := carol.info(t, "MESSAGE")
+	if uriOf(p.CallingGroupID) != police || uriOf(p.CallingUserID) != alice.id || flag(p.EmergencyInd) != "true" {
+		t.Errorf("carol's MESSAGE group %s, user %s, emergency-ind %s", uriOf(p.CallingGroupID), uriOf(p.CallingUserID),
+			flag(p.EmergencyInd))
+	}
 }

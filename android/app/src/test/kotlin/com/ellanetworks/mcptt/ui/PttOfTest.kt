@@ -50,6 +50,7 @@ class PttOfTest {
     fun failedPressIsBusyWithItsReason() {
         assertEquals(PttState.BUSY to "Nobody else in fire", shown(failed = Failed(GROUP, 480, now)))
         assertEquals(PttState.BUSY to "Not allowed to call", shown(failed = Failed(GROUP, 403, now)))
+        assertEquals(PttState.BUSY to "Emergency not allowed", shown(failed = Failed(GROUP, 403, now, emergency = true)))
         assertEquals(PttState.BUSY to "Call failed", shown(failed = Failed(GROUP, 500, now)))
     }
 

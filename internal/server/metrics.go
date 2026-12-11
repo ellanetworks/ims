@@ -21,6 +21,7 @@ import (
 	"github.com/ellanetworks/ims/internal/db"
 	"github.com/ellanetworks/ims/internal/ibcf"
 	"github.com/ellanetworks/ims/internal/ipsmgw"
+	"github.com/ellanetworks/ims/internal/mcptt/controlling"
 	"github.com/ellanetworks/ims/internal/regmetrics"
 	"github.com/ellanetworks/ims/internal/settings"
 	"github.com/ellanetworks/ims/internal/trgw"
@@ -69,6 +70,7 @@ type metrics struct {
 	ibcf         *ibcf.Metrics
 	trunks       *trunkmon.Metrics
 	trunkMedia   *trgw.Metrics
+	mcptt        *controlling.Metrics
 	readiness    *readinessMetrics
 }
 
@@ -83,6 +85,7 @@ func newMetrics(database *db.DB, node *cluster.Node, records *callrecords.Record
 		ibcf:          ibcf.NewMetrics(),
 		trunks:        trunkmon.NewMetrics(),
 		trunkMedia:    trgw.NewMetrics(),
+		mcptt:         controlling.NewMetrics(),
 		readiness:     newReadinessMetrics(),
 		sipResponses: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "ellaims_sip_responses_total",
@@ -162,6 +165,7 @@ func newMetrics(database *db.DB, node *cluster.Node, records *callrecords.Record
 	m.registry.MustRegister(m.ibcf.Collectors()...)
 	m.registry.MustRegister(m.trunks.Collectors()...)
 	m.registry.MustRegister(m.trunkMedia.Collectors()...)
+	m.registry.MustRegister(m.mcptt.Collectors()...)
 	m.registry.MustRegister(m.readiness.collectors()...)
 
 	return m, nil

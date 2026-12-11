@@ -31,14 +31,14 @@ call PUT /service-configuration "{\"domain\": \"$domain\", \"transmit_time_limit
 
 # user puts the user of the name and alias, at the IMPU of the number.
 user() {
-	local name=$1 alias=$2 number=$3
-	local body="{\"mcptt_id\": \"sip:$name@$domain\", \"alias\": \"$alias\", \"impus\": [\"$(impu "$number")\"]}"
+	local name=$1 alias=$2 number=$3 extra=${4:-}
+	local body="{\"mcptt_id\": \"sip:$name@$domain\", \"alias\": \"$alias\", \"impus\": [\"$(impu "$number")\"]${extra:+, $extra}}"
 	create users "sip:$name@$domain" "$body"
 	call PUT "/users/sip:$name@$domain" "$body"
 }
 
-user alice Alice 15550000001
-user bob Bob 15550000002
+user alice Alice 15550000001 '"allow_emergency_group_call": true, "allow_cancel_group_emergency": true'
+user bob Bob 15550000002 '"allow_emergency_group_call": true'
 user carol Carol 15550000003
 
 # group puts the group of the name and display name, of TNG3 (maximum_duration_ms), the members, each of
@@ -58,7 +58,7 @@ group() {
 # Released when one participant is left (TS 24.379 §6.3.8.1 2).
 group fire Fire 600000 true "alice bob carol"
 # Released when its initiator leaves (TS 24.379 §6.3.8.1 3).
-group police Police 600000 true "alice bob carol" '"release_on_initiator_leave": true'
+group police Police 600000 true "alice bob carol" '"release_on_initiator_leave": true, "allow_emergency_call": true'
 # Of no implicit affiliation: carol, a member affiliated to it by no one, gets a 403 for her calls (TS 24.379
 # §10.1.1.4.2 step 14 a); alice affiliates to it explicitly in TestRegisterAffiliate.
 group rescue Rescue 600000 false "alice carol"

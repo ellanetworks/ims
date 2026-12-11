@@ -189,3 +189,54 @@ func TestMCPTTSweepReleasesCallsOfLostNodes(t *testing.T) {
 		t.Fatalf("calls after a sweep %+v", calls)
 	}
 }
+
+// TS 24.379 clause 6.3.3.1.16
+func TestMCPTTSweepExpiresOrphanPriorities(t *testing.T) {
+	n := startNode(t, clusterConfig(t, "ims-a"))
+	n.waitStarted(t)
+
+	ctx := t.Context()
+	d := n.srv.database
+	now := time.Now()
+
+	for _, p := range []db.MCPTTGroupPriority{
+		{Group: "sip:fire@mcptt.example.com", NodeID: "lost", StartedAt: now.Add(-time.Hour), ExpiresAt: now.Add(-time.Minute)},
+		{Group: "sip:police@mcptt.example.com", NodeID: "lost", StartedAt: now, ExpiresAt: now.Add(time.Hour)},
+	} {
+		if err := d.PutMCPTTGroupPriority(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var expired []string
+
+	w := mcpttSweep{
+		database: d, node: n.srv.node, after: time.Second, logger: slog.New(slog.DiscardHandler),
+		expire: func(group sip.URI, until time.Time) {
+			if !until.Equal(now.Add(-time.Minute)) {
+				t.Errorf("until %s", until)
+			}
+
+			expired = append(expired, group.String())
+		},
+	}
+
+	eventuallyFor(t, "the overdue emergency to expire", func() bool {
+		expired = nil
+		w.sweepPriorities(ctx)
+
+		return len(expired) > 0
+	})
+
+	if len(expired) != 1 || expired[0] != "sip:fire@mcptt.example.com" {
+		t.Fatalf("expired %v", expired)
+	}
+
+	expired = nil
+	w.after = time.Hour
+	w.sweepPriorities(ctx)
+
+	if len(expired) != 0 {
+		t.Fatalf("expired within the grace %v", expired)
+	}
+}

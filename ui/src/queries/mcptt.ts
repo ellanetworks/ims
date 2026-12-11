@@ -23,6 +23,7 @@ export const getMCPTTStatus = async (): Promise<MCPTTStatus | null> => {
 export interface ServiceConfiguration {
   domain: string;
   transmit_time_limit_ms?: number;
+  emergency_group_time_limit_ms: number;
 }
 
 export interface MCPTTUser {
@@ -30,6 +31,8 @@ export interface MCPTTUser {
   alias: string;
   impus: string[];
   implicit_affiliations: string[];
+  allow_emergency_group_call: boolean;
+  allow_cancel_group_emergency: boolean;
 }
 
 export interface Member {
@@ -44,7 +47,11 @@ export interface Group {
   hang_timer_ms?: number;
   maximum_duration_ms: number;
   release_on_initiator_leave: boolean;
+  allow_emergency_call: boolean;
   members: Member[];
+  emergency?: boolean;
+  emergency_by?: string[];
+  emergency_until?: string;
 }
 
 export interface ClientRegistration {
@@ -84,6 +91,8 @@ export interface GroupCall {
   ends_at: string | null;
   talker: { mcptt_id: string; since: string } | null;
   participants: Participant[];
+  emergency: boolean;
+  emergency_by: string[];
 }
 
 const MAX_PER_PAGE = 100;

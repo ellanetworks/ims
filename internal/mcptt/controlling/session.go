@@ -55,6 +55,7 @@ type session struct {
 	answered bool
 	created  time.Time
 	started  time.Time
+	ends     time.Time
 	tng3     *ua.Timer
 	released bool
 }
@@ -100,6 +101,7 @@ type member struct {
 	offered     controlchannel.Params
 	offerParams controlchannel.Params
 	answerSDP   []byte
+	pendingInfo *mcpttinfo.Params
 }
 
 type state int
@@ -176,28 +178,81 @@ func (c *Controlling) Group(ctx context.Context, o *participating.Origination) {
 		return
 	}
 
-	now := c.now()
+	if !valid(info.Params) {
+		refuse(403, identity.WarnInvalidCombination, "")
+		return
+	}
 
-	if !c.cfg.Affiliations.Affiliated(now, gid, caller, client) {
+	refuseWith := func(body sip.BodyPart, reason string) {
+		log.InfoContext(ctx, "group call refused", slog.Int("code", 403), slog.String("reason", reason),
+			slog.String("caller", caller.String()))
+
+		_ = r.Respond(o.Reply(ua.Reply{Code: 403, Bodies: []sip.BodyPart{body}}))
+	}
+
+	c.loadPriority(ctx, gid, grp)
+
+	in := indicatorsOf(info.Params)
+	emergencyCall := is(in.emergency, true)
+
+	switch {
+	case emergencyCall && !authorisedEmergency(snap, g, caller):
+		refuseWith(emergencyRefusal(), "emergency call not authorised")
+		return
+	case is(in.peril, true):
+		refuseWith(perilRefusal(), "imminent peril call not authorised")
+		return
+	case claimsEmergency(req) && in.emergency == nil && !grp.em.on:
+		refuse(403, "", "emergency Resource-Priority without an emergency call")
+		return
+	}
+
+	now := c.now()
+	affiliated := c.cfg.Affiliations.Affiliated(now, gid, caller, client)
+
+	if !affiliated && (!emergencyCall || client == "" || !c.cfg.Affiliations.Eligible(gid, caller)) {
 		refuse(403, identity.WarnNotAffiliated, "")
 		return
+	}
+
+	affiliate := func() bool {
+		if affiliated {
+			return true
+		}
+
+		c.cfg.Affiliations.ImplicitAffiliate(now, gid, caller, client)
+
+		if !c.cfg.Affiliations.Affiliated(now, gid, caller, client) {
+			refuse(403, identity.WarnNotAffiliated, "implicit affiliation failed")
+			return false
+		}
+
+		log.InfoContext(ctx, "user implicitly affiliated for an emergency call", slog.String("caller", caller.String()))
+
+		return true
 	}
 
 	entry := g.Entry(caller)
 
 	if s := grp.sess; s != nil {
-		if entry == nil {
+		switch {
+		case entry == nil:
 			refuse(403, identity.WarnNotAuthorisedToJoin, "")
-			return
+		case s.full():
+			refuse(486, identity.WarnTooManyParticipants, "")
+		case affiliate():
+			s.join(ctx, o, entry, offer, in)
 		}
-
-		s.join(ctx, o, entry, offer)
 
 		return
 	}
 
 	if entry == nil {
 		refuse(403, identity.WarnNotAuthorisedToInitiate, "")
+		return
+	}
+
+	if !affiliate() {
 		return
 	}
 
@@ -223,6 +278,21 @@ func (c *Controlling) Group(ctx context.Context, o *participating.Origination) {
 
 		return
 	}
+
+	if emergencyCall {
+		grp.cause = trace.SpanContextFromContext(ctx)
+
+		if grp.em.on {
+			grp.em.cache(caller)
+			c.savePriority(ctx, gid, &grp.em)
+		} else {
+			c.setEmergency(ctx, gid, grp, caller)
+		}
+
+		s.prioritised()
+	}
+
+	s.origin.pendingInfo = infoAfter(in)
 
 	if slices.ContainsFunc(invitees, func(m *member) bool { return m.required }) {
 		s.setup.ack = ackWaiting
@@ -269,16 +339,36 @@ func (s *session) start(ctx context.Context, entry *settings.Entry, offer *sdp.S
 	s.grp.sess = s
 	s.log = s.log.With(slog.String("session", s.id.String()))
 
-	if s.g.TNG3 > 0 {
-		s.tng3 = s.grp.st.AfterFunc(s.g.TNG3, func() {
-			ctx, span := s.detach("group call maximum duration")
-			defer span.End()
-
-			s.release(ctx, "maximum duration", ua.Reply{})
-		})
+	if e := &s.grp.em; e.on {
+		s.fs.SetEmergency(true)
+		s.ends = e.until
+	} else {
+		s.startTNG3()
 	}
 
 	return nil
+}
+
+// TS 24.379 clause 6.3.3.5
+// TS 24.379 clause 6.3.3.5.2
+func (s *session) startTNG3() {
+	if s.tng3 != nil {
+		s.tng3.Stop()
+	}
+
+	s.tng3, s.ends = nil, time.Time{}
+
+	if s.g.TNG3 <= 0 {
+		return
+	}
+
+	s.ends = s.c.now().Add(s.g.TNG3)
+	s.tng3 = s.grp.st.AfterFunc(s.g.TNG3, func() {
+		ctx, span := s.detach("group call maximum duration")
+		defer span.End()
+
+		s.release(ctx, "maximum duration", ua.Reply{})
+	})
 }
 
 // TS 24.379 clause 6.3.5.5
@@ -369,7 +459,12 @@ func (s *session) participant(o *participating.Origination, entry *settings.Entr
 		return nil, err
 	}
 
-	l, err := s.call.Incoming(o.Request, b2bua.LegHandler{Ended: func(ctx context.Context, _ *b2bua.Leg, _ ua.End) { s.left(ctx, m) }, Decorate: s.decorate})
+	l, err := s.call.Incoming(o.Request, b2bua.LegHandler{
+		Ended:    func(ctx context.Context, _ *b2bua.Leg, _ ua.End) { s.left(ctx, m) },
+		Decorate: s.decorate,
+		Request:  func(ctx context.Context, _ *b2bua.Leg, r *ua.Request) { s.inDialog(ctx, m, r) },
+		Received: func(ctx context.Context, _ *b2bua.Leg, msg sip.Message) { s.received(ctx, m, msg) },
+	})
 	if err != nil {
 		ml.Close()
 		return nil, err
@@ -440,7 +535,7 @@ func (s *session) legConfig(m *member, pt uint8, mux, shared bool) media.LegConf
 // TS 24.379 clause 10.1.1.4.2
 // RFC 3264 section 6.1
 // TS 24.380 clause 6.3.5.2.2
-func (s *session) join(ctx context.Context, o *participating.Origination, entry *settings.Entry, offer *sdp.Session) {
+func (s *session) join(ctx context.Context, o *participating.Origination, entry *settings.Entry, offer *sdp.Session, in indicators) {
 	host := s.snap.ControllingPSI().Host
 	joiner := memberAttr(entry.ID(), o.Request.Message().Header.CallID())
 
@@ -455,7 +550,7 @@ func (s *session) join(ctx context.Context, o *participating.Origination, entry 
 		return
 	}
 
-	if s.g.MaxParticipants > 0 && s.count(joined)+s.count(invited) >= s.g.MaxParticipants {
+	if s.full() {
 		refuse(ua.Reply{Code: 486, Header: sip.Header{identity.Warning(host, identity.WarnTooManyParticipants)}}, identity.WarnTooManyParticipants)
 		return
 	}
@@ -468,12 +563,30 @@ func (s *session) join(ctx context.Context, o *participating.Origination, entry 
 		return
 	}
 
-	if s.respond(ctx, m, o, sip.Header{identity.Warning(host, identity.WarnSessionExists)}) {
+	header := sip.Header{identity.Warning(host, identity.WarnSessionExists)}
+
+	if is(in.emergency, true) {
+		s.joinedInEmergency(ctx, m)
+	}
+
+	if p := infoAfter(in); p != nil {
+		header = append(header, identity.Warning(host, identity.WarnInfoPending))
+		m.pendingInfo = p
+	}
+
+	if s.respond(ctx, m, o, header) {
 		s.logMember(ctx, slog.LevelDebug, "participant joined", m)
-		s.joinFloor(m, m.offerParams.FloorSSRC, m.offerParams.HasFloorSSRC, m.offered.Priority, m.offered.ImplicitRequest)
+		s.joinFloor(m, m.offerParams.FloorSSRC, m.offerParams.HasFloorSSRC, m.offered.Priority, m.offered.ImplicitRequest,
+			is(in.emergency, true))
+
 		s.supersede(ctx, m)
 		s.maybeAnswer(ctx)
 	}
+}
+
+// TS 24.379 clause 10.1.1.4.2
+func (s *session) full() bool {
+	return s.g.MaxParticipants > 0 && s.count(joined)+s.count(invited) >= s.g.MaxParticipants
 }
 
 func (s *session) supersede(ctx context.Context, m *member) {
@@ -507,6 +620,10 @@ func (s *session) respond(ctx context.Context, m *member, o *participating.Origi
 		{Name: "P-Asserted-Identity", Value: sip.Address{URI: psi}.String()},
 	}
 
+	if s.grp.em.on {
+		h = append(h, resourcePriority(true))
+	}
+
 	err := m.leg.Request().Respond(o.Reply(ua.Reply{Code: 200, Header: append(h, header...), Bodies: []sip.BodyPart{ua.SDP(m.answerSDP)}}))
 	if err != nil {
 		_ = m.leg.End(ctx, ua.Reply{})
@@ -517,16 +634,24 @@ func (s *session) respond(ctx context.Context, m *member, o *participating.Origi
 }
 
 // TS 24.380 clause 6.3.5.2.2
-func (s *session) joinFloor(m *member, floorSSRC uint32, has bool, priority uint8, implicit bool) {
+// TS 24.380 clause 6.3.4.4.12
+func (s *session) joinFloor(m *member, floorSSRC uint32, has bool, priority uint8, implicit, emergency bool) {
 	m.state = joined
 	s.joining = m
 
 	defer func() { s.joining = nil }()
 
-	m.fm = s.fs.Join(floor.MemberConfig{
+	cfg := floor.MemberConfig{
 		ID: m.id.String(), FloorSSRC: floorSSRC, HasFloorSSRC: has, AudioSSRC: m.media.AudioSSRC(), Priority: priority,
-		ReceiveOnly: m.entry.ReceiveOnly,
-	}, implicit)
+		ReceiveOnly: m.entry.ReceiveOnly, PreEmptive: s.grp.em.on && s.grp.em.initiator(m.id),
+	}
+
+	if implicit && emergency {
+		m.fm = s.fs.JoinPreempting(cfg)
+	} else {
+		m.fm = s.fs.Join(cfg, implicit)
+	}
+
 	s.floors[m.fm] = m
 }
 
@@ -594,6 +719,14 @@ func (s *session) invite(ctx context.Context, m *member) {
 			},
 			Ended:    func(ctx context.Context, l *b2bua.Leg, _ ua.End) { s.branchEnded(ctx, m, l) },
 			Decorate: s.decorate,
+			Request: func(ctx context.Context, l *b2bua.Leg, r *ua.Request) {
+				if l != m.leg {
+					_ = r.Reject(481)
+					return
+				}
+
+				s.inDialog(ctx, m, r)
+			},
 		})
 		if err != nil {
 			m.failures = append(m.failures, b2bua.Failure{Err: err})
@@ -710,6 +843,17 @@ func (s *session) memberInvite(m *member, ml *media.Leg) (*sip.Request, error) {
 	p.RequestURI = mcpttinfo.URI(m.id.String())
 	p.CallingGroupID = mcpttinfo.URI(s.g.ID().String())
 	p.ClientID = nil
+
+	in := indicatorsOf(info.Params)
+
+	if is(in.alert, true) {
+		p.AlertInd = mcpttinfo.Bool(false)
+	}
+
+	if s.grp.em.on && is(in.emergency, true) {
+		p.EmergencyInd, p.AlertInd = mcpttinfo.Bool(true), mcpttinfo.Bool(false)
+	}
+
 	info.Params = &p
 
 	body, err := mcpttinfo.Encode(info)
@@ -735,6 +879,10 @@ func (s *session) memberInvite(m *member, ml *media.Leg) (*sip.Request, error) {
 	req.Header.Add("P-Asserted-Service", identity.ICSI)
 	req.Header.Add("P-Asserted-Identity", sip.Address{URI: psi}.String())
 	req.Header.Add("Supported", "timer")
+
+	if s.grp.em.on {
+		req.Header.Add("Resource-Priority", settings.EmergencyResourcePriority.String())
+	}
 
 	for _, n := range []string{"Answer-Mode", "Priv-Answer-Mode"} {
 		if v := s.orig.Invite.Header.Get(n); v != "" {
@@ -766,7 +914,7 @@ func (s *session) accepted(ctx context.Context, m *member) {
 
 	m.media.SetRemote(rem)
 	m.media.SetMultiplexed(params.HasFloorSSRC)
-	s.joinFloor(m, params.FloorSSRC, params.HasFloorSSRC, params.Priority, false)
+	s.joinFloor(m, params.FloorSSRC, params.HasFloorSSRC, params.Priority, false, false)
 	m.acked = true
 	s.setup.oks++
 	s.logMember(ctx, slog.LevelDebug, "member joined", m)
@@ -902,8 +1050,12 @@ func (s *session) answer(ctx context.Context) {
 		warn = append(warn, identity.WarnTooManyParticipants)
 	}
 
+	if s.origin.pendingInfo != nil {
+		warn = append(warn, identity.WarnInfoPending)
+	}
+
 	o := s.origin
-	s.joinFloor(o, o.offerParams.FloorSSRC, o.offerParams.HasFloorSSRC, o.offered.Priority, o.offered.ImplicitRequest)
+	s.joinFloor(o, o.offerParams.FloorSSRC, o.offerParams.HasFloorSSRC, o.offered.Priority, o.offered.ImplicitRequest, false)
 	s.fs.Start(o.offered.Granted)
 
 	if !s.respond(ctx, o, s.orig, s.final(nil, warn...).Header) {
