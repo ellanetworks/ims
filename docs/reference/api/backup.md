@@ -47,12 +47,3 @@ An archive from [Back Up](#back-up), with `Content-Type: application/gzip`.
     }
 }
 ```
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `400` | Not a backup, a checksum does not match, or the backup's schema is newer than this version's. |
-| `409` | This node does not have the encryption key of the backup, or the backup was taken before v0.1.0. See [Disaster recovery](../../how_to/back_up_and_restore.md#disaster-recovery). |
-| `421` | The node is not the leader. See [Leader-Only Paths](cluster.md#leader-only-paths). |
-| `503` | No leader, not ready to restore, or the node's encryption keys are locked. Retry. |

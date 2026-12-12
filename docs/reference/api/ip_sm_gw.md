@@ -122,12 +122,6 @@ This path creates an SMS route.
 | `service_centre` | string | No       | E.164 number of 1 to 15 digits, without `+`, or empty for the default route. Unique among routes. Default empty. |
 | `peers`          | array  | Yes      | At least one Diameter peer identifier, each once. Each peer serves `sgd` and has a host. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `409` | Another route has the same service centre, or a peer does not serve `sgd` or has no host. |
-
 ### Sample Request
 
 ```json

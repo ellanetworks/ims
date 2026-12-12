@@ -34,12 +34,6 @@ This path returns the list of MCPTT clients bound to their users by service auth
 | `expires_at` | string | Expiry time (RFC 3339). |
 | `contacts`   | array  | Contacts the client registered, in direct mode. Empty through the IMS. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `503` | The MCPTT AS is restarting or busy. |
-
 ### Sample Response
 
 ```json
@@ -89,12 +83,6 @@ This path returns the list of IMS public user identities registered to the MCPTT
 | `impus`      | array  | Public user identities of its implicit registration set, `impu` first. |
 | `expires_at` | string | Expiry time (RFC 3339). |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `503` | The MCPTT AS is restarting or busy. |
-
 ### Sample Response
 
 ```json
@@ -143,12 +131,6 @@ This path returns the list of affiliations of clients to groups, ordered by grou
 | `group_id`  | string  | Group ID. |
 | `status`    | string  | Affiliation status at the participating function (TS 24.379 §9.2.2.2.2): `affiliating`, `affiliated` or `deaffiliating`. The first two count as affiliated. |
 | `implicit`  | boolean | `true` if the server affiliated the client from the user's `implicit_affiliations` (TS 24.379 §9.2.2.2.15); `false` if the client affiliated itself (§9.2.2.2.3). |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `503` | The MCPTT AS is restarting or busy. |
 
 ### Sample Response
 
@@ -206,12 +188,6 @@ This path returns the list of group calls, oldest first.
 | `participants[].required` | boolean | Whether the participant is required. |
 | `participants[].recvonly` | boolean | Whether the participant may listen but not talk. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `503` | The MCPTT AS is restarting or busy. |
-
 ### Sample Response
 
 ```json
@@ -266,13 +242,6 @@ This path returns a specific group call.
 | Name      | Type   | Description |
 | --------- | ------ | ----------- |
 | `call_id` | string | Call identifier. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No call has this identifier. |
-| `503` | The MCPTT AS is restarting or busy. |
 
 ### Sample Response
 

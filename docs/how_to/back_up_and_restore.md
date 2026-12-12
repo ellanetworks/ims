@@ -4,13 +4,13 @@ description: Step-by-step instructions to back up and restore Ella IMS.
 
 # Back Up and Restore
 
-Keep a copy of the encryption key, apart from the backups. Store and transfer backups encrypted.
+Store and transfer backups encrypted.
 
 ## Back up the encryption key
 
 === "Snap"
 
-    Copy `/var/snap/ella-ims/common/encryption.key` from any node:
+    Copy the key file from any node:
 
     ```shell
     sudo cp /var/snap/ella-ims/common/encryption.key encryption.key
@@ -21,10 +21,8 @@ Keep a copy of the encryption key, apart from the backups. Store and transfer ba
     Save the `ella-ims-encryption` Secret:
 
     ```shell
-    kubectl get secret ella-ims-encryption -n ella -o jsonpath='{.data.key}' | base64 -d > encryption.key
+    kubectl -n ella get secret ella-ims-encryption -o jsonpath='{.data.key}' | base64 -d > encryption.key
     ```
-
-With an HSM, keep a copy of the key on another HSM.
 
 ## Back up
 

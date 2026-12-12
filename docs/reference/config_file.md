@@ -6,8 +6,6 @@ description: Reference outlining configuration options.
 
 Ella IMS is configured using a YAML file. Start Ella IMS with the `--config` flag to specify its path. Unknown keys are rejected.
 
-Ella IMS refuses to start when another user can read a private file: the encryption key files, `pin_file`, `api.tls.key`, `n5.tls.key`, `ibcf.external.tls.key` and `cluster.secret_file`. Each must be owned by the user Ella IMS runs as, with mode `0600` or stricter, or by root, with mode `0640` or stricter.
-
 ## Parameters
 
 - `logging` (object, optional): The logging configuration.
@@ -81,18 +79,20 @@ Ella IMS refuses to start when another user can read a private file: the encrypt
     - `key` (object, optional): The encryption key. Default: a key file next to the database.
         - `type` (string, optional): `file` or `pkcs11`. Default `file`.
         - `file` (object, optional): With `type: file`.
-            - `path` (string, optional): The path to the key file. Created when absent. Default `encryption.key` in the database's directory.
-        - `pkcs11` (object): With `type: pkcs11`. The key is on an HSM.
+            - `path` (string, optional): The path to the key file: one line of base64, of at least 32 bytes. Created when absent. Default `encryption.key` in the database's directory.
+        - `pkcs11` (object): With `type: pkcs11`. The key is on an HSM. Not available on the snap. See [Use an HSM](../how_to/use_an_hsm.md).
             - `library` (string): The absolute path to the HSM's PKCS#11 library.
             - `token_label` (string): The label of the token. Either `token_label` or `slot` must be set.
             - `slot` (int): The slot number. Either `token_label` or `slot` must be set.
-            - `pin_file` (string): The path to a file holding the user PIN.
+            - `pin_file` (string): The path to a file holding the user PIN, on one line.
             - `key_label` (string): The label of the key.
             - `mechanism` (string): `aes-gcm`, for an AES-256 key with a check value, or `rsa-oaep`, for an RSA key of 3072 bits or more, with SHA-256. See the [validated HSMs](system_reqs.md#hsms).
-    - `previous_key` (object, optional): The key being replaced, while [changing the encryption key](../how_to/change_the_encryption_key.md). Same fields as `key`.
+    - `previous_key` (object, optional): The key being replaced, while [changing the encryption key](../how_to/change_the_encryption_key.md), or the key of a backup to restore. Same fields as `key`. Must differ from `key`.
 - `telemetry` (object, optional): The [traces](observability.md#traces).
     - `enabled` (boolean, optional): Export traces. Default `false`.
     - `otlp_endpoint` (string): The `host:port` of an OTLP/gRPC collector, over plain gRPC. Required when `enabled` is `true`.
+
+The key file, the `pin_file`, the `previous_key` file, the TLS keys and the cluster secret must be mode `0600` or stricter when owned by the user running Ella IMS, `0640` or stricter when owned by root. Ella IMS refuses to start otherwise.
 
 ## Example
 

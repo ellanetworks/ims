@@ -1,10 +1,10 @@
 ---
-description: Step-by-step instructions to replace the encryption key of a running Ella IMS deployment, without downtime.
+description: Step-by-step instructions to replace the encryption key of a running Ella IMS deployment.
 ---
 
 # Change the Encryption Key
 
-Replace the [encryption key](../explanation/encryption_at_rest.md) with a new key file, or with a key on an HSM.
+This guide replaces the [encryption key](../explanation/encryption_at_rest.md) of a running Ella IMS deployment.
 
 === "Snap"
 
@@ -18,31 +18,38 @@ Replace the [encryption key](../explanation/encryption_at_rest.md) with a new ke
 
     ## 2. Switch each node
 
-    On each node, one at a time, keep the current key as the previous key, and install the new one:
+    On each node, one at a time:
 
-    ```shell
-    sudo mv /var/snap/ella-ims/common/encryption.key /var/snap/ella-ims/common/encryption-previous.key
-    sudo install -m 0600 encryption-new.key /var/snap/ella-ims/common/encryption.key
-    ```
+    1. On the **Cluster** page, drain the node.
+    2. Keep the current key as the previous key, and install the new one:
 
-    Add to `/var/snap/ella-ims/common/ims.yaml`:
+        ```shell
+        sudo mv /var/snap/ella-ims/common/encryption.key /var/snap/ella-ims/common/encryption-previous.key
+        sudo install -m 0600 encryption-new.key /var/snap/ella-ims/common/encryption.key
+        ```
 
-    ```yaml
-    encryption:
-      previous_key:
-        file:
-          path: /var/snap/ella-ims/common/encryption-previous.key
-    ```
+    3. Add to `/var/snap/ella-ims/common/ims.yaml`:
 
-    Restart the node:
+        ```yaml
+        encryption:
+          previous_key:
+            file:
+              path: /var/snap/ella-ims/common/encryption-previous.key
+        ```
 
-    ```shell
-    sudo snap restart ella-ims.imsd
-    ```
+    4. Restart the node:
+
+        ```shell
+        sudo snap restart ella-ims.imsd
+        ```
+
+    5. On the **Cluster** page, resume the node.
+
+    Delete `encryption-new.key`.
 
     ## 3. Verify
 
-    Once every node runs with the new key, the leader logs:
+    Once every node runs with the new key, the leader logs the audit event `retire_cluster_key`:
 
     ```shell
     sudo snap logs -n all ella-ims.imsd | grep retire_cluster_key
@@ -50,83 +57,76 @@ Replace the [encryption key](../explanation/encryption_at_rest.md) with a new ke
 
     ## 4. Remove the previous key
 
-    On each node, remove the `encryption` block from `ims.yaml`.
+    On each node, one at a time:
 
-    Keep a copy of `encryption-previous.key` for the backups taken before the change, and delete it from the nodes.
+    1. On the **Cluster** page, drain the node.
+    2. Remove the `encryption` block from `ims.yaml`.
+    3. Restart the node:
 
-=== "Binary, to an HSM"
+        ```shell
+        sudo snap restart ella-ims.imsd
+        ```
 
-    ## 1. Prepare the HSM
-
-    On every node, follow steps 1 and 3 of [Use an HSM](use_an_hsm.md).
-
-    ## 2. Switch each node
-
-    On each node, one at a time, add the `encryption` block of [Use an HSM](use_an_hsm.md), step 2, with the current key file as the previous key:
-
-    ```yaml
-    encryption:
-      key:
-        type: pkcs11
-        pkcs11:
-          library: /usr/lib/x86_64-linux-gnu/pkcs11/yubihsm_pkcs11.so
-          token_label: YubiHSM
-          pin_file: /etc/ella-ims/hsm.pin
-          key_label: ella-ims
-          mechanism: rsa-oaep
-      previous_key:
-        file:
-          path: encryption.key
-    ```
-
-    Restart Ella IMS.
-
-    ## 3. Verify
-
-    Once every node runs with the HSM key, the leader logs `retire_cluster_key`.
-
-    ## 4. Remove the previous key
-
-    On each node, remove `previous_key` from the configuration file, and delete the previous key file.
-
-    Keep a copy of the previous key file for the backups taken before the change.
+    4. On the **Cluster** page, resume the node.
+    5. Move `encryption-previous.key` off the node. Keep it as long as you keep backups taken before the change.
 
 === "Kubernetes"
+
+    Node `<n>`'s pod is `ella-ims-<n>`. On a standalone deployment, it is `ella-ims-0`.
+
+    To restart a node:
+
+    1. On the **Cluster** page, drain the node.
+    2. Restart its pod:
+
+        ```shell
+        kubectl -n ella delete pod ella-ims-<n>
+        kubectl -n ella wait --for=condition=Ready pod/ella-ims-<n> --timeout=10m
+        ```
+
+    3. On the **Cluster** page, resume the node.
 
     ## 1. Keep the current key as the previous key
 
     ```shell
-    kubectl get secret ella-ims-encryption -n ella -o jsonpath='{.data.key}' | base64 -d > encryption-previous.key
-    kubectl create secret generic ella-ims-encryption-previous -n ella --from-file=key=encryption-previous.key
-    helm upgrade ella-ims oci://ghcr.io/ellanetworks/charts/ella-ims --namespace ella --reuse-values \
+    kubectl -n ella get secret ella-ims-encryption -o jsonpath='{.data.key}' | base64 -d > encryption-previous.key
+    kubectl -n ella create secret generic ella-ims-encryption-previous --from-file=key=encryption-previous.key
+    helm upgrade ella-ims oci://ghcr.io/ellanetworks/charts/ella-ims --version <current-version> --namespace ella --reuse-values \
       --set encryption.previousSecretName=ella-ims-encryption-previous
-    kubectl rollout status statefulset/ella-ims -n ella
     ```
+
+    Restart each node, one at a time.
 
     ## 2. Replace the key
 
     ```shell
-    kubectl create secret generic ella-ims-encryption -n ella --from-literal=key="$(openssl rand -base64 32)" \
+    kubectl -n ella create secret generic ella-ims-encryption --from-literal=key="$(openssl rand -base64 32)" \
       --dry-run=client -o yaml | kubectl apply -f -
-    kubectl rollout restart statefulset/ella-ims -n ella
-    kubectl rollout status statefulset/ella-ims -n ella
     ```
+
+    Restart each node, one at a time.
 
     ## 3. Verify
 
+    Once every node runs with the new key, the leader logs the audit event `retire_cluster_key`:
+
     ```shell
-    kubectl logs -n ella -l app.kubernetes.io/name=ella-ims --tail=-1 | grep retire_cluster_key
+    kubectl -n ella logs -l app.kubernetes.io/name=ella-ims --tail=-1 | grep retire_cluster_key
     ```
 
     ## 4. Remove the previous key
 
     ```shell
-    helm upgrade ella-ims oci://ghcr.io/ellanetworks/charts/ella-ims --namespace ella --reuse-values \
+    helm upgrade ella-ims oci://ghcr.io/ellanetworks/charts/ella-ims --version <current-version> --namespace ella --reuse-values \
       --set encryption.previousSecretName=
     ```
 
-    Keep `encryption-previous.key` for the backups taken before the change, and delete the Secret:
+    Restart each node, one at a time.
+
+    Delete the Secret:
 
     ```shell
-    kubectl delete secret ella-ims-encryption-previous -n ella
+    kubectl -n ella delete secret ella-ims-encryption-previous
     ```
+
+    Keep `encryption-previous.key` as long as you keep backups taken before the change.

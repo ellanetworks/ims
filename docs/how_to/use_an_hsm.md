@@ -4,12 +4,15 @@ description: Step-by-step instructions to keep the encryption key of Ella IMS on
 
 # Use an HSM
 
-Keep the [encryption key](../explanation/encryption_at_rest.md) on a hardware security module (HSM), so that it never leaves the device. Here we use a YubiHSM 2. See the [validated HSMs](../reference/system_reqs.md#hsms).
+This guide keeps the [encryption key](../explanation/encryption_at_rest.md) on a hardware security module (HSM), on a new installation. It uses a YubiHSM 2. See the [validated HSMs](../reference/system_reqs.md#hsms).
 
 ## Prerequisites
 
-- A Linux host, with the HSM's PKCS#11 library installed.
-- Ella IMS installed.
+- Ella IMS installed from the binary, from source, with Docker or on Kubernetes, and never started. The snap cannot load an HSM's library.
+- The HSM's PKCS#11 library installed.
+- An RSA 3072 key labelled `ella-ims` on the HSM. In a cluster, the same key on every node's HSM.
+
+Do the following steps on every node.
 
 ## 1. Store the HSM PIN
 
@@ -23,7 +26,7 @@ Replace `0001password` with your PIN.
 
 ## 2. Configure Ella IMS to use the HSM
 
-Add the `encryption` block to the IMS's configuration file:
+Add the `encryption` block to `ims.yaml`:
 
 ```yaml
 encryption:
@@ -49,4 +52,4 @@ Start Ella IMS with `YUBIHSM_PKCS11_CONF=/etc/ella-ims/yubihsm_pkcs11.conf` in i
 
 ## 4. Verify
 
-Ella IMS's logs name the HSM key, such as `ella-ims/eb17800de3a5eb9f`.
+Ella IMS logs `encryption keys unlocked`, with the HSM key in `key`, such as `ella-ims/eb17800de3a5eb9f`.

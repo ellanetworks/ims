@@ -4,15 +4,19 @@ description: RESTful API reference for the encryption keys of Ella IMS.
 
 # Encryption
 
-The path requires Admin and an access token: an API token gets `403`.
+This section describes the RESTful API for managing the encryption keys of Ella IMS.
 
 ## Rotate the Keys
 
-This path rotates the encryption keys.
+This path rotates the [encryption keys](../../explanation/encryption_at_rest.md#rotating-and-changing-the-key). Must be sent to the leader. Requires admin privileges and a [login](auth.md#log-in) session: API tokens are refused.
 
 | Method | Path                         |
 | ------ | ---------------------------- |
 | POST   | `/api/v1/encryption/rotate`  |
+
+### Parameters
+
+None
 
 ### Sample Response
 
@@ -23,11 +27,3 @@ This path rotates the encryption keys.
     }
 }
 ```
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `409` | The [encryption key is changing](../../how_to/change_the_encryption_key.md), or the keys changed meanwhile. Retry. |
-| `421` | The node is not the leader. See [Leader-Only Paths](cluster.md#leader-only-paths). |
-| `503` | The node's encryption keys are locked. |

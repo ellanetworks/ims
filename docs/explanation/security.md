@@ -38,7 +38,7 @@ Until Ella IMS is initialized, anyone who reaches the UI can make themselves Adm
 
 ## Secrets
 
-The keys that sign logins and join nodes, and the single sign-on secrets, are encrypted. See [Encryption at Rest](encryption_at_rest.md).
+The key that signs logins, the key that joins nodes, and the single sign-on secrets are encrypted. See [Encryption at Rest](encryption_at_rest.md).
 
 ## HTTPS
 

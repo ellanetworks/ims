@@ -113,12 +113,6 @@ This path returns the details of a specific SIP trunk.
 | ---- | ------ | ----------- |
 | `id` | string | Trunk identifier. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No trunk has this identifier. |
-
 ### Sample Response
 
 ```json
@@ -216,13 +210,6 @@ With `tls.required`, the carrier must use TLS, and present a certificate on the 
 CA certificates and PEM pins must not be expired when added. Ella IMS keeps the fingerprint of a PEM pin only.
 
 Ella IMS's own certificate is `ibcf.external.tls` in the [configuration file](../config_file.md).
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `400` | A field is invalid, an inbound network overlaps the networks of the configuration file, or `tls.required` is set without `ibcf.external.tls`. |
-| `409` | Another trunk has the same name, an address that reaches the same server as one of this trunk's, or an inbound network that overlaps one of this trunk's. |
 
 ### Sample Request
 
@@ -336,14 +323,6 @@ This path replaces a SIP trunk. The request body is that of [Create a SIP Trunk]
 | ---- | ------ | ----------- |
 | `id` | string | Trunk identifier. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `400` | A field is invalid, an inbound network overlaps the networks of the configuration file, or `tls.required` is set without `ibcf.external.tls`. |
-| `404` | No trunk has this identifier. |
-| `409` | Another trunk has the same name, an address that reaches the same server as one of this trunk's, or an inbound network that overlaps one of this trunk's. |
-
 ### Sample Request
 
 ```json
@@ -412,13 +391,6 @@ This path deletes a SIP trunk that no route uses.
 | ---- | ------ | ----------- |
 | `id` | string | Trunk identifier. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No trunk has this identifier. |
-| `409` | A route uses the trunk. |
-
 ### Sample Response
 
 ```json
@@ -480,12 +452,6 @@ This path returns the details of a specific SIP route.
 | ---- | ------ | ----------- |
 | `id` | string | Route identifier. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No route has this identifier. |
-
 ### Sample Response
 
 ```json
@@ -512,13 +478,6 @@ This path creates a SIP route.
 | -------- | ------ | -------- | ----------- |
 | `prefix` | string | No       | `+` followed by 1 to 15 digits, not starting with `0`. Absent or empty for the default route. Unique among routes. |
 | `trunks` | array  | Yes      | Identifiers of existing trunks, at least one, each once. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `400` | The prefix is invalid, or a trunk does not exist. |
-| `409` | Another route has the same prefix. |
 
 ### Sample Request
 
@@ -555,14 +514,6 @@ This path replaces a SIP route. The request body is that of [Create a SIP Route]
 | ---- | ------ | ----------- |
 | `id` | string | Route identifier. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `400` | The prefix is invalid, or a trunk does not exist. |
-| `404` | No route has this identifier. |
-| `409` | Another route has the same prefix. |
-
 ### Sample Request
 
 ```json
@@ -597,12 +548,6 @@ This path deletes a SIP route.
 | Name | Type   | Description |
 | ---- | ------ | ----------- |
 | `id` | string | Route identifier. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No route has this identifier. |
 
 ### Sample Response
 
