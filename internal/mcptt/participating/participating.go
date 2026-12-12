@@ -398,7 +398,6 @@ func (p *Participating) Terminate(req *sip.Request) Termination {
 	copyFields(out, req, "Accept-Contact", "Reject-Contact", "Session-Expires", "Contact", "Resource-Priority")
 	out.Header.Add("Supported", "timer")
 	out.Header.Add("P-Asserted-Identity", sip.Address{URI: snap.ParticipatingPSI()}.String())
-	out.Header.Add("Answer-Mode", sip.AnswerModeAuto)
 
 	bodies := []sip.BodyPart{sip.NewBodyPart(mcpttinfo.ContentType, raw)}
 	if offer, ok := sessionSDP(req); ok {
@@ -411,12 +410,38 @@ func (p *Participating) Terminate(req *sip.Request) Termination {
 
 	out.SetBodies(bodies...)
 
-	invites := p.cfg.Router.Route(out, bs)
+	invites := p.route(out, bs)
 	if len(invites) == 0 {
 		return refused(404)
 	}
 
 	return Termination{Invites: invites, Unconfirmed: true}
+}
+
+// TS 24.379 clause 6.3.2.2.5.2
+// TS 24.379 clause 6.3.2.2.6.2
+func (p *Participating) route(req *sip.Request, bs []registrar.Binding) []*sip.Request {
+	now := p.cfg.Clock.Now()
+
+	manual := slices.DeleteFunc(slices.Clone(bs), func(b registrar.Binding) bool { return !b.AnswersManually(now) })
+	auto := slices.DeleteFunc(slices.Clone(bs), func(b registrar.Binding) bool { return b.AnswersManually(now) })
+
+	var out []*sip.Request
+
+	for _, g := range []struct {
+		mode string
+		bs   []registrar.Binding
+	}{{sip.AnswerModeAuto, auto}, {sip.AnswerModeManual, manual}} {
+		if len(g.bs) == 0 {
+			continue
+		}
+
+		r := req.Clone()
+		r.Header.Set("Answer-Mode", g.mode)
+		out = append(out, p.cfg.Router.Route(r, g.bs)...)
+	}
+
+	return out
 }
 
 func (p *Participating) affiliated(id, group sip.URI) []registrar.Binding {

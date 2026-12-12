@@ -65,6 +65,12 @@ export interface ClientRegistration {
   contacts: string[];
 }
 
+export interface UnauthorisedRegistration {
+  impu: string;
+  impus: string[];
+  expires_at: string;
+}
+
 export type AffiliationStatus = "affiliating" | "affiliated" | "deaffiliating";
 
 export interface Affiliation {
@@ -184,6 +190,10 @@ export const deleteMember = (group: string, id: string): Promise<Group> =>
 export const listClientRegistrations = (): Promise<ClientRegistration[]> =>
   listAll<ClientRegistration>(`${API}/registrations`);
 
+export const listUnauthorisedRegistrations = (): Promise<
+  UnauthorisedRegistration[]
+> => listAll<UnauthorisedRegistration>(`${API}/unauthorised-registrations`);
+
 export const listAffiliations = (): Promise<Affiliation[]> =>
   listAll<Affiliation>(`${API}/affiliations`);
 
@@ -197,6 +207,7 @@ export const mcpttKeys = {
   users: ["mcptt", "users"],
   groups: ["mcptt", "groups"],
   registrations: ["mcptt", "registrations"],
+  unauthorised: ["mcptt", "unauthorised-registrations"],
   affiliations: ["mcptt", "affiliations"],
   calls: ["mcptt", "calls"],
 } as const;

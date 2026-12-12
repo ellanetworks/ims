@@ -14,6 +14,7 @@ import (
 	"github.com/ellanetworks/ims/mcptt/identity"
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/mcpttinfo"
+	"github.com/ellanetworks/ims/sip/pocsettings"
 	"github.com/ellanetworks/ims/sip/transaction"
 	"github.com/ellanetworks/ims/sip/ua"
 	"github.com/ellanetworks/ims/sip/xmltree"
@@ -65,6 +66,20 @@ type Binding struct {
 	SCSCF    sip.URI
 	Token    string
 	Charging Charging
+	Settings Settings
+}
+
+// TS 24.379 clause 7.3.3
+// RFC 3903 section 6
+type Settings struct {
+	AnswerMode pocsettings.AnswerMode
+	ETag       string
+	Expires    time.Time
+}
+
+// TS 24.379 clause 6.3.2.2.6.2
+func (b Binding) AnswersManually(now time.Time) bool {
+	return b.Settings.AnswerMode == pocsettings.Manual && now.Before(b.Settings.Expires)
 }
 
 // TS 24.229 clause 5.7.1.1
@@ -84,10 +99,11 @@ type Registrar struct {
 	impus     map[string]map[bindingKey]*binding
 	users     map[string]map[bindingKey]*binding
 	clients   map[string]*binding
+	pending   map[string]*binding
 	watches   map[string]*watch
 	sequences map[seqKey]*sequence
 	closed    bool
-	dirty     map[string]bool
+	dirty     map[Key]bool
 	saving    sync.Mutex
 }
 
@@ -142,8 +158,8 @@ func New(cfg Config) *Registrar {
 
 	return &Registrar{
 		cfg: cfg, life: life, stop: stop, detached: tracing.NewDetached(cfg.TracerProvider, tracerName, "mcptt"), bindings: map[bindingKey]*binding{}, impus: map[string]map[bindingKey]*binding{},
-		users: map[string]map[bindingKey]*binding{}, clients: map[string]*binding{}, watches: map[string]*watch{},
-		sequences: map[seqKey]*sequence{}, dirty: map[string]bool{},
+		users: map[string]map[bindingKey]*binding{}, clients: map[string]*binding{}, pending: map[string]*binding{},
+		watches: map[string]*watch{}, sequences: map[seqKey]*sequence{}, dirty: map[Key]bool{},
 	}
 }
 
@@ -228,6 +244,23 @@ func (g *Registrar) Clients() []Binding {
 	return out
 }
 
+func (g *Registrar) Unauthorised() []Binding {
+	now := g.cfg.Clock.Now()
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	out := make([]Binding, 0, len(g.pending))
+
+	for _, b := range g.pending {
+		if now.Before(b.Expires) {
+			out = append(out, b.public())
+		}
+	}
+
+	return out
+}
+
 func (g *Registrar) of(user string) []Binding {
 	var out []Binding
 
@@ -291,10 +324,19 @@ var failed = &refusal{code: 403, warning: identity.WarnServiceAuthorisationFaile
 // TS 24.379 clause 6.6.3.4.1
 const xmldsig = "http://www.w3.org/2000/09/xmldsig#"
 
-// TS 24.379 clause 7.3.1A
 // TS 24.379 clause 7.3.2
 func (g *Registrar) authorise(ctx context.Context, snap *settings.Snapshot, reg *sip.Request, impus []sip.URI) (*authorisation, *refusal) {
-	part, ok, err := reg.Content().Find(mcpttinfo.ContentType)
+	p, f := params(reg)
+	if p == nil || f != nil {
+		return nil, f
+	}
+
+	return g.authoriseParams(ctx, snap, p, impus)
+}
+
+// TS 24.379 clause 7.3.1A
+func params(req *sip.Request) (*mcpttinfo.Params, *refusal) {
+	part, ok, err := req.Content().Find(mcpttinfo.ContentType)
 
 	switch {
 	case err != nil:
@@ -314,10 +356,16 @@ func (g *Registrar) authorise(ctx context.Context, snap *settings.Snapshot, reg 
 		return nil, &refusal{code: 403, warning: identity.WarnIntegrityCheckFailed}
 	}
 
-	if encrypted(p.AccessToken) || encrypted(p.ClientID) {
+	if encrypted(p.AccessToken) || encrypted(p.ClientID) || encrypted(p.RequestURI) {
 		return nil, &refusal{code: 403, warning: identity.WarnUnableToDecrypt}
 	}
 
+	return p, nil
+}
+
+// TS 24.379 clause 7.3.2
+// TS 24.379 clause 7.3.3
+func (g *Registrar) authoriseParams(ctx context.Context, snap *settings.Snapshot, p *mcpttinfo.Params, impus []sip.URI) (*authorisation, *refusal) {
 	token, ok1 := p.AccessToken.Text()
 	client, ok2 := p.ClientID.Text()
 
@@ -375,8 +423,14 @@ func (g *Registrar) bind(b *binding, ch *change) {
 		cause := ""
 		if o.user != b.user {
 			cause = causeRebound
-		} else if !o.Since.IsZero() {
-			b.Since = o.Since
+		} else {
+			if !o.Since.IsZero() {
+				b.Since = o.Since
+			}
+
+			if b.Settings.ETag == "" {
+				b.Settings = o.Settings
+			}
 		}
 
 		g.unbind(o, ch, cause)
@@ -392,6 +446,7 @@ const (
 	causeExpired      = "expired"
 	causeRebound      = "client bound to another user"
 	causeUnauthorised = "no longer authorised"
+	causeSignedOff    = "signed off"
 )
 
 func (g *Registrar) unbind(b *binding, ch *change, cause string) {
@@ -406,25 +461,70 @@ func (g *Registrar) unbind(b *binding, ch *change, cause string) {
 		b.timer.Stop()
 	}
 
-	if cause != "" {
+	if cause != "" && !b.unauthorised() {
 		ch.off = append(ch.off, logOff{user: b.MCPTTID, client: b.ClientID, cause: cause})
 	}
+}
+
+func (b *binding) unauthorised() bool { return b.key.client == "" }
+
+func (b *binding) storeKey() Key {
+	if b.unauthorised() {
+		return Key{IMPU: b.key.impu}
+	}
+
+	return Key{ClientID: b.key.client}
 }
 
 func (g *Registrar) put(b *binding) {
 	g.bindings[b.key] = b
 	add(g.impus, b.key.impu, b)
-	add(g.users, b.user, b)
-	g.clients[b.key.client] = b
-	g.dirty[b.key.client] = true
+
+	if b.unauthorised() {
+		g.pending[b.key.impu] = b
+	} else {
+		add(g.users, b.user, b)
+		g.clients[b.key.client] = b
+	}
+
+	g.dirty[b.storeKey()] = true
 }
 
 func (g *Registrar) remove(b *binding) {
 	delete(g.bindings, b.key)
 	drop(g.impus, b.key.impu, b)
-	drop(g.users, b.user, b)
-	delete(g.clients, b.key.client)
-	g.dirty[b.key.client] = true
+
+	if b.unauthorised() {
+		delete(g.pending, b.key.impu)
+	} else {
+		drop(g.users, b.user, b)
+		delete(g.clients, b.key.client)
+	}
+
+	g.dirty[b.storeKey()] = true
+}
+
+// TS 33.180 clause 5.1.3.2.1
+func (g *Registrar) keep(b *binding, ch *change) {
+	if b.unauthorised() || g.pending[b.key.impu] != nil {
+		return
+	}
+
+	p := b.registration()
+	p.key = bindingKey{impu: b.key.impu}
+	g.put(p)
+	ch.armed = append(ch.armed, p)
+}
+
+func (b *binding) registration() *binding {
+	return &binding{
+		Binding: Binding{
+			IMPU: b.IMPU, IMPUs: slices.Clone(b.IMPUs), Expires: b.Expires, SCSCF: b.SCSCF, Token: b.Token,
+			Charging: b.Charging,
+		},
+		reg: b.reg, callID: b.callID, cseq: b.cseq, as: b.as, restored: b.restored, direct: b.direct,
+		contacts: slices.Clone(b.contacts),
+	}
 }
 
 func add(index map[string]map[bindingKey]*binding, k string, b *binding) {
@@ -522,9 +622,14 @@ func (g *Registrar) Revoke(ctx context.Context, before, after *settings.Snapshot
 			g.mu.Lock()
 
 			for _, b := range g.impus[ik] {
+				if b.unauthorised() {
+					continue
+				}
+
 				switch u, was := after.User(b.MCPTTID), before.User(b.MCPTTID); {
 				case resigned || !after.Authorised(u, b.IMPUs):
 					g.unbind(b, &ch, causeUnauthorised)
+					g.keep(b, &ch)
 				case now.Before(b.Expires) && was != nil:
 					kept = append(kept, reconfiguration{before: was, user: u, client: b.ClientID})
 				}

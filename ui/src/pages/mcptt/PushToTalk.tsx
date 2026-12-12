@@ -4,11 +4,18 @@ import MCPTTGate from "@/components/MCPTTGate";
 import PageHeader from "@/components/PageHeader";
 import { CallsTab } from "@/pages/mcptt/GroupCalls";
 import { GroupsTab } from "@/pages/mcptt/Groups";
+import { ClientsTab } from "@/pages/mcptt/Clients";
 import { SettingsTab } from "@/pages/mcptt/Settings";
 import { UsersTab } from "@/pages/mcptt/Users";
 import type { MCPTTStatus } from "@/queries/mcptt";
 
-export const TABS = ["groups", "users", "calls", "settings"] as const;
+export const TABS = [
+  "groups",
+  "users",
+  "clients",
+  "calls",
+  "settings",
+] as const;
 
 type TabName = (typeof TABS)[number];
 
@@ -30,6 +37,12 @@ function PushToTalkTabs({
             to="/ptt/groups"
           />
           <Tab value="users" label="Users" component={Link} to="/ptt/users" />
+          <Tab
+            value="clients"
+            label="Clients"
+            component={Link}
+            to="/ptt/clients"
+          />
           <Tab value="calls" label="Calls" component={Link} to="/ptt/calls" />
           <Tab
             value="settings"
@@ -42,6 +55,7 @@ function PushToTalkTabs({
       <Box role="tabpanel" aria-label={tab}>
         {tab === "groups" && <GroupsTab />}
         {tab === "users" && <UsersTab />}
+        {tab === "clients" && <ClientsTab />}
         {tab === "calls" && <CallsTab />}
         {tab === "settings" && <SettingsTab status={status} />}
       </Box>

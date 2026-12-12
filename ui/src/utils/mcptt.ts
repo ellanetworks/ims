@@ -96,3 +96,9 @@ export const formatDuration = (ms: number): string => {
 
   return `${min / 60} h`;
 };
+
+export const roleLabel = (recvonly: boolean | undefined): string =>
+  recvonly ? "Listen only" : "Talk and listen";
+
+export const affiliationLabel = (implicit: boolean | undefined): string =>
+  implicit ? "Always" : "On request";

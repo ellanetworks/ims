@@ -5,7 +5,13 @@ import SingleSignOn from "@/pages/SingleSignOn";
 import type { OIDCSettings } from "@/queries/oidc";
 import { authFor } from "@/contexts/AuthContext";
 import { RoleID } from "@/queries/users";
-import { adminAuth, json, renderWithClient, stubApi } from "@/test/render";
+import {
+  adminAuth,
+  json,
+  renderWithClient,
+  stubApi,
+  expectAllDisabled,
+} from "@/test/render";
 
 const settings = (overrides: Partial<OIDCSettings> = {}): OIDCSettings => ({
   enabled: true,
@@ -610,9 +616,7 @@ describe("Single sign-on", () => {
     renderPage({ ...auth, can: (p) => p !== "oidc:update" && auth.can(p) });
 
     await screen.findByText("Keycloak");
-    expect(
-      screen.queryByRole("button", { name: /^Edit/ }),
-    ).not.toBeInTheDocument();
+    expectAllDisabled(screen.getAllByRole("button", { name: /^Edit/ }));
   });
 
   it("does not ask for a secret while none is stored and single sign-on is off", async () => {

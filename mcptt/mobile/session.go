@@ -61,6 +61,7 @@ type settings struct {
 	ParticipatingPSI  string   `json:"participatingPsi"`
 	Groups            []string `json:"groups"`
 	AccessToken       string   `json:"accessToken"`
+	SignIn            bool     `json:"signIn"`
 	LogLevel          string   `json:"logLevel"`
 
 	plain, noRegEvent bool
@@ -141,8 +142,10 @@ func newSession(p Platform, set settings) (*Session, error) {
 		return nil, fmt.Errorf("mobile: IMPU: %w", err)
 	}
 
-	if s.mcpttID, err = sip.ParseURI(set.MCPTTID); err != nil {
-		return nil, fmt.Errorf("mobile: MCPTT ID: %w", err)
+	if set.MCPTTID != "" || !set.SignIn {
+		if s.mcpttID, err = sip.ParseURI(set.MCPTTID); err != nil {
+			return nil, fmt.Errorf("mobile: MCPTT ID: %w", err)
+		}
 	}
 
 	psi := set.ParticipatingPSI
@@ -217,6 +220,7 @@ func (s *Session) build(network, local, pcscf, ani string) error {
 		MCPTTID:   s.mcpttID,
 		ClientID:  s.set.ClientID,
 		Token:     s.set.AccessToken,
+		SignIn:    s.set.SignIn,
 		Contact: func() sip.Address {
 			a, _ := u.Contact(mcpttService)
 			return a
@@ -436,9 +440,16 @@ func (s *Session) registeredNow(u *ue.UE, affiliate bool) {
 
 	s.events.emit(event{Type: "registration", Registered: true, IMPU: u.State().DefaultIMPU})
 
-	if affiliate {
+	if affiliate && s.signedIn() {
 		s.affiliate()
 	}
+}
+
+func (s *Session) signedIn() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return !s.set.SignIn || s.set.AccessToken != ""
 }
 
 func (s *Session) registration(u *ue.UE, stop chan struct{}) (time.Duration, bool) {
@@ -625,13 +636,135 @@ func (s *Session) Stop() {
 // TS 33.180 clause B.5
 func (s *Session) SetToken(token string) {
 	s.mu.Lock()
+	changed := token != s.set.AccessToken
 	s.set.AccessToken = token
-	c := s.client
+	c, registered, signIn := s.client, s.registered, s.set.SignIn
 	s.mu.Unlock()
 
-	if c != nil {
-		c.SetToken(token)
+	if c == nil {
+		return
 	}
+
+	c.SetToken(token)
+
+	if changed && registered && signIn && token != "" {
+		s.authorise(c, false)
+	}
+}
+
+// TS 24.379 clause 7.2.2
+// TS 33.180 clause 5.1.3.2.1
+func (s *Session) SignIn(mcpttID, token string) error {
+	id, err := sip.ParseURI(mcpttID)
+	if err != nil {
+		return fmt.Errorf("mobile: MCPTT ID: %w", err)
+	}
+
+	if token == "" {
+		return client.ErrNoToken
+	}
+
+	s.mu.Lock()
+	switched := s.set.MCPTTID != "" && !id.Equivalent(s.mcpttID)
+	s.mcpttID, s.set.MCPTTID, s.set.AccessToken = id, mcpttID, token
+	c, registered := s.client, s.registered
+	s.mu.Unlock()
+
+	if c == nil {
+		return nil
+	}
+
+	if switched {
+		s.leaveCalls()
+	}
+
+	s.unaffiliated(c, switched && registered, func() {
+		c.SetIdentity(id, token)
+
+		if registered {
+			s.authorise(c, true)
+		}
+	})
+
+	return nil
+}
+
+// TS 24.379 clause 7.2.1A
+// TS 24.379 clause 9.2.1.2
+func (s *Session) SignOut() {
+	s.mu.Lock()
+	was := s.set.AccessToken != ""
+	s.mcpttID, s.set.MCPTTID, s.set.AccessToken = sip.URI{}, "", ""
+	c, registered := s.client, s.registered
+	s.mu.Unlock()
+
+	if c == nil {
+		return
+	}
+
+	s.leaveCalls()
+
+	s.unaffiliated(c, was && registered, func() {
+		c.SetIdentity(sip.URI{}, "")
+
+		if !was || !registered {
+			return
+		}
+
+		err := c.SignOff(context.Background(), func(res *sip.Response, err error) { s.authorised(res, err, false) })
+		if err != nil {
+			s.events.emit(event{Type: "authorisation", Error: err.Error()})
+		}
+	})
+}
+
+// TS 24.379 clause 9.2.1.2
+func (s *Session) unaffiliated(c *client.Client, published bool, then func()) {
+	if !published {
+		then()
+		return
+	}
+
+	if err := c.Affiliate(context.Background(), nil, func(*sip.Response, error) { then() }); err != nil {
+		then()
+	}
+}
+
+func (s *Session) authorise(c *client.Client, affiliate bool) {
+	err := c.Authorise(context.Background(), func(res *sip.Response, err error) {
+		if s.authorised(res, err, true) && affiliate {
+			s.affiliate()
+		}
+	})
+	if err != nil {
+		s.events.emit(event{Type: "authorisation", Error: err.Error()})
+	}
+}
+
+// TS 24.379 clause 7.2.2
+func (s *Session) authorised(res *sip.Response, err error, signingIn bool) bool {
+	e := event{Type: "authorisation", SignedIn: signingIn}
+
+	if res != nil {
+		e.Status = res.StatusCode
+
+		if ws, werr := res.Header.Warnings(); werr == nil && len(ws) > 0 {
+			e.Warning = ws[0].Text
+		}
+	}
+
+	if err != nil {
+		e.Error = err.Error()
+	}
+
+	ok := err == nil && res != nil && res.IsSuccess()
+	if !ok {
+		e.SignedIn = false
+	}
+
+	s.events.emit(e)
+
+	return ok
 }
 
 func (s *Session) SetNetwork(network, local, pcscf, accessNetworkInfo string) error {

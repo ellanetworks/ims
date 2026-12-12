@@ -37,6 +37,9 @@ export const callerOf = (record: CallRecord): string => {
   return number ?? record.calling_party[0] ?? record.caller_impi ?? "—";
 };
 
+export const shortParty = (party: string): string =>
+  /^(?:sips?:)?([^@;]+)@/i.exec(party)?.[1] ?? party.replace(/^sips?:/i, "");
+
 export const calleeOf = (record: CallRecord): string =>
   record.emergency
     ? dialledOf(record.requested_party)

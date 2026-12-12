@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { Alert, Box, Button, IconButton, Link, Skeleton } from "@mui/material";
+import { Box, Skeleton } from "@mui/material";
+import ActionButton from "@/components/ActionButton";
+import { reasonUnless } from "@/utils/permissions";
 import { Delete as DeleteIcon, Edit as EditIcon } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link as RouterLink } from "react-router-dom";
+import IconAction from "@/components/IconAction";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import DomainName from "@/components/DomainName";
 import EditIPSMGWDialog from "@/components/EditIPSMGWDialog";
@@ -13,7 +15,7 @@ import OneLine from "@/components/OneLine";
 import PageHeader from "@/components/PageHeader";
 import PeerStateChip from "@/components/PeerStateChip";
 import QueryAlert from "@/components/QueryAlert";
-import { realmRow, RouteStatus } from "@/components/RealmRow";
+import { realmRow } from "@/components/RealmRow";
 import SectionHeader from "@/components/SectionHeader";
 import SettingsTable from "@/components/SettingsTable";
 import SMSRouteDialog, { smscPeers } from "@/components/SMSRouteDialog";
@@ -140,31 +142,31 @@ export default function SMS() {
       sortable: false,
       renderCell: ({ row }) => (
         <>
-          <IconButton
+          <IconAction
+            reason={reasonUnless(editable)}
             size="small"
-            aria-label={`Edit route ${smsRouteName(row)}`}
+            label={`Edit route ${smsRouteName(row)}`}
             onClick={() => setRouteDialog({ route: row })}
           >
             <EditIcon fontSize="small" color="primary" />
-          </IconButton>
-          <IconButton
+          </IconAction>
+          <IconAction
+            reason={reasonUnless(editable)}
             size="small"
-            aria-label={`Delete route ${smsRouteName(row)}`}
+            label={`Delete route ${smsRouteName(row)}`}
             onClick={() => {
               deletion.reset();
               setDeleting(row);
             }}
           >
             <DeleteIcon fontSize="small" color="primary" />
-          </IconButton>
+          </IconAction>
         </>
       ),
     },
   ];
 
-  const columns = editable
-    ? allColumns
-    : allColumns.filter((c) => c.field !== "actions");
+  const columns = allColumns;
 
   return (
     <Box component="section" aria-labelledby="sms-title">
@@ -182,11 +184,6 @@ export default function SMS() {
       />
       <QueryAlert query={ipsmgw} subject="IP-SM-GW" />
       <QueryAlert query={identity} subject="IMS identity" />
-      {ipsmgw.data?.number === "" && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          No IP-SM-GW number: phones get no SMS over IP.
-        </Alert>
-      )}
       <SettingsTable
         label="IP-SM-GW"
         loading={ipsmgw.isPending || identity.isPending}
@@ -208,6 +205,7 @@ export default function SMS() {
               ipsmgw.data && editable
                 ? () => setEditingNumber(true)
                 : undefined,
+            editReason: ipsmgw.data && reasonUnless(editable),
           },
           {
             label: "Diameter Host",
@@ -234,9 +232,7 @@ export default function SMS() {
         id="sms-hss-title"
         title="HSS"
         description="Where the IP-SM-GW gets routing information, reports delivery status, and receives the routing requests the HSS forwards."
-      >
-        <RouteStatus route={s6c} />
-      </SectionHeader>
+      />
       <QueryAlert query={diameterRoutes} subject="Diameter routes" />
       <SettingsTable
         label="HSS"
@@ -246,7 +242,8 @@ export default function SMS() {
             s6c,
             "s6c",
             "The realm of your HSS, where S6c requests go.",
-            auth.can("diameter:update") ? setEditingRealm : undefined,
+            setEditingRealm,
+            auth.can("diameter:update"),
           ),
         ]}
       />
@@ -256,34 +253,24 @@ export default function SMS() {
         title={routes.data ? `Routes (${routes.data.length})` : "Routes"}
         description="The SMS-IWMSC of your SMSC that each short message from a phone goes to, by the service centre address the phone gives."
       >
-        {editable && (
-          <Button
-            variant="contained"
-            color="success"
-            size="small"
-            disabled={eligible.length === 0}
-            onClick={() => setRouteDialog({})}
-          >
-            Create Route
-          </Button>
-        )}
+        <ActionButton
+          variant="contained"
+          color="success"
+          size="small"
+          disabled={eligible.length === 0}
+          reason={
+            reasonUnless(editable) ??
+            (peers.data && eligible.length === 0
+              ? "First create a peer with the SGd role and a host on the Cores page."
+              : undefined)
+          }
+          onClick={() => setRouteDialog({})}
+        >
+          Create Route
+        </ActionButton>
       </SectionHeader>
       <QueryAlert query={routes} subject="SMS routes" />
       <QueryAlert query={peers} subject="Diameter peers" />
-      {peers.data && eligible.length === 0 && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          No SMSC peer. Create a peer with the SGd role and a host on the{" "}
-          <Link component={RouterLink} to="/cores">
-            Cores
-          </Link>{" "}
-          page.
-        </Alert>
-      )}
-      {routes.data?.length === 0 && eligible.length > 0 && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          No route: short messages from phones go nowhere.
-        </Alert>
-      )}
       {routes.isPending && <Skeleton variant="rounded" height={120} />}
       {routes.data && (
         <DataGrid<SMSRoute>

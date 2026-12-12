@@ -27,6 +27,7 @@ type Config struct {
 	MCPTTID  sip.URI
 	ClientID string
 	Token    string
+	SignIn   bool
 
 	Contact          func() sip.Address
 	Registrar        sip.URI
@@ -57,6 +58,8 @@ type Client struct {
 	reg    registration
 	aff    *publication
 	tok    atomic.Pointer[string]
+	id     atomic.Pointer[sip.URI]
+	etag   string
 }
 
 var (

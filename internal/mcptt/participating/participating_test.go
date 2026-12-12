@@ -1,6 +1,7 @@
 package participating
 
 import (
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/ellanetworks/ims/mcptt/identity"
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/mcpttinfo"
+	"github.com/ellanetworks/ims/sip/pocsettings"
 )
 
 func testConfig() settings.Settings {
@@ -147,6 +149,63 @@ func TestTerminate(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TS 24.379 clause 6.3.2.2.5.2
+// TS 24.379 clause 6.3.2.2.6.2
+func TestAnswerMode(t *testing.T) {
+	snap, err := settings.New(testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Unix(1e9, 0)
+	binding := func(client, contact string, mode pocsettings.AnswerMode, until time.Time) registrar.Binding {
+		return registrar.Binding{
+			MCPTTID: mustURI(t, "sip:bob@mcptt.example.com"), ClientID: client, IMPU: mustURI(t, "sip:bob@ims.example.com"),
+			Expires: now.Add(time.Hour), Contacts: []sip.Address{{URI: mustURI(t, contact)}},
+			Settings: registrar.Settings{AnswerMode: mode, Expires: until},
+		}
+	}
+
+	bound := bindings{
+		binding("c1", "sip:bob@192.0.2.1:5060", pocsettings.Manual, now.Add(time.Hour)),
+		binding("c2", "sip:bob@192.0.2.2:5060", pocsettings.Manual, now),
+		binding("c3", "sip:bob@192.0.2.3:5060", pocsettings.Automatic, now.Add(time.Hour)),
+		binding("c4", "sip:bob@192.0.2.4:5060", "", time.Time{}),
+	}
+
+	info, err := mcpttinfo.Encode(mcpttinfo.Info{Params: &mcpttinfo.Params{
+		SessionType: mcpttinfo.SessionPrearranged, RequestURI: mcpttinfo.URI("sip:bob@mcptt.example.com"),
+		CallingGroupID: mcpttinfo.URI("sip:fire@mcptt.example.com"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := sip.NewRequest("INVITE", snap.ParticipatingPSI())
+	req.Header.Set("From", "<sip:mcptt-controlling@mcptt.example.com>;tag=1")
+	req.Header.Set("Contact", identity.WithFeatures(sip.Address{URI: mustURI(t, "sip:mcptt-controlling@mcptt.example.com;gr=x")},
+		identity.Features(true)).String())
+	req.SetBodies(sip.NewBodyPart(mcpttinfo.ContentType, info))
+
+	p := New(Config{
+		Source: source{snap}, Bindings: bound, Affiliations: affiliated{"c1": true, "c2": true, "c3": true, "c4": true},
+		Router: Direct{}, Clock: clock{now},
+	})
+
+	got := map[string]string{}
+	for _, out := range p.Terminate(req).Invites {
+		got[out.URI.String()] = out.Header.Get("Answer-Mode")
+	}
+
+	want := map[string]string{
+		"sip:bob@192.0.2.1:5060": sip.AnswerModeManual, "sip:bob@192.0.2.2:5060": sip.AnswerModeAuto,
+		"sip:bob@192.0.2.3:5060": sip.AnswerModeAuto, "sip:bob@192.0.2.4:5060": sip.AnswerModeAuto,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("Answer-Mode %v, want %v", got, want)
 	}
 }
 

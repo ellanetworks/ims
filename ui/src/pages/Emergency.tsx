@@ -1,9 +1,12 @@
 import { useState } from "react";
-import { Box, Button, IconButton, Skeleton, Tab, Tabs } from "@mui/material";
+import { Box, Skeleton, Tab, Tabs } from "@mui/material";
+import ActionButton from "@/components/ActionButton";
+import { reasonUnless } from "@/utils/permissions";
 import { Delete as DeleteIcon, Edit as EditIcon } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useParams } from "react-router-dom";
+import IconAction from "@/components/IconAction";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import {
   EmergencyNumberDialog,
@@ -122,7 +125,9 @@ function SettingsTab() {
   });
 
   const edit = (s: EmergencySetting) =>
-    e && editable ? () => setSetting(s) : undefined;
+    e && editable
+      ? { onEdit: () => setSetting(s) }
+      : { editReason: e && reasonUnless(editable) };
 
   const numberColumns: GridColDef<EmergencyNumber>[] = [
     { field: "number", headerName: "Number", flex: 0.3, minWidth: 100 },
@@ -143,20 +148,22 @@ function SettingsTab() {
       sortable: false,
       renderCell: ({ row }) => (
         <>
-          <IconButton
+          <IconAction
+            reason={reasonUnless(editable)}
             size="small"
-            aria-label={`Edit number ${row.number}`}
+            label={`Edit number ${row.number}`}
             onClick={() => setNumberDialog({ number: row })}
           >
             <EditIcon fontSize="small" color="primary" />
-          </IconButton>
-          <IconButton
+          </IconAction>
+          <IconAction
+            reason={reasonUnless(editable)}
             size="small"
-            aria-label={`Delete number ${row.number}`}
+            label={`Delete number ${row.number}`}
             onClick={() => setDeleting({ kind: "number", number: row })}
           >
             <DeleteIcon fontSize="small" color="primary" />
-          </IconButton>
+          </IconAction>
         </>
       ),
     },
@@ -173,19 +180,17 @@ function SettingsTab() {
       sortable: false,
       renderCell: ({ row }) =>
         row.id !== SOS_URN && (
-          <IconButton
+          <IconAction
+            reason={reasonUnless(editable)}
             size="small"
-            aria-label={`Delete service URN ${row.id}`}
+            label={`Delete service URN ${row.id}`}
             onClick={() => setDeleting({ kind: "urn", urn: row.id })}
           >
             <DeleteIcon fontSize="small" color="primary" />
-          </IconButton>
+          </IconAction>
         ),
     },
   ];
-
-  const editableOnly = <T extends object>(columns: GridColDef<T>[]) =>
-    editable ? columns : columns.filter((c) => c.field !== "actions");
 
   const grid = {
     disableColumnSorting: true,
@@ -215,13 +220,13 @@ function SettingsTab() {
             label: "Emergency Calls",
             help: "When off, emergency calls get a 380 (Alternative Service) and emergency registrations are refused.",
             value: e && (e.enabled ? "On" : "Off"),
-            onEdit: edit("enabled"),
+            ...edit("enabled"),
           },
           {
             label: "Reason",
             help: "Shown to the phone in the 380 (Alternative Service) answer.",
             value: e?.reason,
-            onEdit: edit("reason"),
+            ...edit("reason"),
           },
           {
             label: "Provider",
@@ -232,6 +237,7 @@ function SettingsTab() {
                 ? `${e.provider.name}, ${e.provider.contact}`
                 : "Not set"),
             onEdit: e && editable ? () => setEditingProvider(true) : undefined,
+            editReason: e && reasonUnless(editable),
           },
         ]}
       />
@@ -241,15 +247,16 @@ function SettingsTab() {
         title={e ? `Numbers (${e.numbers.length})` : "Numbers"}
         description="The numbers dialled for emergency services."
       >
-        {editable && e && (
-          <Button
+        {e && (
+          <ActionButton
+            reason={reasonUnless(editable)}
             variant="contained"
             color="success"
             size="small"
             onClick={() => setNumberDialog({})}
           >
             Create Number
-          </Button>
+          </ActionButton>
         )}
       </SectionHeader>
       {emergency.isPending && <Skeleton variant="rounded" height={120} />}
@@ -258,7 +265,7 @@ function SettingsTab() {
           aria-labelledby="emergency-numbers-title"
           rows={e.numbers}
           getRowId={(row) => row.number}
-          columns={editableOnly(numberColumns)}
+          columns={numberColumns}
           localeText={{ noRowsLabel: "No numbers." }}
           {...grid}
         />
@@ -269,15 +276,16 @@ function SettingsTab() {
         title={e ? `Service URNs (${e.service_urns.length})` : "Service URNs"}
         description="The emergency service URNs phones call. A URN not listed falls back to its parent."
       >
-        {editable && e && (
-          <Button
+        {e && (
+          <ActionButton
+            reason={reasonUnless(editable)}
             variant="contained"
             color="success"
             size="small"
             onClick={() => setCreatingURN(true)}
           >
             Create Service URN
-          </Button>
+          </ActionButton>
         )}
       </SectionHeader>
       {emergency.isPending && <Skeleton variant="rounded" height={120} />}
@@ -285,7 +293,7 @@ function SettingsTab() {
         <DataGrid<{ id: string }>
           aria-labelledby="emergency-urns-title"
           rows={e.service_urns.map((id) => ({ id }))}
-          columns={editableOnly(urnColumns)}
+          columns={urnColumns}
           {...grid}
         />
       )}

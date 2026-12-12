@@ -15,6 +15,7 @@ import {
   readOnlyAuth,
   renderWithClient,
   stubApi,
+  expectAllDisabled,
 } from "@/test/render";
 
 const defaults: EmergencySettings = {
@@ -261,15 +262,9 @@ describe("Emergency", () => {
     renderAt("settings", readOnlyAuth);
 
     await row("911");
-    expect(
-      screen.queryByRole("button", { name: /^Create/ }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /^Edit/ }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /^Delete/ }),
-    ).not.toBeInTheDocument();
+    expectAllDisabled(screen.getAllByRole("button", { name: /^Create/ }));
+    expectAllDisabled(screen.getAllByRole("button", { name: /^Edit/ }));
+    expectAllDisabled(screen.getAllByRole("button", { name: /^Delete/ }));
   });
 
   it("sets the provider", async () => {
@@ -415,8 +410,8 @@ describe("Emergency", () => {
 
     renderAt("routes", readOnlyAuth);
     await row("County");
-    expect(
-      screen.queryByRole("button", { name: /^(Create|Edit|Delete)/ }),
-    ).toBeNull();
+    expectAllDisabled(
+      screen.getAllByRole("button", { name: /^(Create|Edit|Delete)/ }),
+    );
   });
 });

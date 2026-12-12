@@ -1,14 +1,7 @@
 import type { ReactNode } from "react";
-import {
-  Box,
-  Divider,
-  Drawer,
-  IconButton,
-  Link,
-  Stack,
-  Typography,
-} from "@mui/material";
+import { Box, Divider, Drawer, Link, Stack, Typography } from "@mui/material";
 import { Close as CloseIcon } from "@mui/icons-material";
+import IconAction from "@/components/IconAction";
 import DomainName from "@/components/DomainName";
 import DrawerSection from "@/components/DrawerSection";
 import Fields from "@/components/Fields";
@@ -177,9 +170,9 @@ function RegistrationDetail({
         >
           {numbers[0] ?? <DomainName name={subscriber} />}
         </Typography>
-        <IconButton aria-label="Close" onClick={onClose}>
+        <IconAction label="Close" onClick={onClose}>
           <CloseIcon />
-        </IconButton>
+        </IconAction>
       </Stack>
       <Divider />
       <DrawerSection id="subscriber-title" title="Subscriber">

@@ -16,4 +16,5 @@ fun Problem.text(): Int = when (this) {
     Problem.EXPIRED -> R.string.sign_in_expired
     Problem.NO_BROWSER -> R.string.sign_in_no_browser
     Problem.UNEXPECTED -> R.string.sign_in_unexpected
+    Problem.NOT_AUTHORISED -> R.string.sign_in_not_authorised
 }

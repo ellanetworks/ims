@@ -24,7 +24,7 @@ type saves struct {
 	errs []error
 }
 
-func (s *saves) SaveRegistrations(ctx context.Context, _ []Record, _ []string) error {
+func (s *saves) SaveRegistrations(ctx context.Context, _ []Record, _ []Key) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

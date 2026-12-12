@@ -1,19 +1,11 @@
 import { useState, type ReactNode } from "react";
-import {
-  Box,
-  Button,
-  IconButton,
-  Skeleton,
-  Stack,
-  Typography,
-} from "@mui/material";
+import { Box, Skeleton, Stack, Typography } from "@mui/material";
 import { Delete as DeleteIcon, Edit as EditIcon } from "@mui/icons-material";
-import {
-  DataGrid,
-  type GridColDef,
-  type GridValidRowModel,
-} from "@mui/x-data-grid";
+import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { reasonUnless } from "@/utils/permissions";
+import ActionButton from "@/components/ActionButton";
+import IconAction from "@/components/IconAction";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import Lines from "@/components/Lines";
 import OneLine from "@/components/OneLine";
@@ -90,21 +82,33 @@ function SectionHeader({
 
 function ActionButtons({
   name,
+  reason,
   onEdit,
   onDelete,
 }: {
   name: string;
+  reason: string | undefined;
   onEdit: () => void;
   onDelete: () => void;
 }) {
   return (
     <>
-      <IconButton size="small" aria-label={`Edit ${name}`} onClick={onEdit}>
+      <IconAction
+        reason={reason}
+        size="small"
+        label={`Edit ${name}`}
+        onClick={onEdit}
+      >
         <EditIcon fontSize="small" color="primary" />
-      </IconButton>
-      <IconButton size="small" aria-label={`Delete ${name}`} onClick={onDelete}>
+      </IconAction>
+      <IconAction
+        reason={reason}
+        size="small"
+        label={`Delete ${name}`}
+        onClick={onDelete}
+      >
         <DeleteIcon fontSize="small" color="primary" />
-      </IconButton>
+      </IconAction>
     </>
   );
 }
@@ -216,6 +220,7 @@ export default function SIPTrunks() {
       sortable: false,
       renderCell: ({ row }) => (
         <ActionButtons
+          reason={reasonUnless(editable)}
           name={row.name}
           onEdit={() => setTrunkDialog({ trunk: row })}
           onDelete={() => {
@@ -274,6 +279,7 @@ export default function SIPTrunks() {
       sortable: false,
       renderCell: ({ row }) => (
         <ActionButtons
+          reason={reasonUnless(editable)}
           name={`route ${routeName(row)}`}
           onEdit={() => setRouteDialog({ route: row })}
           onDelete={() => {
@@ -284,9 +290,6 @@ export default function SIPTrunks() {
       ),
     },
   ];
-
-  const visible = <T extends GridValidRowModel>(columns: GridColDef<T>[]) =>
-    editable ? columns : columns.filter((c) => c.field !== "actions");
 
   const gridProps = {
     disableColumnSorting: true,
@@ -309,16 +312,15 @@ export default function SIPTrunks() {
         title={trunks.data ? `Trunks (${trunks.data.length})` : "Trunks"}
         first
       >
-        {editable && (
-          <Button
-            variant="contained"
-            color="success"
-            size="small"
-            onClick={() => setTrunkDialog({})}
-          >
-            Create Trunk
-          </Button>
-        )}
+        <ActionButton
+          reason={reasonUnless(editable)}
+          variant="contained"
+          color="success"
+          size="small"
+          onClick={() => setTrunkDialog({})}
+        >
+          Create Trunk
+        </ActionButton>
       </SectionHeader>
       <QueryAlert query={trunks} subject="SIP trunks" />
       {trunks.isPending && <Skeleton variant="rounded" height={160} />}
@@ -327,7 +329,7 @@ export default function SIPTrunks() {
           {...gridProps}
           aria-labelledby="trunks-title"
           rows={trunks.data}
-          columns={visible(trunkColumns)}
+          columns={trunkColumns}
           localeText={{ noRowsLabel: "No trunks." }}
         />
       )}
@@ -336,17 +338,16 @@ export default function SIPTrunks() {
         id="routes-title"
         title={routes.data ? `Routes (${routes.data.length})` : "Routes"}
       >
-        {editable && (
-          <Button
-            variant="contained"
-            color="success"
-            size="small"
-            disabled={!trunks.data?.length}
-            onClick={() => setRouteDialog({})}
-          >
-            Create Route
-          </Button>
-        )}
+        <ActionButton
+          reason={reasonUnless(editable)}
+          variant="contained"
+          color="success"
+          size="small"
+          disabled={!trunks.data?.length}
+          onClick={() => setRouteDialog({})}
+        >
+          Create Route
+        </ActionButton>
       </SectionHeader>
       <QueryAlert query={routes} subject="SIP routes" />
       {routes.isPending && <Skeleton variant="rounded" height={120} />}
@@ -355,7 +356,7 @@ export default function SIPTrunks() {
           {...gridProps}
           aria-labelledby="routes-title"
           rows={routes.data.toSorted(byPrefix)}
-          columns={visible(routeColumns)}
+          columns={routeColumns}
           localeText={{ noRowsLabel: "No routes." }}
         />
       )}

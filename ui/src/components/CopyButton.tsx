@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { IconButton, Tooltip } from "@mui/material";
 import {
   Check as CheckIcon,
   ContentCopy as ContentCopyIcon,
 } from "@mui/icons-material";
+import IconAction from "@/components/IconAction";
 
 export default function CopyButton({
   value,
@@ -25,14 +25,17 @@ export default function CopyButton({
   };
 
   return (
-    <Tooltip title={copied ? "Copied" : "Copy"} arrow>
-      <IconButton size="small" onClick={copy} aria-label={`Copy ${label}`}>
-        {copied ? (
-          <CheckIcon fontSize="small" color="success" />
-        ) : (
-          <ContentCopyIcon fontSize="small" />
-        )}
-      </IconButton>
-    </Tooltip>
+    <IconAction
+      size="small"
+      onClick={copy}
+      label={`Copy ${label}`}
+      tooltip={copied ? "Copied" : `Copy ${label}`}
+    >
+      {copied ? (
+        <CheckIcon fontSize="small" color="success" />
+      ) : (
+        <ContentCopyIcon fontSize="small" />
+      )}
+    </IconAction>
   );
 }

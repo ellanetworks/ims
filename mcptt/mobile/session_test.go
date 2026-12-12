@@ -21,6 +21,7 @@ import (
 	"github.com/ellanetworks/ims/internal/mcptt/registrar"
 	"github.com/ellanetworks/ims/internal/mcptt/server"
 	serversettings "github.com/ellanetworks/ims/internal/mcptt/settings"
+	"github.com/ellanetworks/ims/mcptt/client"
 	"github.com/ellanetworks/ims/mcptt/client/clienttest"
 	"github.com/ellanetworks/ims/mcptt/media"
 	"github.com/ellanetworks/ims/sip"
@@ -914,5 +915,78 @@ func TestDefaultPSI(t *testing.T) {
 
 	if got := s.psi.String(); got != "sip:mcptt-participating@mcptt.ims.mnc001.mcc001.3gppnetwork.org" {
 		t.Errorf("PSI %s", got)
+	}
+}
+
+// TS 24.379 clause 7.2.2
+// TS 24.379 clause 7.2.1A
+// TS 33.180 clause 5.1.3.2.1
+func TestSignIn(t *testing.T) {
+	addr := directServer(t)
+	p := newPlatform()
+
+	set := testSettings(addr, "alice", 2)
+	set.SignIn, set.MCPTTID = true, ""
+
+	s, err := newSession(p, set)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(s.Stop)
+
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	if e := p.await(t, "registration", ""); !e.Registered {
+		t.Fatalf("registration without a token %+v", e)
+	}
+
+	alice := "sip:alice@mcptt.example.com"
+	exp := time.Now().Add(time.Hour)
+
+	if err := s.SignIn(alice, client.UnsignedToken("sip:bob@mcptt.example.com", set.ClientID, exp)); err != nil {
+		t.Fatal(err)
+	}
+
+	if e := p.await(t, "authorisation", ""); e.SignedIn || e.Status != 403 || !strings.HasPrefix(e.Warning, "101") {
+		t.Fatalf("authorisation with another user's token %+v", e)
+	}
+
+	if err := s.SignIn(alice, client.UnsignedToken(alice, set.ClientID, exp)); err != nil {
+		t.Fatal(err)
+	}
+
+	if e := p.await(t, "authorisation", ""); !e.SignedIn || e.Status != 200 {
+		t.Fatalf("authorisation %+v", e)
+	}
+
+	if e := p.await(t, "affiliation", ""); e.Status != 200 {
+		t.Fatalf("affiliation %+v", e)
+	}
+
+	s.SetToken(client.UnsignedToken(alice, set.ClientID, exp.Add(time.Minute)))
+
+	if e := p.await(t, "authorisation", ""); !e.SignedIn || e.Status != 200 {
+		t.Fatalf("authorisation of the refreshed token %+v", e)
+	}
+
+	s.SignOut()
+
+	if e := p.await(t, "authorisation", ""); e.SignedIn || e.Status != 200 {
+		t.Fatalf("sign-out %+v", e)
+	}
+
+	if err := s.SignIn(alice, client.UnsignedToken(alice, set.ClientID, exp)); err != nil {
+		t.Fatal(err)
+	}
+
+	if e := p.await(t, "authorisation", ""); !e.SignedIn {
+		t.Fatalf("authorisation again %+v", e)
+	}
+
+	if e := p.await(t, "affiliation", ""); e.Status != 200 {
+		t.Fatalf("affiliation again %+v", e)
 	}
 }

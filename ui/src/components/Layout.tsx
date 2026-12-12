@@ -4,7 +4,6 @@ import {
   Box,
   Divider,
   Drawer,
-  IconButton,
   List,
   ListItem,
   ListItemButton,
@@ -44,6 +43,7 @@ import {
   Emergency as EmergencyIcon,
 } from "@mui/icons-material";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import IconAction from "@/components/IconAction";
 import DeploymentIdentity from "@/components/DeploymentIdentity";
 import Footer from "@/components/Footer";
 import Logo from "@/components/Logo";
@@ -244,15 +244,15 @@ export default function Layout({ children }: { children: ReactNode }) {
       <AppBar position="fixed" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
         <Toolbar>
           {isMobile && (
-            <IconButton
+            <IconAction
               color="inherit"
-              aria-label="open drawer"
+              label="open drawer"
               edge="start"
               onClick={() => setMobileOpen(!mobileOpen)}
               sx={{ mr: 2 }}
             >
               <MenuIcon />
-            </IconButton>
+            </IconAction>
           )}
           <Logo />
           <Typography variant="h6" noWrap component="div" sx={{ ml: 2 }}>
@@ -262,18 +262,18 @@ export default function Layout({ children }: { children: ReactNode }) {
           <Box sx={{ mr: 2, minWidth: 0 }}>
             <DeploymentIdentity />
           </Box>
-          <IconButton
+          <IconAction
             size="large"
             edge="end"
             color="inherit"
-            aria-label="Account menu"
+            label="Account menu"
             aria-haspopup="menu"
             aria-expanded={accountEl !== null}
             aria-controls={accountEl !== null ? "account-menu" : undefined}
             onClick={(e) => setAccountEl(e.currentTarget)}
           >
             <AccountCircleIcon />
-          </IconButton>
+          </IconAction>
           <Menu
             id="account-menu"
             anchorEl={accountEl}

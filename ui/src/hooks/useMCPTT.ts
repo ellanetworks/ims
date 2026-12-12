@@ -7,6 +7,7 @@ import {
   listClientRegistrations,
   listGroupCalls,
   listGroups,
+  listUnauthorisedRegistrations,
   listUsers,
   mcpttKeys,
 } from "@/queries/mcptt";
@@ -67,6 +68,11 @@ export function useMCPTTLive(enabled = true) {
     registrations: useQuery({
       queryKey: mcpttKeys.registrations,
       queryFn: listClientRegistrations,
+      ...live,
+    }),
+    unauthorised: useQuery({
+      queryKey: mcpttKeys.unauthorised,
+      queryFn: listUnauthorisedRegistrations,
       ...live,
     }),
     affiliations: useQuery({

@@ -22,6 +22,8 @@ interface EditDialogProps {
   pendingLabel?: string;
   failure?: string;
   notice?: ReactNode;
+  maxWidth?: "sm" | "md";
+  minHeight?: number;
 }
 
 export default function EditDialog({
@@ -36,6 +38,8 @@ export default function EditDialog({
   pendingLabel = "Updating…",
   failure = "Could not update",
   notice,
+  maxWidth = "sm",
+  minHeight,
 }: EditDialogProps) {
   const content = useRef<HTMLDivElement>(null);
 
@@ -54,11 +58,11 @@ export default function EditDialog({
       open
       onClose={onClose}
       fullWidth
-      maxWidth="sm"
+      maxWidth={maxWidth}
       slotProps={{ paper: { component: "form", onSubmit: submit } }}
     >
       <DialogTitle>{title}</DialogTitle>
-      <DialogContent dividers ref={content}>
+      <DialogContent dividers ref={content} sx={{ minHeight }}>
         <Stack spacing={2}>
           <DialogError error={error} prefix={failure} />
           {children}

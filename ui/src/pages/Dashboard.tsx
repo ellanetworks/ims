@@ -756,7 +756,7 @@ export default function Dashboard() {
     error: failedToLoad(metrics),
   };
   const count = (n: number | undefined) =>
-    n === undefined ? "N/A" : nf.format(n);
+    n === undefined ? "—" : nf.format(n);
 
   const byOutcome = counts.data;
   const groups = OUTCOME_GROUPS.map((group) => ({
@@ -1100,14 +1100,14 @@ export default function Dashboard() {
               >
                 {operator.data
                   ? `${operator.data.mcc} / ${operator.data.mnc}`
-                  : "N/A"}
+                  : "—"}
               </SystemItem>
               <SystemItem
                 label="Home Domain"
                 hint="SIP domain of the subscribers of this IMS."
                 loading={sip.isPending}
               >
-                {sip.data ? <OneLine text={sip.data.home_domain} /> : "N/A"}
+                {sip.data ? <OneLine text={sip.data.home_domain} /> : "—"}
               </SystemItem>
               <SystemItem
                 label="P-CSCF Addresses"
@@ -1134,7 +1134,7 @@ export default function Dashboard() {
                 loading={metrics.isPending}
               >
                 {startedAt === undefined
-                  ? "N/A"
+                  ? "—"
                   : formatUptime(metrics.dataUpdatedAt / 1000 - startedAt)}
               </SystemItem>
               <SystemItem
@@ -1142,14 +1142,14 @@ export default function Dashboard() {
                 hint="RAM used by the IMS process (resident set size): what the operating system and a container memory limit count."
                 loading={metrics.isPending}
               >
-                {memory === undefined ? "N/A" : formatBytes(memory)}
+                {memory === undefined ? "—" : formatBytes(memory)}
               </SystemItem>
               <SystemItem
                 label="Database Size"
                 hint="Size of the database on disk, its write-ahead log included."
                 loading={metrics.isPending}
               >
-                {database === undefined ? "N/A" : formatBytes(database)}
+                {database === undefined ? "—" : formatBytes(database)}
               </SystemItem>
             </Grid>
           </Card>

@@ -3,7 +3,13 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import Registrations from "@/pages/Registrations";
 import type { Registration } from "@/queries/registrations";
 import { contact, registration } from "@/test/fixtures";
-import { json, readOnlyAuth, renderWithClient, stubApi } from "@/test/render";
+import {
+  json,
+  readOnlyAuth,
+  renderWithClient,
+  stubApi,
+  expectAllDisabled,
+} from "@/test/render";
 import { identitiesOf } from "@/utils/registrations";
 
 const alice = registration({
@@ -106,12 +112,9 @@ describe("Registrations", () => {
     renderWithClient(<Registrations />, readOnlyAuth);
 
     await screen.findByText(imsiOf(alice));
-    expect(
-      screen.queryByRole("button", { name: /^Re-authenticate/ }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("columnheader", { name: "Actions" }),
-    ).not.toBeInTheDocument();
+    expectAllDisabled(
+      screen.getAllByRole("button", { name: /^Re-authenticate/ }),
+    );
   });
 
   it("lists the registrations", async () => {

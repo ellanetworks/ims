@@ -41,6 +41,7 @@ enum class Problem {
     EXPIRED,
     NO_BROWSER,
     UNEXPECTED,
+    NOT_AUTHORISED,
 }
 
 class HttpException(val code: Int, val body: String) : Exception("HTTP $code")

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Button, IconButton } from "@mui/material";
 import { Delete as DeleteIcon, Edit as EditIcon } from "@mui/icons-material";
 import {
   DataGrid,
@@ -7,6 +6,9 @@ import {
   type GridPaginationModel,
 } from "@mui/x-data-grid";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { reasonUnless } from "@/utils/permissions";
+import ActionButton from "@/components/ActionButton";
+import IconAction from "@/components/IconAction";
 import CellLocationDialog from "@/components/CellLocationDialog";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import QueryAlert from "@/components/QueryAlert";
@@ -103,20 +105,22 @@ export function CellLocationsTab() {
       sortable: false,
       renderCell: ({ row }) => (
         <>
-          <IconButton
+          <IconAction
+            reason={reasonUnless(editable)}
             size="small"
-            aria-label={`Edit location of cell ${cellName(row.cell)}`}
+            label={`Edit location of cell ${cellName(row.cell)}`}
             onClick={() => setDialog({ location: row })}
           >
             <EditIcon fontSize="small" color="primary" />
-          </IconButton>
-          <IconButton
+          </IconAction>
+          <IconAction
+            reason={reasonUnless(editable)}
             size="small"
-            aria-label={`Delete location of cell ${cellName(row.cell)}`}
+            label={`Delete location of cell ${cellName(row.cell)}`}
             onClick={() => setDeleting(row)}
           >
             <DeleteIcon fontSize="small" color="primary" />
-          </IconButton>
+          </IconAction>
         </>
       ),
     },
@@ -130,24 +134,21 @@ export function CellLocationsTab() {
         description="Where each cell is. Emergency calls send it to the PSAP as the caller's network location."
         first
       >
-        {editable && (
-          <Button
-            variant="contained"
-            color="success"
-            size="small"
-            onClick={() => setDialog({})}
-          >
-            Create Location
-          </Button>
-        )}
+        <ActionButton
+          reason={reasonUnless(editable)}
+          variant="contained"
+          color="success"
+          size="small"
+          onClick={() => setDialog({})}
+        >
+          Create Location
+        </ActionButton>
       </SectionHeader>
       <QueryAlert query={locations} subject="Cell locations" />
       <DataGrid<CellLocation>
         aria-labelledby="cell-locations-title"
         rows={data?.items ?? []}
-        columns={
-          editable ? columns : columns.filter((c) => c.field !== "actions")
-        }
+        columns={columns}
         loading={isFetching && !data}
         paginationMode="server"
         rowCount={data?.total_count ?? 0}

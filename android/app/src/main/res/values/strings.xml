@@ -12,6 +12,7 @@
 
     <string name="status_stopped">Signed out</string>
     <string name="sign_in">Sign in</string>
+    <string name="status_signed_out">Registered. Sign in to use push to talk.</string>
     <string name="sign_out">Sign out</string>
     <string name="status_unconfigured">Not configured</string>
     <string name="status_missing">Set the %1$s in Settings.</string>
@@ -46,6 +47,7 @@
     <string name="sign_in_no_mcptt_id">Your account has no MCPTT ID at the identity provider.</string>
     <string name="sign_in_expired">Your sign-in expired. Sign in again.</string>
     <string name="sign_in_no_browser">There\'s no browser to sign in with.</string>
+    <string name="sign_in_not_authorised">The MCPTT server refused your sign-in. Sign in again.</string>
     <string name="sign_in_unexpected">The identity provider sent an unexpected answer.</string>
     <string name="identity_provider_invalid">Enter an https:// address.</string>
     <string name="identity_provider_client_required">Enter the client ID.</string>
@@ -95,6 +97,7 @@
     <string name="call_lost">Call lost: %1$s</string>
     <string name="call_lost_detail">The network ended the call. Press the PTT to call again.</string>
     <string name="ptt_unavailable">Not registered</string>
+    <string name="signed_out">Signed out</string>
     <string name="ptt_state_idle">Not talking</string>
     <string name="ptt_state_talking">Talking</string>
     <string name="ptt_state_waiting">Waiting for permission</string>

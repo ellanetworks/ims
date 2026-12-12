@@ -332,13 +332,13 @@ describe("Dashboard", () => {
     expect(await systemValue("Uptime")).toMatch(/^\d+ d \d+ h$/);
   });
 
-  it("shows N/A for a metric the IMS does not expose", async () => {
+  it("shows — for a metric the IMS does not expose", async () => {
     serve({ metrics: () => new Response("", { status: 200 }) });
     renderDashboard();
 
-    await within(await findPanel("Now")).findAllByText("N/A");
-    expect(stat("Registered")).toHaveTextContent("N/A");
-    expect(stat("Active Calls")).toHaveTextContent("N/A");
+    await within(await findPanel("Now")).findAllByText("—");
+    expect(stat("Registered")).toHaveTextContent("—");
+    expect(stat("Active Calls")).toHaveTextContent("—");
   });
 
   it("says when the metrics fail to load", async () => {

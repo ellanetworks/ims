@@ -2121,6 +2121,46 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
 
+  /api/v1/mcptt/unauthorised-registrations:
+    get:
+      tags: [MCPTT live state]
+      operationId: listMCPTTUnauthorisedRegistrations
+      summary: List the registrations without service authorisation
+      description: The IMS public user identities registered to the MCPTT server whose client has not signed in, by IMPU.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "200":
+          description: A page of them
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: object
+                    required: [items, page, per_page, total_count]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/MCPTTUnauthorisedRegistration"
+                      page:
+                        type: integer
+                      per_page:
+                        type: integer
+                      total_count:
+                        type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
   /api/v1/mcptt/affiliations:
     get:
       tags: [MCPTT live state]
@@ -5454,6 +5494,22 @@ components:
           description: The contacts the client registered, in direct mode; none through the IMS.
           items:
             type: string
+
+    MCPTTUnauthorisedRegistration:
+      type: object
+      required: [impu, impus, expires_at]
+      properties:
+        impu:
+          type: string
+          description: The IMS public user identity registered.
+        impus:
+          type: array
+          description: The public user identities of its implicit registration set, impu first.
+          items:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
 
     MCPTTAffiliation:
       type: object

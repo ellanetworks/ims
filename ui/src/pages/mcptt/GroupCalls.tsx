@@ -1,15 +1,9 @@
 import { useEffect, useState } from "react";
-import {
-  Box,
-  Chip,
-  Divider,
-  Drawer,
-  IconButton,
-  Stack,
-  Typography,
-} from "@mui/material";
+import { Chip, Divider, Drawer, Stack, Typography } from "@mui/material";
 import { Close as CloseIcon, Mic as MicIcon } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
+import IconAction from "@/components/IconAction";
+import DetailTable from "@/components/DetailTable";
 import DrawerSection from "@/components/DrawerSection";
 import Fields from "@/components/Fields";
 import QueryAlert from "@/components/QueryAlert";
@@ -20,6 +14,7 @@ import { formatTimestamp } from "@/utils/dates";
 import {
   formatElapsed,
   groupLabel,
+  roleLabel,
   sameIdentity,
   shortID,
   userLabel,
@@ -73,7 +68,7 @@ function CallDrawer({
       sx={{ zIndex: (theme) => theme.zIndex.modal }}
       slotProps={{
         paper: {
-          sx: { width: { xs: "100%", sm: 520 } },
+          sx: { width: { xs: "100%", sm: 640 } },
           "aria-labelledby": "call-drawer-title",
         },
       }}
@@ -92,9 +87,9 @@ function CallDrawer({
             >
               {names.group(call.group_id)}
             </Typography>
-            <IconButton aria-label="Close" onClick={onClose}>
+            <IconAction label="Close" onClick={onClose}>
               <CloseIcon />
-            </IconButton>
+            </IconAction>
           </Stack>
           <Divider />
           <DrawerSection id="call-title" title="Call">
@@ -122,42 +117,39 @@ function CallDrawer({
             id="call-participants-title"
             title={`Participants (${call.participants.length})`}
           >
-            <Stack
-              component="ul"
-              spacing={1}
-              sx={{ m: 0, p: 0, listStyle: "none" }}
-            >
-              {call.participants.map((p) => (
-                <Stack
-                  key={p.mcptt_id}
-                  component="li"
-                  direction="row"
-                  sx={{ alignItems: "center", gap: 1 }}
-                >
-                  <Box sx={{ flexGrow: 1 }}>{names.user(p.mcptt_id)}</Box>
-                  {call.talker &&
-                    sameIdentity(call.talker.mcptt_id, p.mcptt_id) && (
+            <DetailTable
+              label="Participants"
+              rows={call.participants}
+              rowKey={(p) => p.mcptt_id}
+              empty="Nobody yet."
+              columns={[
+                { header: "Participant", cell: (p) => names.user(p.mcptt_id) },
+                { header: "Role", cell: (p) => roleLabel(p.recvonly) },
+                {
+                  header: "Required",
+                  cell: (p) => (p.required ? "Yes" : "No"),
+                },
+                {
+                  header: "Status",
+                  cell: (p) =>
+                    call.talker &&
+                    sameIdentity(call.talker.mcptt_id, p.mcptt_id) ? (
                       <Chip
                         size="small"
                         color="success"
                         icon={<MicIcon />}
                         label="Talking"
                       />
-                    )}
-                  {p.recvonly && (
-                    <Chip size="small" variant="outlined" label="Listen only" />
-                  )}
-                  {p.required && (
-                    <Chip size="small" variant="outlined" label="Required" />
-                  )}
-                  <Chip
-                    size="small"
-                    variant={p.state === "joined" ? "filled" : "outlined"}
-                    label={p.state === "joined" ? "Joined" : "Invited"}
-                  />
-                </Stack>
-              ))}
-            </Stack>
+                    ) : (
+                      <Chip
+                        size="small"
+                        variant={p.state === "joined" ? "filled" : "outlined"}
+                        label={p.state === "joined" ? "Joined" : "Invited"}
+                      />
+                    ),
+                },
+              ]}
+            />
           </DrawerSection>
         </Stack>
       )}
@@ -246,7 +238,7 @@ export function CallsTab() {
         disableRowSelectionOnClick
         disableVirtualization
         autoHeight
-        localeText={{ noRowsLabel: "No group call in progress." }}
+        localeText={{ noRowsLabel: "No group calls." }}
         sx={gridSx}
       />
       <CallDrawer

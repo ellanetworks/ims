@@ -1,12 +1,10 @@
 import { useMemo, useState } from "react";
 import {
-  Alert,
   Box,
   Button,
   Chip,
   FormControlLabel,
   FormControl,
-  IconButton,
   InputLabel,
   MenuItem,
   Select,
@@ -23,6 +21,9 @@ import {
 } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { reasonUnless } from "@/utils/permissions";
+import ActionButton from "@/components/ActionButton";
+import IconAction from "@/components/IconAction";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import EditSIPMessageSettingsDialog from "@/components/EditSIPMessageSettingsDialog";
 import PageHeader from "@/components/PageHeader";
@@ -411,18 +412,17 @@ export default function SIPMessages() {
         >
           Refresh
         </Button>
-        {auth.can("sip_message:clear") && (
-          <Button
-            variant="outlined"
-            color="error"
-            size="small"
-            startIcon={<DeleteOutlineIcon />}
-            onClick={() => setClearing(true)}
-            disabled={!data || data.total_count === 0}
-          >
-            Clear All
-          </Button>
-        )}
+        <ActionButton
+          reason={reasonUnless(auth.can("sip_message:clear"))}
+          variant="outlined"
+          color="error"
+          size="small"
+          startIcon={<DeleteOutlineIcon />}
+          onClick={() => setClearing(true)}
+          disabled={!data || data.total_count === 0}
+        >
+          Clear All
+        </ActionButton>
         <Box sx={{ flex: 1 }} />
         <FormControlLabel
           control={
@@ -454,24 +454,24 @@ export default function SIPMessages() {
         >
           Retention:{" "}
           <strong>{s ? plural(s.retention_days, "day") : "…"}</strong>
-          {s && auth.can("sip_message:update_settings") && (
-            <IconButton
-              aria-label="edit SIP message retention"
+          {s && (
+            <IconAction
+              label="Edit SIP message retention"
               size="small"
               color="primary"
+              reason={reasonUnless(auth.can("sip_message:update_settings"))}
               onClick={() => setEditing(true)}
             >
               <EditIcon fontSize="small" />
-            </IconButton>
+            </IconAction>
           )}
         </Typography>
       </Box>
       {s && !s.enabled && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          SIP messages are not being stored. Signalling is not recorded until
-          storage is turned back on. Messages already stored are kept until the
-          retention period removes them.
-        </Alert>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          Storage is off, so new SIP messages are not recorded. Messages already
+          stored are kept until the retention period removes them.
+        </Typography>
       )}
       <QueryAlert query={messages} subject="SIP messages" />
       <QueryAlert query={settings} subject="SIP message capture settings" />

@@ -1,25 +1,23 @@
 import { useMemo, useState } from "react";
-import {
-  Button,
-  Chip,
-  IconButton,
-  Stack,
-  TextField,
-  Typography,
-} from "@mui/material";
+import { Chip, Stack, TextField, Typography } from "@mui/material";
 import {
   Delete as DeleteIcon,
   Edit as EditIcon,
+  Group as MembersIcon,
   Mic as MicIcon,
 } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { reasonUnless } from "@/utils/permissions";
+import ActionButton from "@/components/ActionButton";
+import IconAction from "@/components/IconAction";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import QueryAlert from "@/components/QueryAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
 import GroupDialog from "@/components/mcptt/GroupDialog";
 import GroupDrawer from "@/components/mcptt/GroupDrawer";
+import MembersDialog from "@/components/mcptt/MembersDialog";
 import { useMCPTTLive, useMCPTTSettings } from "@/hooks/useMCPTT";
 import { deleteGroup, type Group, mcpttKeys } from "@/queries/mcptt";
 import { gridSx, NameCell } from "@/pages/mcptt/Users";
@@ -37,6 +35,7 @@ export function GroupsTab() {
   const [dialog, setDialog] = useState<{ group?: Group } | null>(null);
   const [deleting, setDeleting] = useState<Group | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [managing, setManaging] = useState<string | null>(null);
 
   const deletion = useMutation({
     mutationFn: (g: Group) => deleteGroup(g.group_id),
@@ -65,6 +64,9 @@ export function GroupsTab() {
   );
   const shown = selected
     ? (groups.data?.find((g) => g.group_id === selected) ?? null)
+    : null;
+  const managed = managing
+    ? (groups.data?.find((g) => g.group_id === managing) ?? null)
     : null;
   const nameOf = (id: string) => {
     const u = allUsers.find((x) => sameIdentity(x.mcptt_id, id));
@@ -133,25 +135,38 @@ export function GroupsTab() {
     {
       field: "actions",
       headerName: "Actions",
-      width: 96,
+      width: 132,
       align: "right",
       headerAlign: "right",
       sortable: false,
       renderCell: ({ row }) => (
         <>
-          <IconButton
+          <IconAction
+            reason={reasonUnless(editable)}
             size="small"
-            aria-label={`Edit ${groupLabel(row, domain)}`}
+            label={`Manage the members of ${groupLabel(row, domain)}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setManaging(row.group_id);
+            }}
+          >
+            <MembersIcon fontSize="small" color="primary" />
+          </IconAction>
+          <IconAction
+            reason={reasonUnless(editable)}
+            size="small"
+            label={`Edit ${groupLabel(row, domain)}`}
             onClick={(e) => {
               e.stopPropagation();
               setDialog({ group: row });
             }}
           >
             <EditIcon fontSize="small" color="primary" />
-          </IconButton>
-          <IconButton
+          </IconAction>
+          <IconAction
+            reason={reasonUnless(editable)}
             size="small"
-            aria-label={`Delete ${groupLabel(row, domain)}`}
+            label={`Delete ${groupLabel(row, domain)}`}
             onClick={(e) => {
               e.stopPropagation();
               deletion.reset();
@@ -159,14 +174,12 @@ export function GroupsTab() {
             }}
           >
             <DeleteIcon fontSize="small" color="primary" />
-          </IconButton>
+          </IconAction>
         </>
       ),
     },
   ];
-  const columns = editable
-    ? allColumns
-    : allColumns.filter((c) => c.field !== "actions");
+  const columns = allColumns;
 
   return (
     <>
@@ -185,18 +198,17 @@ export function GroupsTab() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Name or group ID"
-          sx={{ minWidth: 260 }}
+          sx={{ width: 360, maxWidth: "100%" }}
         />
-        {editable && (
-          <Button
-            variant="contained"
-            color="success"
-            onClick={() => setDialog({})}
-            disabled={users.data === undefined}
-          >
-            Create Group
-          </Button>
-        )}
+        <ActionButton
+          reason={reasonUnless(editable)}
+          variant="contained"
+          color="success"
+          onClick={() => setDialog({})}
+          disabled={users.data === undefined}
+        >
+          Create Group
+        </ActionButton>
       </Stack>
       <QueryAlert query={groups} subject="groups" />
       <QueryAlert query={users} subject="users" />
@@ -229,6 +241,14 @@ export function GroupsTab() {
           users={allUsers}
           domain={domain}
           onClose={() => setDialog(null)}
+        />
+      )}
+      {managed && (
+        <MembersDialog
+          group={managed}
+          users={allUsers}
+          domain={domain}
+          onClose={() => setManaging(null)}
         />
       )}
       {deleting && (

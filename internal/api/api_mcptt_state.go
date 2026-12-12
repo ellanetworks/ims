@@ -12,6 +12,7 @@ import (
 
 type MCPTTState interface {
 	Registrations() ([]MCPTTRegistration, error)
+	UnauthorisedRegistrations() ([]MCPTTUnauthorisedRegistration, error)
 	Affiliations() ([]MCPTTAffiliation, error)
 	Calls(ctx context.Context) ([]MCPTTCall, error)
 	Call(ctx context.Context, id string) (MCPTTCall, bool, error)
@@ -26,6 +27,13 @@ type MCPTTRegistration struct {
 	Since    time.Time
 	Expires  time.Time
 	Contacts []string
+}
+
+// TS 24.379 clause 7.3.3
+type MCPTTUnauthorisedRegistration struct {
+	IMPU    string
+	IMPUs   []string
+	Expires time.Time
 }
 
 // TS 24.379 clause 9.2.2.2.2
@@ -68,6 +76,12 @@ type MCPTTRegistrationResponse struct {
 	Since     string   `json:"since"`
 	ExpiresAt string   `json:"expires_at"`
 	Contacts  []string `json:"contacts"`
+}
+
+type MCPTTUnauthorisedRegistrationResponse struct {
+	IMPU      string   `json:"impu"`
+	IMPUs     []string `json:"impus"`
+	ExpiresAt string   `json:"expires_at"`
 }
 
 type MCPTTAffiliationResponse struct {
@@ -133,6 +147,34 @@ func ListMCPTTRegistrations(cfg Config) http.Handler {
 			resp.Items = append(resp.Items, MCPTTRegistrationResponse{
 				MCPTTID: g.MCPTTID, ClientID: g.ClientID, IMPU: g.IMPU, IMPUs: orEmpty(g.IMPUs), Since: formatTime(g.Since),
 				ExpiresAt: formatTime(g.Expires), Contacts: orEmpty(g.Contacts),
+			})
+		}
+
+		writeResponse(r.Context(), w, resp, http.StatusOK, cfg.Logger)
+	})
+}
+
+func ListMCPTTUnauthorisedRegistrations(cfg Config) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page, perPage, ok := pagination(w, r, cfg)
+		if !ok {
+			return
+		}
+
+		regs, err := cfg.MCPTTState.UnauthorisedRegistrations()
+		if err != nil {
+			writeError(r.Context(), w, http.StatusServiceUnavailable, "MCPTT is unavailable", err, cfg.Logger)
+			return
+		}
+
+		slices.SortFunc(regs, func(a, b MCPTTUnauthorisedRegistration) int { return cmp.Compare(a.IMPU, b.IMPU) })
+
+		resp := mcpttPage[MCPTTUnauthorisedRegistrationResponse]{
+			Items: []MCPTTUnauthorisedRegistrationResponse{}, Page: page, PerPage: perPage, TotalCount: len(regs),
+		}
+		for _, g := range paged(regs, page, perPage) {
+			resp.Items = append(resp.Items, MCPTTUnauthorisedRegistrationResponse{
+				IMPU: g.IMPU, IMPUs: orEmpty(g.IMPUs), ExpiresAt: formatTime(g.Expires),
 			})
 		}
 

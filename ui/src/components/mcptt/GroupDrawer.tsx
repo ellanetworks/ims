@@ -1,134 +1,22 @@
-import { useState, type ReactNode } from "react";
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  Divider,
-  Drawer,
-  IconButton,
-  Stack,
-  Switch,
-  Tooltip,
-  Typography,
-} from "@mui/material";
-import {
-  Add as AddIcon,
-  Close as CloseIcon,
-  Delete as DeleteIcon,
-  Edit as EditIcon,
-  Mic as MicIcon,
-} from "@mui/icons-material";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import ConfirmDialog from "@/components/ConfirmDialog";
-import { useAuth } from "@/contexts/AuthContext";
-import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
+import type { ReactNode } from "react";
+import { Alert, Divider, Drawer, Stack, Typography } from "@mui/material";
+import { Close as CloseIcon, Mic as MicIcon } from "@mui/icons-material";
+import IconAction from "@/components/IconAction";
 import CopyButton from "@/components/CopyButton";
+import DetailTable from "@/components/DetailTable";
 import DrawerSection from "@/components/DrawerSection";
 import Fields from "@/components/Fields";
 import AffiliationChip from "@/components/mcptt/AffiliationChip";
-import MemberDialog from "@/components/mcptt/MemberDialog";
+import type { Affiliation, Group, GroupCall, MCPTTUser } from "@/queries/mcptt";
 import {
-  type Affiliation,
-  deleteMember,
-  type Group,
-  type GroupCall,
-  type Member,
-  mcpttKeys,
-  type MCPTTUser,
-  putMember,
-} from "@/queries/mcptt";
-import {
+  affiliationLabel,
   formatDuration,
   formatElapsed,
   groupLabel,
+  roleLabel,
   sameIdentity,
   userLabel,
 } from "@/utils/mcptt";
-
-function MemberRow({
-  group,
-  member,
-  name,
-  affiliations,
-  onEdit,
-  onRemove,
-}: {
-  group: Group;
-  member: Member;
-  name: string;
-  affiliations: Affiliation[];
-  onEdit?: () => void;
-  onRemove?: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const { showSnackbar } = useSnackbar();
-  const toggle = useMutation({
-    mutationFn: (on: boolean) =>
-      putMember(group.group_id, { ...member, implicit_affiliation: on }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: mcpttKeys.groups });
-      void queryClient.invalidateQueries({ queryKey: mcpttKeys.users });
-      void queryClient.invalidateQueries({ queryKey: mcpttKeys.affiliations });
-      showSnackbar("Member updated successfully.", "success");
-    },
-    onError: (error) => {
-      showSnackbar(`Failed to update member: ${errorMessage(error)}`, "error");
-    },
-  });
-  const implicit = member.implicit_affiliation ?? false;
-
-  return (
-    <Box component="li" sx={{ py: 1, borderBottom: 1, borderColor: "divider" }}>
-      <Stack
-        direction="row"
-        sx={{ alignItems: "center", gap: 1, flexWrap: "wrap" }}
-      >
-        <Box sx={{ flexGrow: 1, minWidth: 120 }}>{name}</Box>
-        <AffiliationChip affiliations={affiliations} />
-        <Tooltip
-          title="Always affiliated: its phones hear the group's calls"
-          arrow
-        >
-          <Switch
-            size="small"
-            checked={implicit}
-            disabled={toggle.isPending || !onEdit}
-            onChange={(e) => toggle.mutate(e.target.checked)}
-            slotProps={{ input: { "aria-label": `${name} always affiliated` } }}
-          />
-        </Tooltip>
-        {onEdit && (
-          <IconButton size="small" aria-label={`Edit ${name}`} onClick={onEdit}>
-            <EditIcon fontSize="small" color="primary" />
-          </IconButton>
-        )}
-        {onRemove && (
-          <IconButton
-            size="small"
-            aria-label={`Remove ${name}`}
-            onClick={onRemove}
-          >
-            <DeleteIcon fontSize="small" color="primary" />
-          </IconButton>
-        )}
-      </Stack>
-      {member.recvonly && (
-        <Chip
-          size="small"
-          variant="outlined"
-          label="Listen only"
-          sx={{ mt: 0.5 }}
-        />
-      )}
-      {toggle.error && (
-        <Alert severity="error" sx={{ mt: 1 }}>
-          Could not update: {toggle.error.message}
-        </Alert>
-      )}
-    </Box>
-  );
-}
 
 function GroupDetail({
   group,
@@ -145,27 +33,6 @@ function GroupDetail({
   domain: string;
   onClose: () => void;
 }) {
-  const queryClient = useQueryClient();
-  const { showSnackbar } = useSnackbar();
-  const editable = useAuth().can("mcptt:update");
-  const [memberDialog, setMemberDialog] = useState<{ member?: Member } | null>(
-    null,
-  );
-  const [removing, setRemoving] = useState<Member | null>(null);
-  const removal = useMutation({
-    mutationFn: (m: Member) => deleteMember(group.group_id, m.mcptt_id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: mcpttKeys.groups });
-      void queryClient.invalidateQueries({ queryKey: mcpttKeys.users });
-      setRemoving(null);
-      showSnackbar("Member removed successfully.", "success");
-    },
-    onError: (error) => {
-      setRemoving(null);
-      showSnackbar(`Failed to remove member: ${errorMessage(error)}`, "error");
-    },
-  });
-
   const nameOf = (id: string) => {
     const u = users.find((x) => sameIdentity(x.mcptt_id, id));
     return u ? userLabel(u, domain) : id;
@@ -213,9 +80,9 @@ function GroupDetail({
         >
           {groupLabel(group, domain)}
         </Typography>
-        <IconButton aria-label="Close" onClick={onClose}>
+        <IconAction label="Close" onClick={onClose}>
           <CloseIcon />
-        </IconButton>
+        </IconAction>
       </Stack>
       <Divider />
       {call && (
@@ -229,78 +96,35 @@ function GroupDetail({
       <DrawerSection id="group-title" title="Group">
         <Fields rows={rows} />
       </DrawerSection>
-      <Box component="section" aria-labelledby="group-members-title">
-        <Stack
-          direction="row"
-          sx={{ alignItems: "center", justifyContent: "space-between", mb: 1 }}
-        >
-          <Typography
-            id="group-members-title"
-            variant="subtitle1"
-            component="h3"
-          >
-            Members ({group.members.length})
-          </Typography>
-          {editable && (
-            <Button
-              size="small"
-              startIcon={<AddIcon />}
-              onClick={() => setMemberDialog({})}
-            >
-              Add Member
-            </Button>
-          )}
-        </Stack>
-        {group.members.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            No members yet.
-          </Typography>
-        ) : (
-          <Box component="ul" sx={{ m: 0, p: 0, listStyle: "none" }}>
-            {group.members.map((m) => (
-              <MemberRow
-                key={m.mcptt_id}
-                group={group}
-                member={m}
-                name={nameOf(m.mcptt_id)}
-                affiliations={own.filter((a) =>
-                  sameIdentity(a.mcptt_id, m.mcptt_id),
-                )}
-                onEdit={
-                  editable ? () => setMemberDialog({ member: m }) : undefined
-                }
-                onRemove={
-                  editable
-                    ? () => {
-                        removal.reset();
-                        setRemoving(m);
-                      }
-                    : undefined
-                }
-              />
-            ))}
-          </Box>
-        )}
-      </Box>
-      {memberDialog && (
-        <MemberDialog
-          group={group}
-          member={memberDialog.member}
-          users={users}
-          domain={domain}
-          onClose={() => setMemberDialog(null)}
+      <DrawerSection
+        id="group-members-title"
+        title={`Members (${group.members.length})`}
+      >
+        <DetailTable
+          label="Members"
+          rows={group.members}
+          rowKey={(m) => m.mcptt_id}
+          empty="No members yet."
+          columns={[
+            { header: "Member", cell: (m) => nameOf(m.mcptt_id) },
+            { header: "Role", cell: (m) => roleLabel(m.recvonly) },
+            {
+              header: "Affiliation",
+              cell: (m) => affiliationLabel(m.implicit_affiliation),
+            },
+            {
+              header: "Status",
+              cell: (m) => (
+                <AffiliationChip
+                  affiliations={own.filter((a) =>
+                    sameIdentity(a.mcptt_id, m.mcptt_id),
+                  )}
+                />
+              ),
+            },
+          ]}
         />
-      )}
-      {removing && (
-        <ConfirmDialog
-          title="Remove Member"
-          description={`Remove ${nameOf(removing.mcptt_id)} from ${groupLabel(group, domain)}? The user leaves the group's call in progress, if any, and can no longer call the group nor hear its calls.`}
-          confirmLabel="Remove"
-          pending={removal.isPending}
-          onConfirm={() => removal.mutate(removing)}
-          onClose={() => setRemoving(null)}
-        />
-      )}
+      </DrawerSection>
     </Stack>
   );
 }
@@ -323,7 +147,7 @@ export default function GroupDrawer(props: {
       sx={{ zIndex: (theme) => theme.zIndex.modal }}
       slotProps={{
         paper: {
-          sx: { width: { xs: "100%", sm: 560 } },
+          sx: { width: { xs: "100%", sm: 640 } },
           "aria-labelledby": "group-drawer-title",
         },
       }}

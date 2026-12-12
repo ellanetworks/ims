@@ -254,6 +254,7 @@ func routes(cfg Config, a *auth) []route {
 		{"PUT /api/v1/mcptt/groups/{group_id}/members/{mcptt_id}", PermUpdateMCPTT, mcpttOnly(cfg, PutMCPTTMember)},
 		{"DELETE /api/v1/mcptt/groups/{group_id}/members/{mcptt_id}", PermUpdateMCPTT, mcpttOnly(cfg, DeleteMCPTTMember)},
 		{"GET /api/v1/mcptt/registrations", PermReadMCPTT, mcpttOnly(cfg, ListMCPTTRegistrations)},
+		{"GET /api/v1/mcptt/unauthorised-registrations", PermReadMCPTT, mcpttOnly(cfg, ListMCPTTUnauthorisedRegistrations)},
 		{"GET /api/v1/mcptt/affiliations", PermReadMCPTT, mcpttOnly(cfg, ListMCPTTAffiliations)},
 		{"GET /api/v1/mcptt/calls", PermReadMCPTT, mcpttOnly(cfg, ListMCPTTCalls)},
 		{"GET /api/v1/mcptt/calls/{call_id}", PermReadMCPTT, mcpttOnly(cfg, GetMCPTTCall)},

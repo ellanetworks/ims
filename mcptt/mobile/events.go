@@ -16,6 +16,7 @@ type event struct {
 	Call    string `json:"call,omitempty"`
 
 	Registered bool   `json:"registered,omitempty"`
+	SignedIn   bool   `json:"signedIn,omitempty"`
 	IMPU       string `json:"impu,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 	RetryAfter int64  `json:"retryAfter,omitempty"`
@@ -33,8 +34,9 @@ type event struct {
 	On   *bool `json:"on,omitempty"`
 	Mode *int  `json:"mode,omitempty"`
 
-	Status int    `json:"status,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Status  int    `json:"status,omitempty"`
+	Warning string `json:"warning,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 type events struct {

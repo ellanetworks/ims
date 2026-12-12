@@ -363,11 +363,11 @@ func TestDirectDeregister(t *testing.T) {
 	h := newHarness(t, registrar.Direct)
 	c := h.client(aliceIM)
 
-	if res := c.send(c.register("sip:"+domain, 600)); res.StatusCode != 403 {
+	if res := c.send(c.register("sip:"+domain, 600)); res.StatusCode != 200 || !h.pending(aliceIM) {
 		t.Fatalf("REGISTER without service authorisation: %d", res.StatusCode)
 	}
 
-	if res := c.send(c.register("sip:"+domain, 600, info(token(alice), client1))); res.StatusCode != 200 {
+	if res := c.send(c.register("sip:"+domain, 600, info(token(alice), client1))); res.StatusCode != 200 || h.pending(aliceIM) {
 		t.Fatalf("REGISTER: %d", res.StatusCode)
 	}
 
@@ -946,7 +946,7 @@ func TestAffiliationPublish(t *testing.T) {
 		{"entity-tag of Expires 0", gone, 412},
 		{"another user's", other.publish(alice, client1, 4294967295, fire), 403},
 		{"unknown user", c.publish("sip:mallory@mcptt.example.com", client1, 4294967295, fire), 404},
-		{"another event", with(c.publish(alice, client1, 4294967295, fire), "Event", "poc-settings"), 489},
+		{"another event", with(c.publish(alice, client1, 4294967295, fire), "Event", "conference"), 489},
 	} {
 		if res := c.send(tc.req); res.StatusCode != tc.code {
 			t.Errorf("%s: %d, want %d", tc.name, res.StatusCode, tc.code)

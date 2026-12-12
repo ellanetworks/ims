@@ -18,7 +18,7 @@ import (
 
 type memState struct {
 	mu        sync.Mutex
-	regs      map[string]registrar.Record
+	regs      map[registrar.Key]registrar.Record
 	affs      map[[2]string]affiliation.Record
 	fail      bool
 	affWrites []write
@@ -31,10 +31,10 @@ type write struct {
 }
 
 func newMemState() *memState {
-	return &memState{regs: map[string]registrar.Record{}, affs: map[[2]string]affiliation.Record{}}
+	return &memState{regs: map[registrar.Key]registrar.Record{}, affs: map[[2]string]affiliation.Record{}}
 }
 
-func (m *memState) SaveRegistrations(_ context.Context, records []registrar.Record, deleted []string) error {
+func (m *memState) SaveRegistrations(_ context.Context, records []registrar.Record, deleted []registrar.Key) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -42,12 +42,12 @@ func (m *memState) SaveRegistrations(_ context.Context, records []registrar.Reco
 		return errors.New("disk full")
 	}
 
-	for _, c := range deleted {
-		delete(m.regs, c)
+	for _, k := range deleted {
+		delete(m.regs, k)
 	}
 
 	for _, r := range records {
-		m.regs[r.ClientID] = r
+		m.regs[r.Key()] = r
 	}
 
 	return nil
@@ -517,11 +517,13 @@ func TestRevoke(t *testing.T) {
 		t.Errorf("alice's affiliations kept %v", got)
 	}
 
-	if regs, _ := st.records(); len(regs) != 1 {
-		t.Errorf("%d registrations kept", len(regs))
+	regs, _ := st.records()
+	if i := slices.IndexFunc(regs, func(r registrar.Record) bool { return r.ClientID == "" }); len(regs) != 2 || i < 0 ||
+		settings.Key(regs[i].IMPU) != settings.Key(uri(t, bobIM)) {
+		t.Errorf("registrations kept %+v", regs)
 	}
 
-	if !slices.Contains(s.unsubscribed, bobIM) {
+	if slices.Contains(s.unsubscribed, bobIM) {
 		t.Errorf("unsubscribed %v", s.unsubscribed)
 	}
 }

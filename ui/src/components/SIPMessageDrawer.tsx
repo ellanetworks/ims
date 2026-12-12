@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { Box, Drawer, IconButton, Stack, Typography } from "@mui/material";
+import { Box, Drawer, Stack, Typography } from "@mui/material";
 import { Close as CloseIcon } from "@mui/icons-material";
 import type { UseQueryResult } from "@tanstack/react-query";
+import IconAction from "@/components/IconAction";
 import CopyButton from "@/components/CopyButton";
 import DrawerSection from "@/components/DrawerSection";
 import Fields from "@/components/Fields";
@@ -135,9 +136,9 @@ function SIPMessageView({
             <Typography variant="body2">{peerOf(message)}</Typography>
           </Stack>
         </Stack>
-        <IconButton aria-label="Close" onClick={onClose}>
+        <IconAction label="Close" onClick={onClose}>
           <CloseIcon />
-        </IconButton>
+        </IconAction>
       </Stack>
       <DrawerSection id="sip-summary-title" title="Summary">
         <Fields rows={summary} />

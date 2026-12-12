@@ -654,6 +654,72 @@ func TestLogOff(t *testing.T) {
 	}
 }
 
+// TS 24.379 clause 7.2.1A
+// TS 24.379 clause 7.3.3
+// TS 24.379 clause 7.3.5
+func TestSignInByPublish(t *testing.T) {
+	core := enter(t, pidOf(t, "E2E_OPEN5GS_PID"))
+	alice, bob, carol := users(t)
+
+	wantRegistered(t, core, carol)
+
+	answered := func(what string, send func(func(*sip.Response, error)) error) {
+		t.Helper()
+
+		res := make(chan *sip.Response, 1)
+
+		if err := send(func(r *sip.Response, err error) {
+			if err != nil {
+				t.Errorf("carol: %s: %v", what, err)
+			}
+
+			res <- r
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		select {
+		case r := <-res:
+			if r == nil || !r.IsSuccess() {
+				t.Fatalf("carol: %s answered %v", what, r)
+			}
+		case <-time.After(wait):
+			t.Fatalf("carol: %s unanswered", what)
+		}
+	}
+
+	answered("sign-off", func(done func(*sip.Response, error)) error { return carol.SignOff(context.Background(), done) })
+	wantLoggedOff(t, core, carol)
+
+	impu := "sip:" + subscribers[carol.sub].msisdn + "@" + homeDomain
+
+	poll(t, core, "/api/v1/mcptt/unauthorised-registrations", func(p page[registration]) bool {
+		return slices.ContainsFunc(p.Items, func(r registration) bool { return slices.Contains(r.IMPUs, impu) })
+	})
+
+	before := carol.ue.invites.Load()
+
+	calls := callOf(t, police, alice, bob)
+	calls[0].Leave(context.Background())
+	alice.expect(t, "ended")
+	bob.expect(t, "ended")
+	carol.expectNot(t, "incoming")
+
+	if n := carol.ue.invites.Load() - before; n != 0 {
+		t.Errorf("carol's UE signed off got %d INVITEs", n)
+	}
+
+	answered("sign-in", func(done func(*sip.Response, error)) error { return carol.Authorise(context.Background(), done) })
+	wantRegistered(t, core, carol)
+	wantAffiliated(t, core, carol, map[string]bool{fire: true, police: true})
+
+	calls = callOf(t, police, alice, bob, carol)
+	calls[0].Leave(context.Background())
+	alice.expect(t, "ended")
+	bob.expect(t, "ended")
+	carol.expect(t, "ended")
+}
+
 // TS 24.380 clause 6.3.4.3.2
 // TS 24.380 clause 6.3.4.3.5
 // TS 24.379 clause 6.3.8.1

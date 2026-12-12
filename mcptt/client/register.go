@@ -37,16 +37,33 @@ const tokenLifetime = time.Hour
 // TS 33.180 clause B.5
 func (c *Client) SetToken(token string) { c.tok.Store(&token) }
 
+// TS 33.180 clause 5.1.3.2.1
+func (c *Client) SetIdentity(id sip.URI, token string) {
+	c.id.Store(&id)
+	c.SetToken(token)
+}
+
+func (c *Client) MCPTTID() sip.URI {
+	if id := c.id.Load(); id != nil {
+		return *id
+	}
+
+	return c.cfg.MCPTTID
+}
+
 func (c *Client) token() string {
-	if t := c.tok.Load(); t != nil && *t != "" {
+	if t := c.tok.Load(); t != nil && (*t != "" || c.cfg.SignIn) {
 		return *t
 	}
 
-	if c.cfg.Token != "" {
+	switch {
+	case c.cfg.Token != "":
 		return c.cfg.Token
+	case c.cfg.SignIn:
+		return ""
 	}
 
-	return UnsignedToken(c.cfg.MCPTTID.String(), c.cfg.ClientID, c.clock.Now().Add(tokenLifetime))
+	return UnsignedToken(c.MCPTTID().String(), c.cfg.ClientID, c.clock.Now().Add(tokenLifetime))
 }
 
 // RFC 3261 section 10.2.4
@@ -57,16 +74,33 @@ type registration struct {
 }
 
 // TS 24.379 clause 7.2.1
+// TS 33.180 clause 5.1.3.2.1
 func (c *Client) RegisterBodies() []sip.BodyPart {
-	b, err := mcpttinfo.Encode(mcpttinfo.Info{Params: &mcpttinfo.Params{
-		AccessToken: mcpttinfo.Text(c.token()),
-		ClientID:    mcpttinfo.Text(c.cfg.ClientID),
-	}})
-	if err != nil {
+	part, ok := c.authorisation()
+	if !ok {
 		return nil
 	}
 
-	return []sip.BodyPart{sip.NewBodyPart(mcpttinfo.ContentType, b)}
+	return []sip.BodyPart{part}
+}
+
+// TS 24.379 clause 7.2.1
+// TS 24.379 clause 7.2.2
+func (c *Client) authorisation() (sip.BodyPart, bool) {
+	token := c.token()
+	if token == "" {
+		return sip.BodyPart{}, false
+	}
+
+	b, err := mcpttinfo.Encode(mcpttinfo.Info{Params: &mcpttinfo.Params{
+		AccessToken: mcpttinfo.Text(token),
+		ClientID:    mcpttinfo.Text(c.cfg.ClientID),
+	}})
+	if err != nil {
+		return sip.BodyPart{}, false
+	}
+
+	return sip.NewBodyPart(mcpttinfo.ContentType, b), true
 }
 
 // TS 24.379 clause 7.2.1

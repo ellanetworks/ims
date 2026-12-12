@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Box } from "@mui/material";
+import { reasonUnless } from "@/utils/permissions";
 import { useQuery } from "@tanstack/react-query";
 import DomainName from "@/components/DomainName";
 import EditHomeDomainDialog from "@/components/EditHomeDomainDialog";
@@ -12,7 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { getOperator } from "@/queries/operator";
 import { derivedDomain, homeDomain } from "@/utils/operator";
 
-const orNA = (value: string) => value || "N/A";
+const orDash = (value: string) => value || "—";
 
 export default function Operator() {
   const auth = useAuth();
@@ -43,6 +44,7 @@ export default function Operator() {
             help: "Mobile Country Code and Mobile Network Code of your network. They set this IMS's Diameter host and realm, and its home network domain unless you set one.",
             value: data && `${data.mcc} / ${data.mnc}`,
             onEdit: editable ? () => setEditing("id") : undefined,
+            editReason: reasonUnless(editable),
           },
           {
             label: "Home Network Domain",
@@ -63,13 +65,14 @@ export default function Operator() {
                         name={derivedDomain(data.mcc, data.mnc)}
                       />
                     ) : (
-                      "N/A"
+                      "—"
                     ),
                   ],
                 ]}
               />
             ),
             onEdit: editable ? () => setEditing("domain") : undefined,
+            editReason: reasonUnless(editable),
           },
           {
             label: "Numbering",
@@ -78,10 +81,10 @@ export default function Operator() {
               <SubFields
                 rows={[
                   ["Country Code", data.numbering.country_code],
-                  ["National Prefix", orNA(data.numbering.national_prefix)],
+                  ["National Prefix", orDash(data.numbering.national_prefix)],
                   [
                     "International Prefix",
-                    orNA(data.numbering.international_prefix),
+                    orDash(data.numbering.international_prefix),
                   ],
                   [
                     "Minimum National Digits",
@@ -91,6 +94,7 @@ export default function Operator() {
               />
             ),
             onEdit: editable ? () => setEditing("numbering") : undefined,
+            editReason: reasonUnless(editable),
           },
         ]}
       />

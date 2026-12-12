@@ -15,8 +15,10 @@ import (
 )
 
 type Store interface {
-	SaveRegistrations(ctx context.Context, records []Record, deleted []string) error
+	SaveRegistrations(ctx context.Context, records []Record, deleted []Key) error
 }
+
+type Key struct{ ClientID, IMPU string }
 
 type Record struct {
 	Binding
@@ -38,6 +40,22 @@ func (b *binding) record() Record {
 	return r
 }
 
+func (r Record) Key() Key {
+	if r.ClientID == "" {
+		return Key{IMPU: settings.Key(r.IMPU)}
+	}
+
+	return Key{ClientID: r.ClientID}
+}
+
+func (g *Registrar) stored(k Key) *binding {
+	if k.ClientID == "" {
+		return g.pending[k.IMPU]
+	}
+
+	return g.clients[k.ClientID]
+}
+
 func (g *Registrar) persist(ctx context.Context) {
 	g.mu.Lock()
 	clean := len(g.dirty) == 0
@@ -54,15 +72,15 @@ func (g *Registrar) persist(ctx context.Context) {
 
 	var (
 		saved   []Record
-		deleted []string
+		deleted []Key
 	)
 
 	if g.cfg.Store != nil {
-		for client := range g.dirty {
-			if b := g.clients[client]; b != nil && !b.direct {
+		for k := range g.dirty {
+			if b := g.stored(k); b != nil && !b.direct {
 				saved = append(saved, b.record())
 			} else {
-				deleted = append(deleted, client)
+				deleted = append(deleted, k)
 			}
 		}
 	}
@@ -83,11 +101,11 @@ func (g *Registrar) persist(ctx context.Context) {
 		g.mu.Lock()
 
 		for _, r := range saved {
-			g.dirty[r.ClientID] = true
+			g.dirty[r.Key()] = true
 		}
 
-		for _, c := range deleted {
-			g.dirty[c] = true
+		for _, k := range deleted {
+			g.dirty[k] = true
 		}
 
 		g.mu.Unlock()
@@ -109,10 +127,11 @@ func (g *Registrar) Restore(ctx context.Context, records []Record) []Binding {
 
 	for _, r := range records {
 		ik := settings.Key(r.IMPU)
+		pending := r.ClientID == ""
 
-		if g.cfg.Mode != ThroughIMS || ik == "" || g.clients[r.ClientID] != nil || !now.Before(r.Expires) ||
-			!snap.Authorised(snap.User(r.MCPTTID), r.IMPUs) {
-			g.dirty[r.ClientID] = true
+		if g.cfg.Mode != ThroughIMS || ik == "" || g.stored(r.Key()) != nil || !now.Before(r.Expires) ||
+			!pending && !snap.Authorised(snap.User(r.MCPTTID), r.IMPUs) {
+			g.dirty[r.Key()] = true
 			continue
 		}
 
@@ -120,6 +139,10 @@ func (g *Registrar) Restore(ctx context.Context, records []Record) []Binding {
 			Binding: r.Binding, key: bindingKey{ik, r.ClientID}, user: settings.Key(r.MCPTTID),
 			reg:    ueReg{token: r.Token, instance: r.Instance, regID: r.RegID, contact: r.Contact},
 			callID: r.CallID, cseq: r.CSeq, as: r.AS, restored: true,
+		}
+
+		if pending {
+			b.user = ""
 		}
 
 		g.put(b)
@@ -148,11 +171,11 @@ func (g *Registrar) Restore(ctx context.Context, records []Record) []Binding {
 			latest[ik] = r.Expires
 		}
 
-		out = append(out, b.public())
-	}
+		if !pending {
+			out = append(out, b.public())
+		}
 
-	for _, b := range out {
-		delete(g.dirty, b.ClientID)
+		delete(g.dirty, r.Key())
 	}
 
 	g.mu.Unlock()
@@ -231,7 +254,7 @@ func (g *Registrar) staleIn(w *watch, doc *reginfo.Reginfo, now time.Time, ch *c
 
 		if e := active[i].Expires; e != nil && *e > 0 {
 			b.Expires = now.Add(time.Duration(*e) * time.Second)
-			g.dirty[b.key.client] = true
+			g.dirty[b.storeKey()] = true
 			ch.armed = append(ch.armed, b)
 		}
 	}

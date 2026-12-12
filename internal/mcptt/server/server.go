@@ -18,6 +18,7 @@ import (
 	"github.com/ellanetworks/ims/mcptt/media"
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/mcpttinfo"
+	"github.com/ellanetworks/ims/sip/pocsettings"
 	"github.com/ellanetworks/ims/sip/transaction"
 	"github.com/ellanetworks/ims/sip/ua"
 )
@@ -492,9 +493,18 @@ func (s *Server) onRequest(ctx context.Context, r *ua.Request) {
 	case "REGISTER":
 		s.reg.Handle(ctx, r)
 	case "PUBLISH":
-		s.part.HandlePublish(ctx, affiliation.Request{
-			Request: r, Config: s.cfg.Source.Current(), Now: s.agent.Layer().Clock().Now(), Originator: s.originator(req),
-		}, bindings{s.reg})
+		ev, ok, err := req.Header.Event()
+
+		switch {
+		case ok && err == nil && ev.Type() == pocsettings.Event:
+			s.reg.HandleSettings(ctx, r, s.originator(req))
+		case ok && err == nil && ev.Type() == "presence":
+			s.part.HandlePublish(ctx, affiliation.Request{
+				Request: r, Config: s.cfg.Source.Current(), Now: s.agent.Layer().Clock().Now(), Originator: s.originator(req),
+			}, bindings{s.reg})
+		default:
+			_ = r.Reject(489, sip.Field{Name: "Allow-Events", Value: "presence, " + pocsettings.Event})
+		}
 	case "SUBSCRIBE":
 		if s.target(req.URI) == targetNone {
 			_ = r.Reject(404)

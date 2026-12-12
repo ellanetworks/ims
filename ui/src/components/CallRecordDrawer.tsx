@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
-import { Button, Drawer, IconButton, Stack, Typography } from "@mui/material";
+import { Drawer, Stack, Typography } from "@mui/material";
 import { Link as RouterLink } from "react-router-dom";
 import { Close as CloseIcon } from "@mui/icons-material";
+import { reasonUnless } from "@/utils/permissions";
+import ActionButton from "@/components/ActionButton";
+import IconAction from "@/components/IconAction";
 import CallOutcomeChip from "@/components/CallOutcomeChip";
 import CopyButton from "@/components/CopyButton";
 import DrawerSection from "@/components/DrawerSection";
@@ -122,9 +125,9 @@ function CallRecordDetail({
         >
           {callerOf(record)} → {callee}
         </Typography>
-        <IconButton aria-label="Close" onClick={onClose}>
+        <IconAction label="Close" onClick={onClose}>
           <CloseIcon />
-        </IconButton>
+        </IconAction>
       </Stack>
       <DrawerSection id="call-title" title="Call">
         <Fields rows={call} />
@@ -149,16 +152,15 @@ function CallRecordDetail({
       </DrawerSection>
       <DrawerSection id="identifiers-title" title="Identifiers">
         <Fields rows={ids} />
-        {auth.can("sip_message:read") && (
-          <Button
-            component={RouterLink}
-            to={`/calls/sip-messages?call_id=${encodeURIComponent(record.session_id)}&range=any`}
-            size="small"
-            sx={{ mt: 1 }}
-          >
-            Show SIP Messages
-          </Button>
-        )}
+        <ActionButton
+          reason={reasonUnless(auth.can("sip_message:read"))}
+          component={RouterLink}
+          to={`/calls/sip-messages?call_id=${encodeURIComponent(record.session_id)}&range=any`}
+          size="small"
+          sx={{ mt: 1 }}
+        >
+          Show SIP Messages
+        </ActionButton>
       </DrawerSection>
     </Stack>
   );

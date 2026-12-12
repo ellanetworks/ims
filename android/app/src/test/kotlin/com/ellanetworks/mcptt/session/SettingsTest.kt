@@ -21,6 +21,7 @@ class SettingsTest {
             participatingPsi = "sip:participating@mcptt.example",
             groups = listOf("sip:fire@mcptt.example"),
             accessToken = "eyJhbGciOiJFUzI1NiJ9.e30.c2ln",
+            signIn = true,
             logLevel = Settings.LogLevel.DEBUG,
         )
 

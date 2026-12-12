@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import {
   Box,
-  IconButton,
   Skeleton,
   Stack,
   Table,
@@ -12,6 +11,7 @@ import {
   Tooltip,
 } from "@mui/material";
 import { Edit as EditIcon } from "@mui/icons-material";
+import IconAction from "@/components/IconAction";
 import CopyButton from "@/components/CopyButton";
 import { TABLE_CONTAINER_SX } from "@/utils/layout";
 
@@ -32,6 +32,7 @@ export interface SettingRow {
   help: string;
   value: ReactNode;
   onEdit?: () => void;
+  editReason?: string;
   copy?: Copy | Copy[];
 }
 
@@ -92,15 +93,16 @@ export default function SettingsTable({
                       ))}
                     </Stack>
                   )}
-                  {row.onEdit && (
-                    <IconButton
+                  {(row.onEdit || row.editReason) && (
+                    <IconAction
                       size="small"
                       onClick={row.onEdit}
                       disabled={loading}
-                      aria-label={`Edit ${row.label}`}
+                      reason={row.editReason}
+                      label={`Edit ${row.label}`}
                     >
                       <EditIcon fontSize="small" color="primary" />
-                    </IconButton>
+                    </IconAction>
                   )}
                 </Stack>
               </TableCell>

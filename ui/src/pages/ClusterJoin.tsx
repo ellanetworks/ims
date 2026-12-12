@@ -5,7 +5,6 @@ import {
   Box,
   Button,
   CircularProgress,
-  IconButton,
   Link,
   Stack,
   TextField,
@@ -17,6 +16,7 @@ import {
   Close as CloseIcon,
   OpenInNew as OpenInNewIcon,
 } from "@mui/icons-material";
+import IconAction from "@/components/IconAction";
 import AuthLayout, { AuthFrame } from "@/components/AuthLayout";
 import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
 import { joinCluster } from "@/queries/cluster";
@@ -182,14 +182,14 @@ export default function ClusterJoin() {
             <Typography variant="body2" sx={{ flexGrow: 1 }}>
               Token pasted · ends in {token.slice(-4)}
             </Typography>
-            <IconButton
+            <IconAction
               size="small"
-              aria-label="Clear join token"
+              label="Clear join token"
               disabled={submitting}
               onClick={clearToken}
             >
               <CloseIcon fontSize="small" />
-            </IconButton>
+            </IconAction>
           </Stack>
         </Box>
       )}

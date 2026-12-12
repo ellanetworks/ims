@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import SIPTrunks from "@/pages/SIPTrunks";
 import type { SIPRoute, SIPTrunk } from "@/queries/sipTrunks";
-import { json, readOnlyAuth, renderWithClient, stubApi } from "@/test/render";
+import {
+  json,
+  readOnlyAuth,
+  renderWithClient,
+  stubApi,
+  expectAllDisabled,
+} from "@/test/render";
 
 interface Request {
   method: string;
@@ -247,14 +253,12 @@ describe("SIP Trunks", () => {
 
     renderWithClient(<SIPTrunks />, readOnlyAuth);
 
-    expect(cells(await rowOf("Telnyx"))).toHaveLength(6);
+    expect(cells(await rowOf("Telnyx"))).toHaveLength(7);
     await rowOf("Default");
-    expect(
-      screen.queryByRole("button", { name: /^Create / }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /^(Edit|Delete) / }),
-    ).not.toBeInTheDocument();
+    expectAllDisabled(screen.getAllByRole("button", { name: /^Create / }));
+    expectAllDisabled(
+      screen.getAllByRole("button", { name: /^(Edit|Delete) / }),
+    );
   });
 
   it("creates a trunk", async () => {

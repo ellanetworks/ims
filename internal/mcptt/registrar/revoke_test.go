@@ -174,11 +174,11 @@ func TestRevokeSignIn(t *testing.T) {
 			n.Quiesce()
 
 			g.mu.Lock()
-			kept := len(g.impus[settings.Key(impu)]) == 1
+			kept, registered := g.clients["c"] != nil, len(g.impus[settings.Key(impu)]) == 1
 			g.mu.Unlock()
 
-			if kept != tc.kept {
-				t.Fatalf("kept = %t, want %t", kept, tc.kept)
+			if kept != tc.kept || !registered {
+				t.Fatalf("kept = %t, registered = %t, want %t, true", kept, registered, tc.kept)
 			}
 		})
 	}

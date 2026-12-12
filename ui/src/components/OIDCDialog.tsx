@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   FormControlLabel,
-  IconButton,
   MenuItem,
   Stack,
   Switch,
@@ -14,6 +13,7 @@ import {
 } from "@mui/material";
 import { Add as AddIcon, Delete as DeleteIcon } from "@mui/icons-material";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import IconAction from "@/components/IconAction";
 import EditDialog from "@/components/EditDialog";
 import PasswordField from "@/components/PasswordField";
 import RoleField from "@/components/RoleField";
@@ -415,16 +415,14 @@ export function OIDCGroupsDialog({
             direction="row"
             sx={{ justifyContent: "flex-end", pt: { sm: 1 } }}
           >
-            <Tooltip title="Remove">
-              <IconButton
-                aria-label={`Remove group ${i + 1}`}
-                onClick={() =>
-                  setRows((current) => current.filter((_, j) => j !== i))
-                }
-              >
-                <DeleteIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
+            <IconAction
+              label={`Remove group ${i + 1}`}
+              onClick={() =>
+                setRows((current) => current.filter((_, j) => j !== i))
+              }
+            >
+              <DeleteIcon fontSize="small" />
+            </IconAction>
           </Stack>
         </Stack>
       ))}
