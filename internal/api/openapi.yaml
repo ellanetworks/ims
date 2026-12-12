@@ -34,6 +34,7 @@ tags:
   - name: Cluster
   - name: Backup
   - name: MCPTT service configuration
+  - name: MCPTT sign-in
   - name: MCPTT users
   - name: MCPTT groups
   - name: MCPTT live state
@@ -1699,6 +1700,52 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "500":
           $ref: "#/components/responses/InternalError"
+
+  /api/v1/mcptt/sign-in:
+    get:
+      tags: [MCPTT sign-in]
+      operationId: getMCPTTSignIn
+      summary: Get the sign-in settings
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "200":
+          description: The sign-in settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPTTSignInResult"
+    put:
+      tags: [MCPTT sign-in]
+      operationId: updateMCPTTSignIn
+      summary: Replace the sign-in settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MCPTTSignIn"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "200":
+          description: The sign-in settings as stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPTTSignInResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
 
   /api/v1/mcptt/users:
     get:
@@ -5231,6 +5278,37 @@ components:
       properties:
         result:
           $ref: "#/components/schemas/MCPTTServiceConfiguration"
+
+    MCPTTSignIn:
+      type: object
+      description: Sign-in of MCPTT users through an identity provider.
+      required: [enabled, issuer, client_ids, audience, ca_certificate]
+      properties:
+        enabled:
+          type: boolean
+        issuer:
+          type: string
+          format: uri
+          description: The identity provider's issuer.
+          examples: ["https://idp.example.com/realms/mcx"]
+        client_ids:
+          type: array
+          items:
+            type: string
+          description: The client IDs of the MCPTT app.
+          examples: [[ella-mcptt]]
+        audience:
+          type: string
+          description: The audience of the access tokens.
+          examples: [ella-ims]
+        ca_certificate:
+          type: string
+          description: A PEM CA certificate for the identity provider.
+    MCPTTSignInResult:
+      type: object
+      properties:
+        result:
+          $ref: "#/components/schemas/MCPTTSignIn"
 
     MCPTTUserInput:
       type: object

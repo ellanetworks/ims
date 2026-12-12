@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -70,6 +71,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.telecom.CallEndpointCompat
@@ -78,7 +80,6 @@ import com.ellanetworks.mcptt.R
 import com.ellanetworks.mcptt.Status
 import com.ellanetworks.mcptt.call.CallInfo
 import com.ellanetworks.mcptt.call.groupName
-import com.ellanetworks.mcptt.service.text
 import com.ellanetworks.mcptt.session.Event
 import com.ellanetworks.mcptt.settings.UserSettings
 import com.ellanetworks.mcptt.ui.theme.EllaTheme
@@ -116,7 +117,7 @@ fun HomeScreen(vm: AppViewModel, onSettings: () -> Unit, onDiagnostics: () -> Un
 
     Scaffold(
         modifier = modifier,
-        topBar = { TopBar(status, onSettings) },
+        topBar = { TopBar(status, onSettings, onDiagnostics) },
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).padding(horizontal = Spacing.gutter),
@@ -193,7 +194,7 @@ fun HomeScreen(vm: AppViewModel, onSettings: () -> Unit, onDiagnostics: () -> Un
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TopBar(status: Status, onSettings: () -> Unit) {
+private fun TopBar(status: Status, onSettings: () -> Unit, onDiagnostics: () -> Unit) {
     TopAppBar(
         navigationIcon = {
             Image(
@@ -202,9 +203,9 @@ private fun TopBar(status: Status, onSettings: () -> Unit) {
                 modifier = Modifier.padding(start = Spacing.m, end = Spacing.s).size(32.dp),
             )
         },
-        title = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge) },
+        title = { Wordmark(stringResource(R.string.app_name)) },
         actions = {
-            RegistrationChip(status)
+            RegistrationChip(status, onDiagnostics)
             IconButton(onClick = onSettings, modifier = Modifier.size(Spacing.fieldTarget)) {
                 Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.settings))
             }
@@ -213,24 +214,35 @@ private fun TopBar(status: Status, onSettings: () -> Unit) {
 }
 
 @Composable
-private fun RegistrationChip(status: Status) {
-    val colors = EllaTheme.colors
+private fun Wordmark(name: String) {
+    val style = MaterialTheme.typography.titleLarge
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints {
+        val width = remember(name, style, measurer) { measurer.measure(name, style, maxLines = 1, softWrap = false).size.width }
+        if (width <= constraints.maxWidth) Text(name, style = style, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun RegistrationChip(status: Status, onClick: () -> Unit) {
     val (fill, content) = when (status) {
-        is Status.Registered -> colors.success to colors.onSuccess
-        Status.Registering -> colors.info to colors.onInfo
-        is Status.Unconfigured, Status.NoNetwork -> colors.warning to colors.onWarning
+        is Status.Registered -> EllaTheme.colors.success to EllaTheme.colors.onSuccess
         is Status.Failed, Status.Rejected -> MaterialTheme.colorScheme.error to MaterialTheme.colorScheme.onError
-        Status.Stopped -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurface
     }
     Surface(
+        onClick = onClick,
         color = fill,
         contentColor = content,
         shape = MaterialTheme.shapes.small,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         Text(
-            stringResource(status.text()),
+            stringResource(if (status is Status.Registered) R.string.status_registered else R.string.status_unregistered),
             style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = Spacing.s, vertical = Spacing.xs),
         )
     }
@@ -238,16 +250,34 @@ private fun RegistrationChip(status: Status) {
 
 @Composable
 private fun RegistrationBanner(status: Status, vm: AppViewModel, onSettings: () -> Unit, onDiagnostics: () -> Unit) {
-    val colors = EllaTheme.colors
-    when (status) {
-        Status.Stopped -> Banner(
+    val context = LocalContext.current
+    val problem = vm.signInError.collectAsStateWithLifecycle().value
+    val signedOut = status == Status.Stopped || (status is Status.Unconfigured && UserSettings.SIGN_IN in status.missing)
+    when {
+        signedOut && problem != null -> Banner(
+            stringResource(problem.text()),
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+            stringResource(R.string.sign_in),
+            { vm.signIn(context) },
+        )
+
+        signedOut -> Banner(
             stringResource(R.string.status_stopped),
             MaterialTheme.colorScheme.surfaceContainerHigh,
             MaterialTheme.colorScheme.onSurface,
             stringResource(R.string.sign_in),
-            vm::start,
+            { vm.signIn(context) },
         )
 
+        else -> StatusBanner(status, onSettings, onDiagnostics)
+    }
+}
+
+@Composable
+private fun StatusBanner(status: Status, onSettings: () -> Unit, onDiagnostics: () -> Unit) {
+    val colors = EllaTheme.colors
+    when (status) {
         is Status.Unconfigured -> {
             val user = UserSettings.MCPTT_ID in status.missing
             Banner(
@@ -259,22 +289,20 @@ private fun RegistrationBanner(status: Status, vm: AppViewModel, onSettings: () 
             )
         }
 
-        Status.NoNetwork -> Banner(stringResource(R.string.status_no_network), colors.warningContainer, colors.onWarningContainer, null, null)
-
         is Status.Failed -> Banner(
             stringResource(R.string.status_failed) + ": " + status.error,
             MaterialTheme.colorScheme.errorContainer,
             MaterialTheme.colorScheme.onErrorContainer,
-            null,
-            null,
+            stringResource(R.string.diagnostics),
+            onDiagnostics,
         )
 
         Status.Rejected -> Banner(
             stringResource(R.string.status_rejected),
             MaterialTheme.colorScheme.errorContainer,
             MaterialTheme.colorScheme.onErrorContainer,
-            null,
-            null,
+            stringResource(R.string.diagnostics),
+            onDiagnostics,
         )
 
         else -> Unit

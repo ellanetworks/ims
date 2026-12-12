@@ -20,6 +20,7 @@ import {
 } from "@/utils/mcptt";
 import { identitiesOf } from "@/utils/registrations";
 import { useSnackbar } from "@/contexts/SnackbarContext";
+import { useMCPTTSignIn } from "@/hooks/useMCPTT";
 
 const MAX_ALIAS = 64;
 
@@ -51,6 +52,7 @@ export default function UserDialog({
   const [id, setID] = useState(user?.mcptt_id ?? "");
   const [impus, setIMPUs] = useState<string[]>(user?.impus ?? []);
   const [impuInput, setIMPUInput] = useState("");
+  const signedIn = useMCPTTSignIn().data?.enabled ?? false;
   const [implicit, setImplicit] = useState<string[]>(
     user?.implicit_affiliations ?? [],
   );
@@ -98,7 +100,7 @@ export default function UserDialog({
     impus:
       impuInput.trim() !== "" && !pendingIMPU
         ? "A number, a name, user@domain or a SIP or tel URI"
-        : all.length === 0
+        : all.length === 0 && !signedIn
           ? "At least one"
           : undefined,
   };
@@ -182,7 +184,10 @@ export default function UserDialog({
             label="IMS Identities"
             slotProps={{
               ...params.slotProps,
-              inputLabel: { ...params.slotProps.inputLabel, required: true },
+              inputLabel: {
+                ...params.slotProps.inputLabel,
+                required: !signedIn,
+              },
             }}
             error={
               errors.impus !== undefined &&

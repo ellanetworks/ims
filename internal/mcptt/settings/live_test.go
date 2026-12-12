@@ -37,6 +37,10 @@ func (r *recorder) UpdateServiceConfiguration(_ context.Context, c settings.Serv
 	return r.record("update service configuration %s", c.Domain)
 }
 
+func (r *recorder) UpdateSignIn(_ context.Context, si settings.SignIn) error {
+	return r.record("update sign-in %t %s", si.Enabled, si.Issuer)
+}
+
 func (r *recorder) UpdateGroup(_ context.Context, g settings.Group, users []settings.User) error {
 	return r.record("update group %s%s", g.URI, affiliations(users))
 }
@@ -235,7 +239,7 @@ func TestRefused(t *testing.T) {
 	before := l.Current()
 
 	changeError(t, err2(l.CreateUser(ctx, settings.User{MCPTTUserID: "sip:fire@mcptt.example.com"})), settings.ErrInvalid,
-		"impus: needs at least one IMPU",
+		"impus: needs at least one IMPU unless sign-in is enabled",
 		"the group sip:fire@mcptt.example.com: uri: sip:fire@mcptt.example.com is also the user sip:fire@mcptt.example.com")
 
 	changeError(t, err2(l.CreateUser(ctx, settings.User{MCPTTUserID: "sip:alice@mcptt.example.com", IMPUs: []string{"tel:+1"}})),

@@ -132,6 +132,16 @@ export const mcpttRoutes = (
   "/api/v1/registrations": () => page([]),
   "/api/v1/mcptt/service-configuration": () =>
     json(200, { result: serviceConfiguration }),
+  "/api/v1/mcptt/sign-in": () =>
+    json(200, {
+      result: {
+        enabled: false,
+        issuer: "",
+        client_ids: [],
+        audience: "",
+        ca_certificate: "",
+      },
+    }),
   "/api/v1/mcptt/users": () => page([alice, bob]),
   "/api/v1/mcptt/groups": () => page([fire]),
   "/api/v1/mcptt/registrations": () => page(registrations),

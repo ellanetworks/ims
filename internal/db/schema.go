@@ -21,6 +21,7 @@ var minSchema = map[CommandType]int{
 	cmdDeleteCellLocation:   emergencySchema,
 
 	cmdUpdateSIPMessages: sipMessagesSchema,
+	cmdUpdateMCPTTSignIn: mcpttSignInSchema,
 }
 
 func commandSchema(t CommandType) int {

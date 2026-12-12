@@ -5,6 +5,8 @@ import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.datastore.core.DataStore
+import com.ellanetworks.mcptt.auth.SignIn
+import com.ellanetworks.mcptt.auth.Tokens
 import com.ellanetworks.mcptt.call.CallOps
 import com.ellanetworks.mcptt.call.Calls
 import com.ellanetworks.mcptt.call.PttController
@@ -32,6 +34,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +44,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -66,7 +71,7 @@ sealed interface Status {
 
 data class LogLine(val level: Int, val text: String)
 
-class Sessions(private val context: Context, private val store: DataStore<UserSettings>) {
+class Sessions(private val context: Context, private val store: DataStore<UserSettings>, private val signIn: SignIn) {
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> fail(e) },
     )
@@ -115,6 +120,12 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
 
     @Volatile
     private var mcpttId: String? = null
+
+    @Volatile
+    private var affiliating = false
+
+    @Volatile
+    private var impu: String? = null
 
     private val runs = Runs(scope, ::running)
 
@@ -182,40 +193,70 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun run() {
         store.withClientId()
-        store.data.map { it.session() }.distinctUntilChanged().collectLatest { user ->
-            withContext(Dispatchers.IO) { close() }
-            if (user.missing.isNotEmpty()) {
-                state.value = Status.Unconfigured(user.missing)
-                return@collectLatest
+        combine(store.data.map { it.session() }, signIn.current.map(::signedInAs)) { u, who -> u to who }
+            .distinctUntilChanged()
+            .collectLatest { (configured, _) -> coroutineScope { session(configured) } }
+    }
+
+    private fun signedInAs(t: Tokens): Triple<String, String, String>? = if (t.signedIn) Triple(t.issuer, t.clientId, t.mcpttId) else null
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun CoroutineScope.session(configured: UserSettings) {
+        withContext(Dispatchers.IO) { close() }
+        var user = configured
+        var token = ""
+        if (user.signIn) {
+            val t = signIn.fresh(user.issuer, user.identityProviderClientId)
+            if (t == null) {
+                state.value = Status.Unconfigured(listOf(UserSettings.SIGN_IN))
+                return
             }
-            if (!tm.hasCarrierPrivileges()) {
-                state.value = Status.Failed(NO_CARRIER_PRIVILEGES)
-                return@collectLatest
-            }
-            val isim = Isim(tm)
-            val (ids, imei) = try {
-                withContext(Dispatchers.IO) { isim.identities() to isim.imei() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                fail(e)
-                return@collectLatest
-            }
-            val impu = ids.mcpttImpu ?: run {
-                state.value = Status.Failed(NO_MCPTT_IDENTITY)
-                return@collectLatest
-            }
-            combine(network.current, accessNetwork.current) { n, ani -> n to ani }
-                .distinctUntilChanged()
-                .collectLatest { (n, ani) ->
-                    try {
-                        withContext(Dispatchers.IO) { onNetwork(user, ids, impu, imei, n, ani) }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        fail(e)
-                    }
+            user = user.copy(mcpttId = t.mcpttId)
+            token = t.accessToken
+            launch { refresh(user) }
+        }
+        if (user.missing.isNotEmpty()) {
+            state.value = Status.Unconfigured(user.missing)
+            return
+        }
+        if (!tm.hasCarrierPrivileges()) {
+            state.value = Status.Failed(NO_CARRIER_PRIVILEGES)
+            return
+        }
+        val isim = Isim(tm)
+        val (ids, imei) = try {
+            withContext(Dispatchers.IO) { isim.identities() to isim.imei() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fail(e)
+            return
+        }
+        val impu = ids.mcpttImpu ?: run {
+            state.value = Status.Failed(noMcpttIdentity(ids))
+            return
+        }
+        combine(network.current, accessNetwork.current) { n, ani -> n to ani }
+            .distinctUntilChanged()
+            .collectLatest { (n, ani) ->
+                try {
+                    withContext(Dispatchers.IO) { onNetwork(user, ids, impu, imei, n, ani, token) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fail(e)
                 }
+            }
+    }
+
+    // TS 33.180 clause B.5
+    private suspend fun refresh(user: UserSettings) {
+        while (true) {
+            val t = signIn.current.first()
+            if (t.expiresAt == 0L) return
+            val wait = (t.expiresAt - REFRESH_MARGIN_S) * 1000 - System.currentTimeMillis()
+            delay(wait.coerceAtLeast(REFRESH_RETRY_MS))
+            signIn.fresh(user.issuer, user.identityProviderClientId)?.let { session?.setToken(it.accessToken) }
         }
     }
 
@@ -232,7 +273,7 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
         state.value = shown(registration, online)
     }
 
-    private fun onNetwork(user: UserSettings, ids: Identities, impu: String, imei: String, n: Cellular?, ani: String) {
+    private fun onNetwork(user: UserSettings, ids: Identities, impu: String, imei: String, n: Cellular?, ani: String, token: String) {
         if (n == null) {
             if (session == null) state.value = Status.NoNetwork else publish(online = false)
             return
@@ -265,7 +306,8 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
             imei = imei,
             pcscf = pcscf.text, network = handle, local = requireNotNull(local.hostAddress), accessNetworkInfo = ani,
             mcpttId = user.mcpttId, clientId = user.clientId, participatingPsi = user.participatingPsi,
-            groups = user.groups, logLevel = if (debug.value) Settings.LogLevel.DEBUG else Settings.LogLevel.INFO,
+            groups = user.groups, accessToken = token,
+            logLevel = if (debug.value) Settings.LogLevel.DEBUG else Settings.LogLevel.INFO,
         )
         val gen = ++generation
         val platform = AndroidPlatform(
@@ -280,6 +322,7 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
         publish(Status.Registering, online = true)
         told = Triple(handle, local.hostAddress, pcscf.text)
         mcpttId = user.mcpttId
+        affiliating = user.groups.isNotEmpty()
         try {
             session = Mobile.newSession(platform, settings.toJson()).also { it.start() }
         } catch (e: Exception) {
@@ -305,6 +348,7 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
         session = null
         generation++
         told = null
+        impu = null
         registration = Status.Registering
         calls.clear()
         s.stop()
@@ -320,12 +364,23 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
         onLog(LEVEL_INFO, "event $e")
         if (gen != generation) return
         when (e) {
-            is Event.Registered -> publish(Status.Registered(e.impu))
+            is Event.Registered -> {
+                impu = e.impu
+                publish(if (affiliating) Status.Registering else Status.Registered(e.impu))
+            }
+
             is Event.RegistrationFailed -> publish(Status.Failed(e.error))
-            is Event.Deregistered -> publish(Status.Registering)
+
+            is Event.Deregistered -> {
+                impu = null
+                publish(Status.Registering)
+            }
+
             is Event.Stopped -> if (e.reason == Event.StopReason.REJECTED) publish(Status.Rejected)
+
             is Event.OfCall -> calls.event(e)
-            is Event.Affiliation -> Unit
+
+            is Event.Affiliation -> impu?.let { publish(affiliated(registration, it, e.status, mcpttId.orEmpty())) }
         }
     }
 
@@ -343,12 +398,27 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
     private companion object {
         const val TAG = "EllaMcptt"
         const val MAX_LINES = 500
+        const val REFRESH_MARGIN_S = 60L
+        const val REFRESH_RETRY_MS = 30_000L
         const val LEVEL_INFO = 0
         const val LEVEL_WARN = 4
         const val LEVEL_ERROR = 8
         const val NO_CARRIER_PRIVILEGES = "no carrier privileges: the SIM's rules (ARA-M) lack the app's certificate"
-        const val NO_MCPTT_IDENTITY = "no MCPTT identity: the ISIM's EF_IMPU lacks sip:mcptt-<MSISDN>@<domain>"
     }
+}
+
+internal fun noMcpttIdentity(ids: Identities): String = when (val missing = ids.isimMissing) {
+    null -> "no MCPTT identity: the ISIM's EF_IMPU lacks sip:mcptt-<MSISDN>@<domain>"
+    Identities.NO_ISIM -> "no MCPTT identity: the SIM has no ISIM"
+    else -> "no MCPTT identity: the ISIM's $missing is empty"
+}
+
+// TS 24.379 clause 9.2.1.2
+internal fun affiliated(registration: Status, impu: String, status: Int, mcpttId: String): Status = when {
+    status == 403 || status == 404 -> Status.Failed("the MCPTT server refused $mcpttId: check the MCPTT ID")
+    status in 200..299 -> Status.Registered(impu)
+    registration == Status.Registering -> Status.Registered(impu)
+    else -> registration
 }
 
 internal fun shown(registration: Status, online: Boolean): Status = if (online || registration == Status.Rejected) registration else Status.NoNetwork

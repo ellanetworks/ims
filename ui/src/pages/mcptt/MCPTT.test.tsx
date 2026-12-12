@@ -3,6 +3,8 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import PushToTalk from "@/pages/mcptt/PushToTalk";
 import { alice, bob, fire, mcpttRoutes, mcpttStatus } from "@/test/mcptt";
+import { authFor } from "@/contexts/AuthContext";
+import { RoleID } from "@/queries/users";
 import { json, readOnlyAuth, renderWithClient, stubApi } from "@/test/render";
 
 const serve = (...args: Parameters<typeof mcpttRoutes>) => {
@@ -145,6 +147,56 @@ describe("MCPTT pages", () => {
           mcptt_id: "sip:carol@mcptt.example.com",
           alias: "Carol",
           impus: ["sip:mcptt-15550000003@ims.mnc001.mcc001.3gppnetwork.org"],
+          implicit_affiliations: [],
+        },
+      ]),
+    );
+  });
+
+  it("add a user without IMS Identities when sign-in is on", async () => {
+    const fetch = serve({
+      "/api/v1/mcptt/sign-in": () =>
+        json(200, {
+          result: {
+            enabled: true,
+            issuer: "https://idp.example.com",
+            client_ids: ["ella-mcptt"],
+            audience: "ella-ims",
+            ca_certificate: "",
+          },
+        }),
+      "/api/v1/mcptt/users": (_url, init) =>
+        init?.method === "POST"
+          ? json(201, { result: JSON.parse(String(init.body)) })
+          : json(200, {
+              result: {
+                items: [alice],
+                page: 1,
+                per_page: 100,
+                total_count: 1,
+              },
+            }),
+    });
+    renderAt("users");
+
+    await screen.findByText("Alice");
+    fireEvent.click(await screen.findByRole("button", { name: "Create User" }));
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "MCPTT ID" }),
+      { target: { value: "carol" } },
+    );
+    const create = within(dialog).getByRole("button", { name: "Create" });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+
+    await waitFor(() =>
+      expect(requests(fetch, "POST", "/api/v1/mcptt/users")).toEqual([
+        {
+          mcptt_id: "sip:carol@mcptt.example.com",
+          alias: "",
+          impus: [],
           implicit_affiliations: [],
         },
       ]),
@@ -311,6 +363,97 @@ describe("MCPTT pages", () => {
         { domain: "mcptt.example.com", transmit_time_limit_ms: 15000 },
       ]),
     );
+  });
+
+  it("set up and enable sign-in", async () => {
+    let stored = {
+      enabled: false,
+      issuer: "",
+      client_ids: [] as string[],
+      audience: "",
+      ca_certificate: "",
+    };
+    const fetch = serve({
+      "/api/v1/mcptt/sign-in": (_url, init) => {
+        if (init?.method === "PUT") stored = JSON.parse(String(init.body));
+        return json(200, { result: stored });
+      },
+    });
+    renderAt("settings");
+
+    const table = await screen.findByRole("table", { name: "Sign-in" });
+    await waitFor(() =>
+      expect(table).toHaveTextContent("com.ellanetworks.mcptt:/oauth2redirect"),
+    );
+    expect(screen.getByRole("switch", { name: "Enabled" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit sign-in" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "Issuer URL" }),
+      { target: { value: "https://idp.example.com/realms/mcx" } },
+    );
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "Client IDs" }),
+      { target: { value: "ella-mcptt, dispatch" } },
+    );
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "Audience" }),
+      { target: { value: "ella-ims" } },
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+
+    const enabled = screen.getByRole("switch", { name: "Enabled" });
+    await waitFor(() => expect(enabled).toBeEnabled());
+    fireEvent.click(enabled);
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Enable",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(requests(fetch, "PUT", "/api/v1/mcptt/sign-in")).toEqual([
+        {
+          enabled: false,
+          issuer: "https://idp.example.com/realms/mcx",
+          client_ids: ["ella-mcptt", "dispatch"],
+          audience: "ella-ims",
+          ca_certificate: "",
+        },
+        {
+          enabled: true,
+          issuer: "https://idp.example.com/realms/mcx",
+          client_ids: ["ella-mcptt", "dispatch"],
+          audience: "ella-ims",
+          ca_certificate: "",
+        },
+      ]),
+    );
+  });
+
+  it("leave sign-in to admins", async () => {
+    serve();
+    renderWithClient(
+      <MemoryRouter initialEntries={["/ptt/settings"]}>
+        <Routes>
+          <Route path="/ptt/:tab" element={<PushToTalk />} />
+        </Routes>
+      </MemoryRouter>,
+      authFor("nm@example.com", RoleID.NetworkManager),
+    );
+
+    await screen.findByRole("switch", { name: "Enabled" });
+    expect(
+      await screen.findByRole("button", { name: "Edit Talk Time Limit" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit sign-in" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Enabled" })).toBeDisabled();
   });
 
   it("keep each tab at its path", async () => {

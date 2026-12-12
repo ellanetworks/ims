@@ -16,6 +16,7 @@ Initial setup and configuration of Ella IMS.
 - [Integrate with an Application Server](integrate_with_application_server.md)
 - [Enable SMS over IP](enable_sms_over_ip.md)
 - [Enable Push-to-Talk](enable_push_to_talk.md)
+- [Enable Push-to-Talk Sign-in](enable_push_to_talk_sign_in.md)
 - [Install the Android MCPTT App](install_android_app.md)
 
 ## Day 2 Operations

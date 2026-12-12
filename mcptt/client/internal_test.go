@@ -138,3 +138,18 @@ func TestHeardTrack(t *testing.T) {
 		t.Errorf("%+v", h)
 	}
 }
+
+// TS 33.180 clause B.5
+func TestSetToken(t *testing.T) {
+	c := &Client{cfg: Config{Token: "first"}}
+
+	if got := c.token(); got != "first" {
+		t.Fatalf("token = %q, want the configured one", got)
+	}
+
+	c.SetToken("refreshed")
+
+	if got := c.token(); got != "refreshed" {
+		t.Fatalf("token = %q, want the refreshed one", got)
+	}
+}

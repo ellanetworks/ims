@@ -239,6 +239,8 @@ func routes(cfg Config, a *auth) []route {
 		{"GET /api/v1/mcptt", PermReadMCPTT, mcpttOnly(cfg, GetMCPTTStatus)},
 		{"GET /api/v1/mcptt/service-configuration", PermReadMCPTT, mcpttOnly(cfg, GetMCPTTServiceConfiguration)},
 		{"PUT /api/v1/mcptt/service-configuration", PermUpdateMCPTT, mcpttOnly(cfg, UpdateMCPTTServiceConfiguration)},
+		{"GET /api/v1/mcptt/sign-in", PermReadMCPTT, mcpttOnly(cfg, GetMCPTTSignIn)},
+		{"PUT /api/v1/mcptt/sign-in", PermUpdateMCPTTSignIn, mcpttOnly(cfg, UpdateMCPTTSignIn(a))},
 		{"GET /api/v1/mcptt/users", PermReadMCPTT, mcpttOnly(cfg, ListMCPTTUsers)},
 		{"POST /api/v1/mcptt/users", PermUpdateMCPTT, mcpttOnly(cfg, CreateMCPTTUser)},
 		{"GET /api/v1/mcptt/users/{mcptt_id}", PermReadMCPTT, mcpttOnly(cfg, GetMCPTTUser)},

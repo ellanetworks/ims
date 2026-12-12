@@ -94,7 +94,7 @@ func (g *Registrar) thirdParty(ctx context.Context, r *ua.Request, snap *setting
 
 	if client != nil {
 		var f *refusal
-		if a, f = g.authorise(snap, client, impus); f != nil {
+		if a, f = g.authorise(ctx, snap, client, impus); f != nil {
 			g.reject(r, snap, f, header...)
 			return
 		}
@@ -438,7 +438,7 @@ func (g *Registrar) refresh(snap *settings.Snapshot, ik string, ue ueReg, ch *ch
 
 		found = true
 
-		if u := snap.User(b.MCPTTID); u == nil || !slices.ContainsFunc(b.IMPUs, u.HasIMPU) {
+		if !snap.Authorised(snap.User(b.MCPTTID), b.IMPUs) {
 			g.unbind(b, ch, causeUnauthorised)
 			continue
 		}

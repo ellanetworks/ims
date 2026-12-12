@@ -249,6 +249,15 @@ func (v mcpttView) UpdateServiceConfiguration(ctx context.Context, c mcpttsettin
 	return l.UpdateServiceConfiguration(ctx, c)
 }
 
+func (v mcpttView) UpdateSignIn(ctx context.Context, si mcpttsettings.SignIn) error {
+	l, err := v.live()
+	if err != nil {
+		return err
+	}
+
+	return l.UpdateSignIn(ctx, si)
+}
+
 func (v mcpttView) CreateUser(ctx context.Context, u mcpttsettings.User) (mcpttsettings.User, error) {
 	l, err := v.live()
 	if err != nil {

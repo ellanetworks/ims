@@ -31,6 +31,10 @@ func (s store) UpdateServiceConfiguration(ctx context.Context, c settings.Servic
 	return s.d.UpdateMCPTTServiceConfiguration(ctx, c)
 }
 
+func (s store) UpdateSignIn(ctx context.Context, si settings.SignIn) error {
+	return s.d.UpdateMCPTTSignIn(ctx, si)
+}
+
 func (s store) CreateUser(ctx context.Context, u settings.User) error {
 	return s.d.CreateMCPTTUser(ctx, u)
 }

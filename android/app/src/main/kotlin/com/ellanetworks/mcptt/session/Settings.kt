@@ -25,6 +25,7 @@ data class Settings(
     val clientId: String,
     val participatingPsi: String,
     val groups: List<String>,
+    val accessToken: String = "",
     val logLevel: LogLevel = LogLevel.INFO,
     val version: Int = SCHEMA_VERSION,
 ) {

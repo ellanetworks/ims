@@ -20,6 +20,7 @@ class SettingsTest {
             clientId = "urn:uuid:00000000-0000-0000-0000-000000000001",
             participatingPsi = "sip:participating@mcptt.example",
             groups = listOf("sip:fire@mcptt.example"),
+            accessToken = "eyJhbGciOiJFUzI1NiJ9.e30.c2ln",
             logLevel = Settings.LogLevel.DEBUG,
         )
 

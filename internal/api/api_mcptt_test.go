@@ -299,7 +299,7 @@ func TestRefused(t *testing.T) {
 		method, path, body string
 		want               string
 	}{
-		{400, "POST", "/api/v1/mcptt/users", `{"mcptt_id": "sip:carol@mcptt.example.com", "impus": []}`, "impus: needs at least one IMPU"},
+		{400, "POST", "/api/v1/mcptt/users", `{"mcptt_id": "sip:carol@mcptt.example.com", "impus": []}`, "impus: needs at least one IMPU unless sign-in is enabled"},
 		{400, "POST", "/api/v1/mcptt/users", `{"mcptt_id": "sip:carol@mcptt.example.com", "impu": []}`, "Invalid request data"},
 		{
 			409, "POST", "/api/v1/mcptt/users", `{"mcptt_id": "sip:alice@MCPTT.example.com", "impus": ["tel:+1"]}`,

@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ellanetworks/ims/mcptt/floor"
@@ -55,6 +56,7 @@ type Client struct {
 	groups map[string]*Call
 	reg    registration
 	aff    *publication
+	tok    atomic.Pointer[string]
 }
 
 var (

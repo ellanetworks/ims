@@ -48,7 +48,7 @@ func (g *Registrar) direct(ctx context.Context, r *ua.Request, snap *settings.Sn
 		return
 	}
 
-	a, f := g.authorise(snap, req, []sip.URI{aor})
+	a, f := g.authorise(ctx, snap, req, []sip.URI{aor})
 	if f != nil {
 		g.reject(r, snap, f)
 		return
@@ -135,7 +135,7 @@ func (u *update) load() {
 	u.copies = map[bindingKey]*binding{}
 
 	for k, b := range u.g.impus[u.ik] {
-		if cfg := u.snap.User(b.MCPTTID); cfg == nil || !cfg.HasIMPU(b.IMPU) {
+		if !u.snap.Authorised(u.snap.User(b.MCPTTID), []sip.URI{b.IMPU}) {
 			continue
 		}
 

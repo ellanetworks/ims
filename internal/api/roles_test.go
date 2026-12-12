@@ -51,6 +51,8 @@ func TestRoles(t *testing.T) {
 		"GET /api/v1/mcptt":                                         all,
 		"GET /api/v1/mcptt/service-configuration":                   all,
 		"PUT /api/v1/mcptt/service-configuration":                   operator,
+		"GET /api/v1/mcptt/sign-in":                                 all,
+		"PUT /api/v1/mcptt/sign-in":                                 admin,
 		"GET /api/v1/mcptt/users":                                   all,
 		"POST /api/v1/mcptt/users":                                  operator,
 		"GET /api/v1/mcptt/users/{mcptt_id}":                        all,

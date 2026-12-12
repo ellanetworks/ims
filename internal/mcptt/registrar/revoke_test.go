@@ -99,3 +99,87 @@ func TestRevokeReconfigures(t *testing.T) {
 		t.Errorf("reconfigured %+v", c)
 	}
 }
+
+// TS 33.180 clause 5.1.3.2.1
+func TestRevokeSignIn(t *testing.T) {
+	on := settings.SignIn{Enabled: true, Issuer: "https://idp.example.com", ClientIDs: []string{"c"}, Audience: "a"}
+	moved := on
+	moved.Issuer = "https://other.example.com"
+
+	for _, tc := range []struct {
+		name          string
+		before, after settings.SignIn
+		impus         []string
+		kept          bool
+	}{
+		{"stays off", settings.SignIn{}, settings.SignIn{}, []string{"sip:a@ims.example.com"}, true},
+		{"IMPU removed while off", settings.SignIn{}, settings.SignIn{}, []string{"sip:b@ims.example.com"}, false},
+		{"turned on", settings.SignIn{}, on, []string{"sip:a@ims.example.com"}, false},
+		{"stays on", on, on, nil, true},
+		{"issuer changed", on, moved, nil, false},
+		{"turned off with the IMPU", on, settings.SignIn{}, []string{"sip:a@ims.example.com"}, true},
+		{"turned off without the IMPU", on, settings.SignIn{}, []string{"sip:b@ims.example.com"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := siptest.NewNet(t)
+			addr := n.Addr()
+
+			a, err := ua.New(ua.Config{
+				Transaction: n.Config(transaction.Config{}),
+				Contact:     sip.Address{URI: sip.URI{Scheme: "sip", Host: addr.Addr().String(), Port: addr.Port()}},
+				Prepare:     func(context.Context, *sip.Request) error { return nil },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			t.Cleanup(func() { n.Await(func() { _ = a.Shutdown(context.Background()) }, 2*64*transaction.DefaultT1) })
+
+			snapshot := func(si settings.SignIn, impus []string) *settings.Snapshot {
+				t.Helper()
+
+				s, err := settings.New(settings.Settings{
+					System: settings.System{
+						ParticipatingPSI: "sip:mcptt-participating@mcptt.example.com",
+						ControllingPSI:   "sip:mcptt-controlling@mcptt.example.com",
+					},
+					ServiceConfiguration: settings.ServiceConfiguration{Domain: "mcptt.example.com"},
+					Users:                []settings.User{{MCPTTUserID: "sip:alice@mcptt.example.com", IMPUs: impus}},
+					SignIn:               si,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				return s
+			}
+
+			before := []string{"sip:a@ims.example.com"}
+			if tc.before.Enabled {
+				before = nil
+			}
+
+			st := a.NewStrand()
+			g := New(Config{Mode: ThroughIMS, StrandOf: func(string) *ua.Strand { return st }, Affiliations: &reconfigured{}, Clock: a.Layer().Clock()})
+			alice, impu := uri(t, "sip:alice@mcptt.example.com"), uri(t, "sip:a@ims.example.com")
+
+			var ch change
+
+			g.bind(&binding{
+				key: bindingKey{settings.Key(impu), "c"}, user: settings.Key(alice),
+				Binding: Binding{MCPTTID: alice, ClientID: "c", IMPU: impu, IMPUs: []sip.URI{impu}, Expires: g.cfg.Clock.Now().Add(time.Hour)},
+			}, &ch)
+
+			g.Revoke(context.Background(), snapshot(tc.before, before), snapshot(tc.after, tc.impus))
+			n.Quiesce()
+
+			g.mu.Lock()
+			kept := len(g.impus[settings.Key(impu)]) == 1
+			g.mu.Unlock()
+
+			if kept != tc.kept {
+				t.Fatalf("kept = %t, want %t", kept, tc.kept)
+			}
+		})
+	}
+}

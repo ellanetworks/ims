@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   getMCPTTStatus,
   getServiceConfiguration,
+  getSignIn,
   listAffiliations,
   listClientRegistrations,
   listGroupCalls,
@@ -22,6 +23,10 @@ export function useMCPTTStatus() {
   });
 
   return { status: data, error };
+}
+
+export function useMCPTTSignIn(enabled = true) {
+  return useQuery({ queryKey: mcpttKeys.signIn, queryFn: getSignIn, enabled });
 }
 
 export function useMCPTTSettings(enabled = true) {

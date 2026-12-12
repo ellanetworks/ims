@@ -17,6 +17,7 @@ import (
 	"github.com/ellanetworks/ims/internal/mcptt/registrar"
 	"github.com/ellanetworks/ims/internal/mcptt/server"
 	"github.com/ellanetworks/ims/internal/mcptt/settings"
+	"github.com/ellanetworks/ims/internal/mcptt/signin"
 	"github.com/ellanetworks/ims/internal/tracing"
 	"github.com/ellanetworks/ims/mcptt/identity"
 	"github.com/ellanetworks/ims/mcptt/media"
@@ -135,6 +136,7 @@ func Start(ctx context.Context, cfg Config) (_ *AS, err error) {
 			return as.Prepare(life, locals, &sip.Resolver{})
 		},
 		Source:          live,
+		Tokens:          &signin.Tokens{},
 		Mode:            mode,
 		TrustedNetworks: trusted,
 		HomeDomain:      cfg.HomeDomain,

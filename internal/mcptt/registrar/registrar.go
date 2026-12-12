@@ -293,7 +293,7 @@ const xmldsig = "http://www.w3.org/2000/09/xmldsig#"
 
 // TS 24.379 clause 7.3.1A
 // TS 24.379 clause 7.3.2
-func (g *Registrar) authorise(snap *settings.Snapshot, reg *sip.Request, impus []sip.URI) (*authorisation, *refusal) {
+func (g *Registrar) authorise(ctx context.Context, snap *settings.Snapshot, reg *sip.Request, impus []sip.URI) (*authorisation, *refusal) {
 	part, ok, err := reg.Content().Find(mcpttinfo.ContentType)
 
 	switch {
@@ -326,8 +326,11 @@ func (g *Registrar) authorise(snap *settings.Snapshot, reg *sip.Request, impus [
 		return nil, failed
 	}
 
-	u, err := g.cfg.Tokens.Authorise(snap, strings.TrimSpace(token), impus)
+	u, err := g.cfg.Tokens.Authorise(ctx, snap, strings.TrimSpace(token), impus)
 	if err != nil {
+		g.cfg.Logger.InfoContext(ctx, "MCPTT service authorisation refused", slog.String("client", client),
+			slog.Any("impus", impus), slog.String("reason", err.Error()))
+
 		return nil, failed
 	}
 
@@ -495,6 +498,8 @@ func (g *Registrar) apply(ctx context.Context, st *ua.Strand, now time.Time, ch 
 // TS 23.280 clause 5.2.5
 // TS 24.379 clause 9.2.2.2.15
 func (g *Registrar) Revoke(ctx context.Context, before, after *settings.Snapshot) {
+	resigned := after.SignIn().Enabled && !before.SignIn().Same(after.SignIn())
+
 	g.mu.Lock()
 
 	iks := make([]string, 0, len(g.impus))
@@ -518,7 +523,7 @@ func (g *Registrar) Revoke(ctx context.Context, before, after *settings.Snapshot
 
 			for _, b := range g.impus[ik] {
 				switch u, was := after.User(b.MCPTTID), before.User(b.MCPTTID); {
-				case u == nil || !slices.ContainsFunc(b.IMPUs, u.HasIMPU):
+				case resigned || !after.Authorised(u, b.IMPUs):
 					g.unbind(b, &ch, causeUnauthorised)
 				case now.Before(b.Expires) && was != nil:
 					kept = append(kept, reconfiguration{before: was, user: u, client: b.ClientID})

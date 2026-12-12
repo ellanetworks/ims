@@ -25,6 +25,14 @@ export interface ServiceConfiguration {
   transmit_time_limit_ms?: number;
 }
 
+export interface SignIn {
+  enabled: boolean;
+  issuer: string;
+  client_ids: string[];
+  audience: string;
+  ca_certificate: string;
+}
+
 export interface MCPTTUser {
   mcptt_id: string;
   alias: string;
@@ -132,6 +140,12 @@ export const updateServiceConfiguration = (
     body: c,
   });
 
+export const getSignIn = (): Promise<SignIn> =>
+  apiFetch<SignIn>(`${API}/sign-in`);
+
+export const updateSignIn = (s: SignIn): Promise<SignIn> =>
+  apiFetch<SignIn>(`${API}/sign-in`, { method: "PUT", body: s });
+
 export const listUsers = (): Promise<MCPTTUser[]> =>
   listAll<MCPTTUser>(`${API}/users`);
 
@@ -179,6 +193,7 @@ export const listGroupCalls = (): Promise<GroupCall[]> =>
 export const mcpttKeys = {
   status: ["mcptt", "status"],
   serviceConfiguration: ["mcptt", "service-configuration"],
+  signIn: ["mcptt", "sign-in"],
   users: ["mcptt", "users"],
   groups: ["mcptt", "groups"],
   registrations: ["mcptt", "registrations"],

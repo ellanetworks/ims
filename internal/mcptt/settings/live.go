@@ -17,6 +17,7 @@ import (
 type Store interface {
 	UpdateSystem(ctx context.Context, s System) error
 	UpdateServiceConfiguration(ctx context.Context, c ServiceConfiguration) error
+	UpdateSignIn(ctx context.Context, s SignIn) error
 	CreateUser(ctx context.Context, u User) error
 	UpdateUser(ctx context.Context, u User) error
 	DeleteUser(ctx context.Context, mcpttID string) error
@@ -71,6 +72,15 @@ func (l *Live) UpdateServiceConfiguration(ctx context.Context, c ServiceConfigur
 		next.ServiceConfiguration = c
 		return "service-configuration", nil
 	}, func() error { return l.store.UpdateServiceConfiguration(ctx, c) })
+}
+
+func (l *Live) UpdateSignIn(ctx context.Context, s SignIn) error {
+	s.ClientIDs = slices.Clone(s.ClientIDs)
+
+	return l.change(ctx, func(next *Settings) (string, error) {
+		next.SignIn = s
+		return "sign-in", nil
+	}, func() error { return l.store.UpdateSignIn(ctx, s) })
 }
 
 func (l *Live) CreateUser(ctx context.Context, u User) (User, error) {
@@ -416,6 +426,7 @@ func (s Settings) describe(path string) (string, string) {
 	for _, d := range []struct{ prefix, of string }{
 		{"system", "the system"},
 		{"service-configuration", "the service configuration"},
+		{"sign-in", "the sign-in settings"},
 	} {
 		if rest, ok := strings.CutPrefix(path, d.prefix); ok {
 			return d.of, strings.TrimPrefix(rest, ".")

@@ -490,6 +490,15 @@ var migrations = []string{
 		retention_days INTEGER NOT NULL CHECK (retention_days BETWEEN 1 AND 365)
 	);
 	INSERT INTO sip_message_settings VALUES (1, 1, 1);`,
+	`CREATE TABLE mcptt_sign_in (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+		issuer TEXT NOT NULL,
+		client_ids TEXT NOT NULL,
+		audience TEXT NOT NULL,
+		ca_certificate TEXT NOT NULL
+	);
+	INSERT INTO mcptt_sign_in VALUES (1, 0, '', '[]', '', '');`,
 }
 
 var localMigrations = []string{
