@@ -35,3 +35,4 @@ issue ims DNS:pcscf.ims.mnc001.mcc001.3gppnetwork.org,IP:10.80.0.5
 chmod 644 "$tmp"/*.crt "$tmp"/*.key
 rm -f "$tmp"/*.csr "$tmp"/ca.key
 mv "$tmp"/* "$dir"/
+docker run --rm -v "$PWD/$dir:/certs" busybox:1.37.0 sh -c 'chown 0:0 /certs/ims.key && chmod 0400 /certs/ims.key'
