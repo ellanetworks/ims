@@ -19,7 +19,7 @@ type CommandType uint16
 const (
 	cmdLeaderStart CommandType = iota + 1
 	cmdMigrate
-	cmdInitSecrets
+	cmdCreateCluster
 	cmdRegisterMember
 	cmdCreateJoinToken
 	cmdAdmitMember
@@ -84,6 +84,10 @@ const (
 	cmdDeleteCellLocation
 	cmdUpdateSIPMessages
 	cmdUpdateMCPTTSignIn
+	cmdChangeKeys
+	cmdAddRootWrap
+	cmdPruneTerms
+	cmdForgetUpgrades
 )
 
 const entryBatch uint16 = 1
@@ -191,6 +195,9 @@ var resultCodes = []struct {
 	{"constraint_foreign_key", ErrConstraintForeignKey},
 	{"constraint", ErrConstraint},
 	{"already_applied", ErrAlreadyApplied},
+	{"stale_data_key", ErrStaleDataKey},
+	{"keys_changed", ErrKeysChanged},
+	{"key_change", ErrKeyChange},
 }
 
 var ErrInvalid = errors.New("invalid command")

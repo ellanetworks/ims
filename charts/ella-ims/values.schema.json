@@ -148,9 +148,24 @@
       },
       "description": "High-availability cluster settings."
     },
+    "encryption": {
+      "type": "object",
+      "description": "Encryption at rest.",
+      "properties": {
+        "secretName": {
+          "type": "string",
+          "description": "Secret that holds the encryption key file in its key key, mounted on every pod. Without it, the chart generates the key in the <release>-encryption Secret, which uninstalling the release keeps. Required with helm template and tools that render with it, such as Argo CD. Unused when config.encryption.key is set."
+        },
+        "previousSecretName": {
+          "type": "string",
+          "description": "Secret that holds the previous encryption key file in its key key, during a change of encryption key."
+        }
+      },
+      "additionalProperties": false
+    },
     "config": {
       "type": "object",
-      "description": "Ella IMS configuration file content, merged over the database, API, SIP, Diameter and cluster settings that the chart sets."
+      "description": "Ella IMS configuration file content, merged over the database, API, SIP, Diameter, cluster and encryption settings that the chart sets."
     },
     "service": {
       "type": "object",
@@ -358,9 +373,23 @@
       "type": "array",
       "description": "Init containers that run before Ella IMS, such as one that sets the SIP address."
     },
+    "extraEnv": {
+      "type": "array",
+      "description": "Extra environment variables of the ims container, e.g. for a PKCS#11 library.",
+      "items": {
+        "type": "object"
+      }
+    },
     "extraVolumes": {
       "type": "array",
-      "description": "Extra pod volumes, for extraInitContainers."
+      "description": "Extra pod volumes, for extraInitContainers or extraVolumeMounts, e.g. the HSM PIN Secret."
+    },
+    "extraVolumeMounts": {
+      "type": "array",
+      "description": "Extra volume mounts of the ims container.",
+      "items": {
+        "type": "object"
+      }
     },
     "tests": {
       "type": "object",

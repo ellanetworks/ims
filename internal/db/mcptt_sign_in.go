@@ -9,13 +9,7 @@ import (
 	"github.com/ellanetworks/ims/internal/mcptt/settings"
 )
 
-const mcpttSignInSchema = 6
-
-func getMCPTTSignIn(ctx context.Context, tx *sql.Tx, schema int) (settings.SignIn, error) {
-	if schema < mcpttSignInSchema {
-		return settings.SignIn{}, nil
-	}
-
+func getMCPTTSignIn(ctx context.Context, tx *sql.Tx) (settings.SignIn, error) {
 	var (
 		s         settings.SignIn
 		clientIDs string

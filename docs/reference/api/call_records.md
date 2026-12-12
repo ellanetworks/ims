@@ -206,12 +206,6 @@ This path returns a specific call record.
 | ---- | ---- | ----------- |
 | `id` | int  | Record identifier. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No record has this identifier. |
-
 ### Sample Response
 
 ```json

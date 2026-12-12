@@ -28,6 +28,7 @@ type Member struct {
 	JoinedAt       time.Time  `json:"joined_at"`
 	DrainState     DrainState `json:"drain_state,omitempty"`
 	DisplayName    string     `json:"display_name,omitempty"`
+	EncryptionKey  string     `json:"encryption_key,omitempty"`
 	DiameterLabel  string     `json:"diameter_label,omitempty"`
 	LabelGenerated bool       `json:"label_generated,omitempty"`
 	APIAddress     string     `json:"api_address,omitempty"`
@@ -46,7 +47,7 @@ const (
 const (
 	memberColumns = `node_id, address, fingerprint, schema_version, version, joined_at, diameter_label, label_generated,
 		api_address, scscf_addresses, mcptt_addresses`
-	memberReadColumns = memberColumns + `, drain_state, display_name`
+	memberReadColumns = memberColumns + `, drain_state, display_name, encryption_key`
 )
 
 func scanMember(scan func(...any) error) (Member, error) {
@@ -60,7 +61,7 @@ func scanMember(scan func(...any) error) (Member, error) {
 
 	if err := scan(&m.NodeID, &m.Address, &fingerprint, &m.SchemaVersion, &m.Version,
 		&joined, &m.DiameterLabel, &m.LabelGenerated, &m.APIAddress, &scscf, &mcptt, &m.DrainState,
-		&m.DisplayName); err != nil {
+		&m.DisplayName, &m.EncryptionKey); err != nil {
 		return Member{}, err
 	}
 
@@ -162,7 +163,7 @@ func checkLabel(a *applyCtx, m Member) error {
 		return err
 	}
 
-	s, err := getSettings(a.ctx, a.tx, a.schema)
+	s, err := getSettings(a.ctx, a.tx)
 	if err != nil {
 		return err
 	}
@@ -194,9 +195,9 @@ func applyRegisterMember(a *applyCtx, m Member) (struct{}, error) {
 
 	if _, err := a.tx.ExecContext(a.ctx, `UPDATE cluster_members SET address = ?, fingerprint = ?,
 		schema_version = ?, version = ?, diameter_label = ?, label_generated = ?, api_address = ?,
-		scscf_addresses = ?, mcptt_addresses = ? WHERE node_id = ?`, m.Address, nullableString(m.Fingerprint), m.SchemaVersion,
-		m.Version, m.DiameterLabel, m.LabelGenerated, m.APIAddress, strings.Join(m.SCSCFAddresses, ","),
-		strings.Join(m.MCPTTAddresses, ","), m.NodeID); err != nil {
+		scscf_addresses = ?, mcptt_addresses = ?, encryption_key = ? WHERE node_id = ?`, m.Address,
+		nullableString(m.Fingerprint), m.SchemaVersion, m.Version, m.DiameterLabel, m.LabelGenerated, m.APIAddress,
+		strings.Join(m.SCSCFAddresses, ","), strings.Join(m.MCPTTAddresses, ","), m.EncryptionKey, m.NodeID); err != nil {
 		if isConstraint(err, sqlite3.ErrConstraintUnique) || isConstraint(err, sqlite3.ErrConstraintPrimaryKey) {
 			return struct{}{}, fmt.Errorf("%w: another member has the address %s or the certificate", settings.ErrConflict,
 				m.Address)
@@ -208,7 +209,7 @@ func applyRegisterMember(a *applyCtx, m Member) (struct{}, error) {
 	if existing.Fingerprint != m.Fingerprint || existing.Address != m.Address || relabeled ||
 		existing.LabelGenerated != m.LabelGenerated || existing.APIAddress != m.APIAddress ||
 		!slices.Equal(existing.SCSCFAddresses, m.SCSCFAddresses) ||
-		!slices.Equal(existing.MCPTTAddresses, m.MCPTTAddresses) {
+		!slices.Equal(existing.MCPTTAddresses, m.MCPTTAddresses) || existing.EncryptionKey != m.EncryptionKey {
 		a.events.Members = true
 	}
 
@@ -228,10 +229,11 @@ func insertMember(a *applyCtx, m Member) error {
 		return err
 	}
 
-	if _, err := a.tx.ExecContext(a.ctx, `INSERT INTO cluster_members (`+memberColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	if _, err := a.tx.ExecContext(a.ctx, `INSERT INTO cluster_members (`+memberColumns+`, encryption_key)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.NodeID, m.Address, nullableString(m.Fingerprint), m.SchemaVersion, m.Version,
 		a.leaderTime, m.DiameterLabel, m.LabelGenerated, m.APIAddress,
-		strings.Join(m.SCSCFAddresses, ","), strings.Join(m.MCPTTAddresses, ",")); err != nil {
+		strings.Join(m.SCSCFAddresses, ","), strings.Join(m.MCPTTAddresses, ","), m.EncryptionKey); err != nil {
 		if isConstraint(err, sqlite3.ErrConstraintUnique) || isConstraint(err, sqlite3.ErrConstraintPrimaryKey) {
 			return fmt.Errorf("%w: another member has the address %s or the certificate", settings.ErrConflict, m.Address)
 		}

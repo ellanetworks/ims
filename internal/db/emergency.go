@@ -9,13 +9,7 @@ import (
 	"github.com/ellanetworks/ims/internal/settings"
 )
 
-const emergencySchema = 4
-
-func emergencySettings(ctx context.Context, q querier, schema int) (settings.Emergency, error) {
-	if schema < emergencySchema {
-		return settings.DefaultEmergency(), nil
-	}
-
+func emergencySettings(ctx context.Context, q querier) (settings.Emergency, error) {
 	var (
 		e         settings.Emergency
 		series    string

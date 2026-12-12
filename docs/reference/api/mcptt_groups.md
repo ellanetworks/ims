@@ -95,12 +95,6 @@ This path returns the details of a specific group.
 | ---------- | ------ | ----------- |
 | `group_id` | string | Group ID, for example `sip:fire@mcptt.example.com`. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No group has this group ID. |
-
 ### Sample Response
 
 ```json
@@ -148,12 +142,6 @@ This path creates a group.
 | `members[].mcptt_id`             | string  | Yes      | MCPTT ID of a user. |
 | `members[].recvonly`             | boolean | No       | Default `false`. |
 | `members[].implicit_affiliation` | boolean | No       | Adds the group to, or removes it from, the user's `implicit_affiliations`. Absent leaves them unchanged. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `409` | The request conflicts with other users or groups, such as a member that is not a user. |
 
 ### Sample Request
 
@@ -213,13 +201,6 @@ This path replaces a group, members included. The request body is that of [Creat
 | Name       | Type   | Description |
 | ---------- | ------ | ----------- |
 | `group_id` | string | Group ID. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No group has this group ID. |
-| `409` | The request conflicts with other users or groups, such as a member that is not a user. |
 
 ### Sample Request
 
@@ -281,12 +262,6 @@ This path deletes a group. The group leaves the `implicit_affiliations` of its u
 | ---------- | ------ | ----------- |
 | `group_id` | string | Group ID. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No group has this group ID. |
-
 ### Sample Response
 
 ```json
@@ -321,15 +296,6 @@ This path adds a user to the members of a group, after the others, or replaces t
 | `implicit_affiliation` | boolean | No       | Adds the group to, or removes it from, the user's `implicit_affiliations`. Absent leaves them unchanged. |
 
 The body is required; `{}` takes the defaults.
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `200` | The member was replaced. |
-| `201` | The member was added. |
-| `404` | No group has this group ID. |
-| `409` | The user does not exist. |
 
 ### Sample Request
 
@@ -379,13 +345,6 @@ This path removes a user from the members of a group. The group leaves the user'
 | ---------- | ------ | ----------- |
 | `group_id` | string | Group ID. |
 | `mcptt_id` | string | MCPTT ID of the member. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No group has this group ID, or the user is not a member. |
-| `409` | The group would be invalid without the member. |
 
 ### Sample Response
 

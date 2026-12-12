@@ -75,9 +75,24 @@ Ella IMS is configured using a YAML file. Start Ella IMS with the `--config` fla
     - `join` (list of strings, optional): The `host` or `host:port` of the other nodes, on `port` when the port is left out. Each name resolves to all its addresses.
     - `bootstrap_expect` (int, optional): The number of nodes that form a new cluster together. 2 or more. Requires `join`.
     - `secret_file` (string): The path to the cluster secret: base64 keys of at least 32 bytes, one per line, the first used to sign. Required with `join`.
+- `encryption` (object, optional): [Encryption at rest](../explanation/encryption_at_rest.md).
+    - `key` (object, optional): The encryption key. Default: a key file next to the database.
+        - `type` (string, optional): `file` or `pkcs11`. Default `file`.
+        - `file` (object, optional): With `type: file`.
+            - `path` (string, optional): The path to the key file: one line of base64, of at least 32 bytes. Created when absent. Default `encryption.key` in the database's directory.
+        - `pkcs11` (object): With `type: pkcs11`. The key is on an HSM. Not available on the snap. See [Use an HSM](../how_to/use_an_hsm.md).
+            - `library` (string): The absolute path to the HSM's PKCS#11 library.
+            - `token_label` (string): The label of the token. Either `token_label` or `slot` must be set.
+            - `slot` (int): The slot number. Either `token_label` or `slot` must be set.
+            - `pin_file` (string): The path to a file holding the user PIN, on one line.
+            - `key_label` (string): The label of the key.
+            - `mechanism` (string): `aes-gcm`, for an AES-256 key with a check value, or `rsa-oaep`, for an RSA key of 3072 bits or more, with SHA-256. See the [validated HSMs](system_reqs.md#hsms).
+    - `previous_key` (object, optional): The key being replaced, while [changing the encryption key](../how_to/change_the_encryption_key.md), or the key of a backup to restore. Same fields as `key`. Must differ from `key`.
 - `telemetry` (object, optional): The [traces](observability.md#traces).
     - `enabled` (boolean, optional): Export traces. Default `false`.
     - `otlp_endpoint` (string): The `host:port` of an OTLP/gRPC collector, over plain gRPC. Required when `enabled` is `true`.
+
+The key file, the `pin_file`, the `previous_key` file, the TLS keys and the cluster secret must be mode `0600` or stricter when owned by the user running Ella IMS, `0640` or stricter when owned by root. Ella IMS refuses to start otherwise.
 
 ## Example
 

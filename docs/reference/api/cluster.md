@@ -44,6 +44,7 @@ This path returns the node that answered, its cluster, and every member.
 | `members[].leader`            | boolean | The member is the leader. |
 | `members[].healthy`           | boolean | The member is healthy. From the leader, absent when it cannot be reached. |
 | `members[].last_contact`      | string  | Time since the leader last heard from the member. From the leader, absent when it cannot be reached. |
+| `members[].locked`            | boolean | The member cannot unlock its [encryption keys](../../explanation/encryption_at_rest.md#locked-nodes). |
 
 ### Sample Response
 
@@ -74,7 +75,8 @@ This path returns the node that answered, its cluster, and every member.
                 "drain_state": "active",
                 "suffrage": "voter",
                 "leader": true,
-                "healthy": true
+                "healthy": true,
+                "locked": false
             },
             {
                 "node_id": "0199f6a3-0b77-7c21-a4e0-6f1e2d3c4b5a",
@@ -90,7 +92,8 @@ This path returns the node that answered, its cluster, and every member.
                 "suffrage": "voter",
                 "leader": false,
                 "healthy": true,
-                "last_contact": "0s"
+                "last_contact": "0s",
+                "locked": false
             }
         ]
     }
@@ -154,15 +157,6 @@ This path returns a token that lets one node join the cluster, once.
 }
 ```
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `201` | The token. |
-| `400` | `ttl_seconds` is out of range. |
-| `409` | The node has no `cluster` block. |
-| `410` | The node was removed from the cluster. |
-
 ## Join a Cluster
 
 This path joins a node with no user to a cluster. It takes no access token.
@@ -195,16 +189,6 @@ This path joins a node with no user to a cluster. It takes no access token.
 }
 ```
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `400` | The token is not valid or expired, or the node runs an older version than the cluster. |
-| `403` | The node has a user. |
-| `409` | The node is already in a cluster, or has no `cluster` block, the token was used, or a peer or another member has the node's Diameter host. |
-| `429` | Too many attempts from the client address. |
-| `502` | No member answered. |
-
 ## Update a Member
 
 This path sets the display name of a member.
@@ -227,14 +211,6 @@ This path sets the display name of a member.
 }
 ```
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `400` | The name is over 63 bytes. |
-| `404` | No such member. |
-| `410` | The node was removed from the cluster. |
-
 ## Drain a Member
 
 This path takes a member out of service before maintenance, or returns it to service.
@@ -252,14 +228,6 @@ This path takes a member out of service before maintenance, or returns it to ser
 | Leadership | Moves to another voter. |
 | P-CSCF     | Answers `REGISTER` with `305 Use Proxy`. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No such member. |
-| `409` | The member is the only member of the cluster. |
-| `410` | The node was removed from the cluster. |
-
 ## Remove a Member
 
 This path removes a drained member from the cluster. The removed node stops serving until its data directory is deleted.
@@ -273,15 +241,6 @@ This path removes a drained member from the cluster. The removed node stops serv
 | Name    | Type    | Description |
 | ------- | ------- | ----------- |
 | `force` | boolean | `true` removes a member that is not drained, such as one that is down for good. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No such member. |
-| `409` | The member is not drained, or the cluster would lose its majority without it. |
-| `421` | The node is not the leader. See [Leader-Only Paths](#leader-only-paths). |
-| `503` | No leader. Retry. |
 
 ## Leader-Only Paths
 

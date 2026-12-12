@@ -41,6 +41,8 @@ type Config struct {
 	Auth           AuthStore
 	OIDC           OIDC
 	Cluster        Cluster
+	Encryption     Encryption
+	EncryptionKey  string
 	JWTSecret      func() []byte
 	OIDCCookieKey  func() []byte
 	SecureCookie   bool
@@ -208,6 +210,7 @@ func routes(cfg Config, a *auth) []route {
 		{"DELETE /api/v1/cluster/members/{node_id}", PermManageCluster, a.needsLogin(RemoveMember(a))},
 		{"POST /api/v1/cluster/members/{node_id}/drain", PermManageCluster, a.needsLogin(DrainMember(a, db.DrainDraining))},
 		{"POST /api/v1/cluster/members/{node_id}/resume", PermManageCluster, a.needsLogin(DrainMember(a, db.DrainActive))},
+		{"POST /api/v1/encryption/rotate", PermManageEncryption, a.needsLogin(RotateEncryptionKeys(a))},
 		{"POST /api/v1/restore", PermBackup, a.needsLogin(Restore(a))},
 
 		{"GET /api/v1/operator", PermReadOperator, GetOperator(cfg)},

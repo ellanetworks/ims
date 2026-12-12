@@ -26,13 +26,14 @@ This path returns the version of the IMS, whether it has been initialized, and t
 | `diameter_host`   | string  | Diameter host of the node. |
 | `label_generated` | boolean | Whether `diameter_label` is the default, from `node_id`. |
 | `formation`       | object  | See [Formation](#formation). |
+| `encryption_key`  | string  | Where the node's [encryption key](../../explanation/encryption_at_rest.md#the-encryption-key) is: `file`, a key file, or `pkcs11`, an HSM. The `encryption.key.type` of its [configuration file](../config_file.md). |
 
 ### Sample Response
 
 ```json
 {
     "result": {
-        "version": "v0.0.3",
+        "version": "v0.1.0",
         "revision": "",
         "initialized": true,
         "clustered": false,
@@ -43,7 +44,8 @@ This path returns the version of the IMS, whether it has been initialized, and t
         "label_generated": true,
         "formation": {
             "state": "member"
-        }
+        },
+        "encryption_key": "file"
     }
 }
 ```
@@ -92,6 +94,7 @@ This path returns whether the node is ready to receive traffic, and the result o
 | `drain`          | The node is not draining or drained. |
 | `database`       | The database answers. |
 | `leader`         | The node leads, or heard from the leader within twice the election timeout. |
+| `encryption`     | The node unlocked its [encryption keys](../../explanation/encryption_at_rest.md#locked-nodes). |
 | `cluster`        | The node leads, and every voter is healthy. Only with `cluster=true`. |
 
 ### Response Fields
@@ -103,14 +106,6 @@ This path returns whether the node is ready to receive traffic, and the result o
 | `checks[].name`   | string  | Name of the check. |
 | `checks[].ok`     | boolean | Whether it passes. |
 | `checks[].detail` | string  | Why it fails. Empty when it passes. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `200` | Every check passes. |
-| `400` | `cluster` is not `true` or `false`. |
-| `503` | A check fails. |
 
 ### Sample Response
 

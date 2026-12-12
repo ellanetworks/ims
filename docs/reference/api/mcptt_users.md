@@ -76,12 +76,6 @@ This path returns the details of a specific user.
 | ---------- | ------ | ----------- |
 | `mcptt_id` | string | MCPTT ID of the user, for example `sip:alice@mcptt.example.com`. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No user has this MCPTT ID. |
-
 ### Sample Response
 
 ```json
@@ -111,12 +105,6 @@ This path creates a user.
 | `alias`                 | string | No       | Up to 64 characters. |
 | `impus`                 | array  | Yes      | At least one. |
 | `implicit_affiliations` | array  | No       | Group IDs of groups the user is a member of. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `409` | The request conflicts with other users or groups, such as an MCPTT ID already in use. |
 
 ### Sample Request
 
@@ -155,13 +143,6 @@ This path replaces a user. The request body is that of [Create a User](#create-a
 | ---------- | ------ | ----------- |
 | `mcptt_id` | string | MCPTT ID of the user. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No user has this MCPTT ID. |
-| `409` | The request conflicts with other users or groups, such as an implicit affiliation to a group the user is not a member of. |
-
 ### Sample Request
 
 ```json
@@ -198,13 +179,6 @@ This path deletes a user. The user leaves its groups, and its clients are logged
 | Name       | Type   | Description |
 | ---------- | ------ | ----------- |
 | `mcptt_id` | string | MCPTT ID of the user. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No user has this MCPTT ID. |
-| `409` | A group the user leaves would be invalid without it. |
 
 ### Sample Response
 

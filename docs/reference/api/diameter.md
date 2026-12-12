@@ -113,12 +113,6 @@ This path returns the details of a specific Diameter peer.
 | ---- | ------ | ----------- |
 | `id` | string | Peer identifier. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No peer has this identifier. |
-
 ### Sample Response
 
 ```json
@@ -159,12 +153,6 @@ This path creates a Diameter peer, which the IMS then connects to.
 | `transport`       | string | No       | `tcp` or `sctp`. Default `tcp`. |
 | `applications`    | array  | Yes      | At least one of `cx`, `rx`, `sh`, `s6c` and `sgd`, each once. |
 | `priority`        | int    | No       | 0–65535. Default `10`. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `409` | Another peer has the same host, or the same address and transport without a host. |
 
 ### Sample Request
 
@@ -211,13 +199,6 @@ This path replaces a Diameter peer, which the IMS then reconnects to. The reques
 | Name | Type   | Description |
 | ---- | ------ | ----------- |
 | `id` | string | Peer identifier. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No peer has this identifier. |
-| `409` | Another peer has the same host, or the same address and transport without a host; the policy interface is `rx` and no other peer serves `rx`; or an SMS route has the peer, which then needs `sgd` and a host. |
 
 ### Sample Request
 
@@ -267,13 +248,6 @@ This path deletes a Diameter peer.
 | Name | Type   | Description |
 | ---- | ------ | ----------- |
 | `id` | string | Peer identifier. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | No peer has this identifier. |
-| `409` | The policy interface is `rx` and no other peer serves `rx`, or an SMS route has the peer. |
 
 ### Sample Response
 
@@ -362,12 +336,6 @@ This path returns the route of an application.
 | ------------- | ------ | ----------- |
 | `application` | string | `cx`, `rx`, `sh` or `s6c`. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | The application is not routed. |
-
 ### Sample Response
 
 ```json
@@ -411,12 +379,6 @@ This path sets the realm of an application's requests. The next request goes to 
 | Field   | Type   | Required | Description |
 | ------- | ------ | -------- | ----------- |
 | `realm` | string | No       | Domain name. Absent or empty restores the default. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `404` | The application is not routed. |
 
 ### Sample Request
 

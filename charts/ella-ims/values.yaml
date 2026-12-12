@@ -27,6 +27,10 @@ sip:
 cluster:
   secretName: ""
 
+encryption:
+  secretName: ""
+  previousSecretName: ""
+
 config:
   logging:
     level: info
@@ -85,7 +89,9 @@ affinity: {}
 priorityClassName: ""
 
 extraInitContainers: []
+extraEnv: []
 extraVolumes: []
+extraVolumeMounts: []
 
 tests:
   image:

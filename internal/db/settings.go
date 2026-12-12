@@ -21,10 +21,10 @@ func (d *DB) GetSettings(ctx context.Context) (_ settings.Settings, err error) {
 
 	defer func() { _ = tx.Rollback() }()
 
-	return getSettings(ctx, tx, d.Schema())
+	return getSettings(ctx, tx)
 }
 
-func getSettings(ctx context.Context, q querier, schema int) (_ settings.Settings, err error) {
+func getSettings(ctx context.Context, q querier) (_ settings.Settings, err error) {
 	var s settings.Settings
 
 	o := &s.Operator
@@ -47,7 +47,7 @@ func getSettings(ctx context.Context, q querier, schema int) (_ settings.Setting
 		return settings.Settings{}, err
 	}
 
-	if s.Trunks, err = trunks(ctx, q, schema); err != nil {
+	if s.Trunks, err = trunks(ctx, q); err != nil {
 		return settings.Settings{}, err
 	}
 
@@ -64,15 +64,8 @@ func getSettings(ctx context.Context, q querier, schema int) (_ settings.Setting
 
 	s.Policy.Interface = settings.PolicyInterface(iface)
 
-	s.CallRecords.EmergencyRetentionDays = settings.DefaultEmergencyRetentionDays
-
-	emergencyRetention := "?"
-	if schema >= emergencySchema {
-		emergencyRetention = "emergency_retention_days"
-	}
-
-	if err := q.QueryRowContext(ctx, `SELECT retention_days, `+emergencyRetention+` FROM call_record_settings WHERE id = 1`,
-		s.CallRecords.EmergencyRetentionDays).Scan(&s.CallRecords.RetentionDays, &s.CallRecords.EmergencyRetentionDays); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT retention_days, emergency_retention_days FROM call_record_settings
+		WHERE id = 1`).Scan(&s.CallRecords.RetentionDays, &s.CallRecords.EmergencyRetentionDays); err != nil {
 		return settings.Settings{}, fmt.Errorf("get call record settings: %w", err)
 	}
 
@@ -80,19 +73,19 @@ func getSettings(ctx context.Context, q querier, schema int) (_ settings.Setting
 		return settings.Settings{}, fmt.Errorf("get IP-SM-GW settings: %w", err)
 	}
 
-	if s.Emergency, err = emergencySettings(ctx, q, schema); err != nil {
+	if s.Emergency, err = emergencySettings(ctx, q); err != nil {
 		return settings.Settings{}, err
 	}
 
-	if s.EmergencyRoutes, err = emergencyRoutes(ctx, q, schema); err != nil {
+	if s.EmergencyRoutes, err = emergencyRoutes(ctx, q); err != nil {
 		return settings.Settings{}, err
 	}
 
-	if s.CellLocations, err = cellLocations(ctx, q, schema); err != nil {
+	if s.CellLocations, err = cellLocations(ctx, q); err != nil {
 		return settings.Settings{}, err
 	}
 
-	if s.SIPMessages, err = sipMessageSettings(ctx, q, schema); err != nil {
+	if s.SIPMessages, err = sipMessageSettings(ctx, q); err != nil {
 		return settings.Settings{}, err
 	}
 
@@ -260,19 +253,10 @@ func (d *DB) UpdateCallRecords(ctx context.Context, c settings.CallRecords) (err
 	ctx, done := d.observe(ctx, "UpdateCallRecords", poolWrite)
 	defer done(&err)
 
-	if c.EmergencyRetentionDays != settings.DefaultEmergencyRetentionDays && d.Schema() < emergencySchema {
-		return ErrUpgradePending
-	}
-
 	return submitSettings(ctx, d, cmdUpdateCallRecords, c, "update call record settings")
 }
 
 func applyUpdateCallRecords(a *applyCtx, c settings.CallRecords) (struct{}, error) {
-	if a.schema < emergencySchema {
-		_, err := a.tx.ExecContext(a.ctx, `UPDATE call_record_settings SET retention_days = ? WHERE id = 1`, c.RetentionDays)
-		return settingsChanged(a, err)
-	}
-
 	_, err := a.tx.ExecContext(a.ctx, `UPDATE call_record_settings SET retention_days = ?, emergency_retention_days = ? WHERE id = 1`,
 		c.RetentionDays, c.EmergencyRetentionDays)
 
@@ -326,7 +310,7 @@ func settingsChanged(a *applyCtx, err error) (struct{}, error) {
 }
 
 func validateSettings(a *applyCtx) error {
-	s, err := getSettings(a.ctx, a.tx, a.schema)
+	s, err := getSettings(a.ctx, a.tx)
 	if err != nil {
 		return err
 	}

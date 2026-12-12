@@ -25,10 +25,10 @@ func (d *DB) GetMCPTTSettings(ctx context.Context) (_ settings.Settings, err err
 
 	defer func() { _ = tx.Rollback() }()
 
-	return getMCPTTSettings(ctx, tx, d.Schema())
+	return getMCPTTSettings(ctx, tx)
 }
 
-func getMCPTTSettings(ctx context.Context, tx *sql.Tx, schema int) (settings.Settings, error) {
+func getMCPTTSettings(ctx context.Context, tx *sql.Tx) (settings.Settings, error) {
 	var s settings.Settings
 
 	var (
@@ -43,7 +43,7 @@ func getMCPTTSettings(ctx context.Context, tx *sql.Tx, schema int) (settings.Set
 
 	s.ServiceConfiguration.OnNetwork.TransmitTime.TimeLimit = durationOf(t2)
 
-	signIn, err := getMCPTTSignIn(ctx, tx, schema)
+	signIn, err := getMCPTTSignIn(ctx, tx)
 	if err != nil {
 		return settings.Settings{}, err
 	}

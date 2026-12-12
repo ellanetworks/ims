@@ -33,11 +33,7 @@ func columnsOf(cell *settings.Cell) areaColumns {
 	}
 }
 
-func emergencyRoutes(ctx context.Context, q querier, schema int) ([]settings.EmergencyRoute, error) {
-	if schema < emergencySchema {
-		return nil, nil
-	}
-
+func emergencyRoutes(ctx context.Context, q querier) ([]settings.EmergencyRoute, error) {
 	var (
 		routes []settings.EmergencyRoute
 		index  = map[string]int{}

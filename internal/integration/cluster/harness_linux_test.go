@@ -626,6 +626,7 @@ type member struct {
 	Healthy     *bool  `json:"healthy"`
 	DrainState  string `json:"drain_state"`
 	DisplayName string `json:"display_name"`
+	Locked      bool   `json:"locked"`
 }
 
 type status struct {

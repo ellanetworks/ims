@@ -115,14 +115,6 @@ This path brings forward the expiry of the bindings of a registered private iden
 | ------ | ------ | ----------- |
 | `impi` | string | Private user identity. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `202` | Re-authentication started. |
-| `404` | The private identity is not registered. |
-| `503` | The IMS is restarting to apply its settings. |
-
 ### Sample Response
 
 ```json

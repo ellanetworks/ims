@@ -75,6 +75,8 @@ nav:
     - Enable Push-to-Talk Sign-in: how_to/enable_push_to_talk_sign_in.md
     - Install the Android MCPTT App: how_to/install_android_app.md
     - Back Up and Restore: how_to/back_up_and_restore.md
+    - Use an HSM: how_to/use_an_hsm.md
+    - Change the Encryption Key: how_to/change_the_encryption_key.md
     - Upgrade: how_to/upgrade.md
     - Scale a High Availability Cluster: how_to/scale_ha_cluster.md
     - Manage Single Sign-On Users: how_to/manage_single_sign_on_users.md
@@ -98,6 +100,7 @@ nav:
       - Emergency: reference/api/emergency.md
       - Cluster: reference/api/cluster.md
       - Backup: reference/api/backup.md
+      - Encryption: reference/api/encryption.md
       - MCPTT Service Configuration: reference/api/mcptt_service_configuration.md
       - MCPTT Sign-in: reference/api/mcptt_sign_in.md
       - MCPTT Users: reference/api/mcptt_users.md
@@ -123,6 +126,7 @@ nav:
     - SIP Trunks: explanation/sip_trunks.md
     - Emergency Calls: explanation/emergency_calls.md
     - High Availability: explanation/high_availability.md
+    - Encryption at Rest: explanation/encryption_at_rest.md
 plugins:
   - search
   - glightbox

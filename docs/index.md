@@ -24,6 +24,7 @@ description: An IP Multimedia Subsystem for private 4G and 5G networks - easy to
 - **Scalable**: Serve up to 50,000 registered subscribers on a single node.
 - **Highly Available**: Deploy Ella IMS as a high-availability cluster to ensure continuous operation with failover capabilities.
 - **Single Sign-On**: Users log in through an identity provider, such as Google, Microsoft or Okta, over OpenID Connect.
+- **Encrypted Secrets**: Secrets are encrypted at rest, in the database and in backups, with the key in a file or on an HSM.
 - **Easy to Operate**: A single binary with an embedded database, a web UI and a RESTful API. Monitor your IMS with logs, metrics (Prometheus), traces (OTel) and profiles, keep track of who did what with audit logs, and back up and restore your data. Install with snap, Docker or Kubernetes.
 
 ## In this documentation

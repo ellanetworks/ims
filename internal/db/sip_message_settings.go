@@ -7,13 +7,7 @@ import (
 	"github.com/ellanetworks/ims/internal/settings"
 )
 
-const sipMessagesSchema = 5
-
-func sipMessageSettings(ctx context.Context, q querier, schema int) (settings.SIPMessages, error) {
-	if schema < sipMessagesSchema {
-		return settings.DefaultSIPMessages(), nil
-	}
-
+func sipMessageSettings(ctx context.Context, q querier) (settings.SIPMessages, error) {
 	var m settings.SIPMessages
 	if err := q.QueryRowContext(ctx, `SELECT enabled, retention_days FROM sip_message_settings WHERE id = 1`).Scan(
 		&m.Enabled, &m.RetentionDays); err != nil {

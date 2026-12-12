@@ -108,6 +108,7 @@ func TestRoles(t *testing.T) {
 		"DELETE /api/v1/cluster/members/{node_id}":                  admin,
 		"POST /api/v1/cluster/members/{node_id}/drain":              admin,
 		"POST /api/v1/cluster/members/{node_id}/resume":             admin,
+		"POST /api/v1/encryption/rotate":                            admin,
 		"GET /api/v1/oidc":                                          admin,
 		"PUT /api/v1/oidc":                                          admin,
 		"GET /api/v1/users/me":                                      all,

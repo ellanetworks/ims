@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -12,12 +13,18 @@ import (
 	"github.com/ellanetworks/ims/internal/config"
 	"github.com/ellanetworks/ims/internal/server"
 	"github.com/ellanetworks/ims/internal/tracing"
+	"golang.org/x/sys/unix"
 )
 
 func main() {
 	configPath := flag.String("config", "ims.yaml", "path to the configuration file")
 
 	flag.Parse()
+
+	if err := noCoreDumps(); err != nil {
+		newLogger(slog.LevelInfo).Error("ims stopped", "error", err)
+		os.Exit(1)
+	}
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {
@@ -35,6 +42,18 @@ func main() {
 		logger.Error("ims stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+func noCoreDumps() error {
+	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}); err != nil {
+		return fmt.Errorf("disable core dumps: %w", err)
+	}
+
+	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+		return fmt.Errorf("disable core dumps: %w", err)
+	}
+
+	return nil
 }
 
 func newLogger(level slog.Level) *slog.Logger {

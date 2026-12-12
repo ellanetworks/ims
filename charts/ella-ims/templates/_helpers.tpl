@@ -41,6 +41,12 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- printf "%s-headless" (include "ella-ims.fullname" .) | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
+{{- define "ella-ims.encryptionSecret" -}}
+{{- if not ((.Values.config.encryption | default dict).key) }}
+{{- default (printf "%s-encryption" (include "ella-ims.fullname" .)) .Values.encryption.secretName }}
+{{- end }}
+{{- end }}
+
 {{- define "ella-ims.networkAttachmentName" -}}
 {{- default (printf "%s-sip" (include "ella-ims.fullname" .)) .Values.sip.networkAttachment.name }}
 {{- end }}
@@ -82,6 +88,17 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
 {{- define "ella-ims.validate" -}}
+{{- $configured := (.Values.config.encryption | default dict) }}
+{{- if and .Values.encryption.secretName $configured.key }}
+{{- fail "encryption.secretName and config.encryption.key both set the encryption key: keep one" }}
+{{- end }}
+{{- if and .Values.encryption.previousSecretName (eq .Values.encryption.previousSecretName (include "ella-ims.encryptionSecret" .)) }}
+{{- fail "encryption.previousSecretName must name another Secret than the encryption key's" }}
+{{- end }}
+{{- if and .Values.encryption.previousSecretName $configured.previous_key }}
+{{- fail "encryption.previousSecretName and config.encryption.previous_key both set the previous encryption key: keep one" }}
+{{- end }}
+
 {{- if include "ella-ims.ha" . }}
 {{- if not .Values.cluster.secretName }}
 {{- fail "replicas > 1 needs cluster.secretName, the name of a Secret with the cluster secret in its \"secret\" key" }}
@@ -110,6 +127,16 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if include "ella-ims.ha" . }}
 {{- $join := printf "%s.%s.svc.%s:7000" (include "ella-ims.headlessServiceName" .) .Release.Namespace .Values.clusterDomain }}
 {{- $_ := set $base "cluster" (dict "address" "0.0.0.0" "port" 7000 "join" (list $join) "bootstrap_expect" (int .Values.replicas) "secret_file" "/secrets/cluster/secret") }}
+{{- end }}
+{{- $encryption := dict }}
+{{- if include "ella-ims.encryptionSecret" . }}
+{{- $_ := set $encryption "key" (dict "type" "file" "file" (dict "path" "/secrets/encryption/key")) }}
+{{- end }}
+{{- if .Values.encryption.previousSecretName }}
+{{- $_ := set $encryption "previous_key" (dict "type" "file" "file" (dict "path" "/secrets/encryption-previous/key")) }}
+{{- end }}
+{{- if $encryption }}
+{{- $_ := set $base "encryption" $encryption }}
 {{- end }}
 {{- if .Values.api.tls.secretName }}
 {{- $_ := set $base.api "tls" (dict "cert" "/tls/api/tls.crt" "key" "/tls/api/tls.key") }}

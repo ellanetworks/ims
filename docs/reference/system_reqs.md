@@ -30,3 +30,15 @@ Ella IMS should work on most Kubernetes distributions. It has been validated on 
 | **Capabilities** | `NET_ADMIN`, as root |
 | **Storage** | A default StorageClass with `ReadWriteOnce` volumes, one per pod |
 | **High availability** | Three nodes, and a second pod interface with its own SIP address for each pod |
+
+## HSMs
+
+Ella IMS should work with most PKCS#11 HSMs. It has been validated on:
+
+| HSM | Mode | Mechanisms |
+|-----|------|------------|
+| **AWS CloudHSM** | FIPS | `aes-gcm`, `rsa-oaep` |
+| **Google Cloud HSM** | — | `rsa-oaep` |
+| **Thales Luna Cloud HSM** | FIPS | `aes-gcm`, `rsa-oaep` |
+| **YubiHSM 2** | — | `rsa-oaep` |
+| **SoftHSM** | — | `aes-gcm` |

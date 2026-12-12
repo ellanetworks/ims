@@ -28,8 +28,6 @@ func backupNode(t *testing.T, store *db.DB) *cluster.Node {
 
 	t.Cleanup(func() { _ = n.Close() })
 
-	store.SetProposer(n)
-
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if ok, _ := n.Leader(); ok {
 			return n
@@ -43,7 +41,15 @@ func backupNode(t *testing.T, store *db.DB) *cluster.Node {
 
 func TestAPITokenBacksUp(t *testing.T) {
 	ctx := context.Background()
-	a := newUninitializedAPI(t)
+
+	store, err := db.Open(ctx, filepath.Join(t.TempDir(), "ims.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = store.Close() })
+
+	a := newUninitializedAPIOn(t, store)
 	node := backupNode(t, a.store)
 
 	secret, err := a.store.JWTSecret(ctx)

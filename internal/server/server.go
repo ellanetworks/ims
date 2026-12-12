@@ -208,6 +208,7 @@ func (s *Server) Start(ctx context.Context) error {
 	clusterCfg := cluster.Config{
 		Dir: filepath.Join(filepath.Dir(cfg.DB.Path), "raft"), Version: version.Get().Version, Now: time.Now,
 		Logger: s.Logger, DiameterLabel: cfg.Diameter.HostLabel, TracerProvider: s.tracerProvider,
+		Encryption: encryptionConfig(cfg.Encryption),
 	}
 
 	if c := cfg.Cluster; c != nil {
@@ -372,6 +373,7 @@ func (s *Server) baseAPIConfig() api.Config {
 		Requests:       s.metrics.requests,
 		Auth:           s.database,
 		SecureCookie:   s.apiTLS != nil,
+		EncryptionKey:  s.Config.Encryption.Key.Type,
 		TracerProvider: s.tracerProvider,
 		Now:            time.Now,
 		Logger:         s.Logger,
@@ -416,7 +418,7 @@ func (s *Server) finish(ctx context.Context) error {
 		return err
 	}
 
-	secrets, err := newSecrets(ctx, database)
+	secrets, err := newSecrets(ctx, database, s.Logger)
 	if err != nil {
 		return err
 	}
@@ -511,6 +513,7 @@ func (s *Server) finish(ctx context.Context) error {
 	apiCfg.SIPMessages = database
 	apiCfg.SIPTrunks = s.trunkStates()
 	apiCfg.OIDC = oidcLive
+	apiCfg.Encryption = node
 	apiCfg.JWTSecret = secrets.jwt
 	apiCfg.OIDCCookieKey = secrets.cookieKey
 	apiCfg.BcryptCost = s.BcryptCost
@@ -575,7 +578,8 @@ func (s *Server) finish(ctx context.Context) error {
 		s.drain.run(drainCtx)
 	}()
 
-	s.stopEvents = s.followEvents(base, s.events, database, oidcLive, secrets)
+	reloads := newReloader(database, secrets, oidcLive, node.KeysChanged(), s.Logger)
+	s.stopEvents = s.followEvents(base, s.events, database, reloads)
 
 	s.setHandler(api.NewHandler(apiCfg))
 

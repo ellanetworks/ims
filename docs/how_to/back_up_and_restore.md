@@ -6,6 +6,24 @@ description: Step-by-step instructions to back up and restore Ella IMS.
 
 Store and transfer backups encrypted.
 
+## Back up the encryption key
+
+=== "Snap"
+
+    Copy the key file from any node:
+
+    ```shell
+    sudo cp /var/snap/ella-ims/common/encryption.key encryption.key
+    ```
+
+=== "Kubernetes"
+
+    Save the `ella-ims-encryption` Secret:
+
+    ```shell
+    kubectl -n ella get secret ella-ims-encryption -o jsonpath='{.data.key}' | base64 -d > encryption.key
+    ```
+
 ## Back up
 
 === "Snap"
@@ -94,7 +112,12 @@ Use this procedure when a cluster lost a majority of its nodes, or a standalone 
 
 === "Snap"
 
-    1. Install Ella IMS on a new host, as in [Install](install.md). For a cluster, add a `cluster` block to the configuration file.
+    1. Install Ella IMS on a new host, as in [Install](install.md). For a cluster, add a `cluster` block to the configuration file. Before starting it, copy the saved encryption key:
+
+        ```shell
+        sudo install -m 0600 encryption.key /var/snap/ella-ims/common/encryption.key
+        ```
+
     2. Open `http://<host-ip>:5020` in a browser and initialize it with a temporary user.
     3. Restore the backup with that user, as in [Restore](#restore).
     4. For a standalone deployment, stop here.
@@ -102,7 +125,7 @@ Use this procedure when a cluster lost a majority of its nodes, or a standalone 
 
         ```shell
         sudo snap stop ella-ims.imsd
-        sudo rm -rf /var/snap/ella-ims/common/ims.db* /var/snap/ella-ims/common/node.db* /var/snap/ella-ims/common/raft
+        sudo rm -rf /var/snap/ella-ims/common/ims.db* /var/snap/ella-ims/common/node.db* /var/snap/ella-ims/common/raft /var/snap/ella-ims/common/encryption.key
         sudo snap start ella-ims.imsd
         ```
 

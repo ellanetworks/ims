@@ -8,11 +8,7 @@ import (
 	"github.com/ellanetworks/ims/internal/settings"
 )
 
-func cellLocations(ctx context.Context, q querier, schema int) ([]settings.CellLocation, error) {
-	if schema < emergencySchema {
-		return nil, nil
-	}
-
+func cellLocations(ctx context.Context, q querier) ([]settings.CellLocation, error) {
 	var out []settings.CellLocation
 
 	err := queryEach(ctx, q, "get cell locations", `SELECT id, rat, mcc, mnc, cell_identity, latitude, longitude,

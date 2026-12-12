@@ -15,6 +15,9 @@ var keptTables = []string{
 	"mcptt_user_implicit_affiliations", "ip_sm_gw", "sms_routes", "sms_route_peers",
 	"users", "user_identities", "api_tokens", "oidc", "oidc_group_roles",
 	"fsm_state", "applied_requests", "cluster_members", "cluster_removed_members",
+	"emergency", "emergency_service_urns", "emergency_numbers", "emergency_routes", "emergency_route_trunks",
+	"cell_locations", "sip_message_settings", "mcptt_sign_in",
+	"encryption_root_wraps", "encryption_keyring", "encryption_terms",
 }
 
 func TestEveryTableIsKeptOrStrippedFromBackups(t *testing.T) {

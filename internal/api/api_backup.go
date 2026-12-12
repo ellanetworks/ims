@@ -64,6 +64,9 @@ func Restore(a *auth) http.Handler {
 		case errors.Is(err, cluster.ErrInvalidBackup):
 			writeError(r.Context(), w, http.StatusBadRequest, err.Error(), err, cfg.Logger)
 			return
+		case errors.Is(err, cluster.ErrUnrestorableBackup):
+			writeError(r.Context(), w, http.StatusConflict, err.Error(), err, cfg.Logger)
+			return
 		case errors.Is(err, cluster.ErrNotLeader):
 			writeError(r.Context(), w, http.StatusServiceUnavailable, "Not ready to restore, retry later", err, cfg.Logger)
 			return
