@@ -6,7 +6,14 @@ import java.net.InetAddress
 // TS 31.103 clause 4.2.2
 // TS 31.103 clause 4.2.3
 // TS 31.103 clause 4.2.4
-data class Identities(val impi: String, val impus: List<String>, val homeDomain: String, val pcscfs: List<String> = emptyList(), val isim: Boolean) {
+data class Identities(
+    val impi: String,
+    val impus: List<String>,
+    val homeDomain: String,
+    val pcscfs: List<String> = emptyList(),
+    val isim: Boolean,
+    val isimMissing: String? = null,
+) {
     val impu: String
         get() = impus.first()
 
@@ -14,6 +21,8 @@ data class Identities(val impi: String, val impus: List<String>, val homeDomain:
         get() = impus.firstOrNull(::isMcpttIdentity)
 
     companion object {
+        const val NO_ISIM = "ISIM"
+
         fun isMcpttIdentity(impu: String): Boolean {
             val (scheme, rest) = impu.split(":", limit = 2).takeIf { it.size == 2 } ?: return false
             return (scheme.equals("sip", ignoreCase = true) || scheme.equals("sips", ignoreCase = true)) &&

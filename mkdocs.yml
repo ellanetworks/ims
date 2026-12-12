@@ -72,6 +72,7 @@ nav:
     - Integrate with an Application Server: how_to/integrate_with_application_server.md
     - Enable SMS over IP: how_to/enable_sms_over_ip.md
     - Enable Push-to-Talk: how_to/enable_push_to_talk.md
+    - Enable Push-to-Talk Sign-in: how_to/enable_push_to_talk_sign_in.md
     - Install the Android MCPTT App: how_to/install_android_app.md
     - Back Up and Restore: how_to/back_up_and_restore.md
     - Upgrade: how_to/upgrade.md
@@ -98,6 +99,7 @@ nav:
       - Cluster: reference/api/cluster.md
       - Backup: reference/api/backup.md
       - MCPTT Service Configuration: reference/api/mcptt_service_configuration.md
+      - MCPTT Sign-in: reference/api/mcptt_sign_in.md
       - MCPTT Users: reference/api/mcptt_users.md
       - MCPTT Groups: reference/api/mcptt_groups.md
       - MCPTT Live State: reference/api/mcptt_live_state.md

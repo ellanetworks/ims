@@ -72,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ellanetworks.mcptt.BuildConfig
 import com.ellanetworks.mcptt.R
 import com.ellanetworks.mcptt.Status
+import com.ellanetworks.mcptt.auth.isHttps
 import com.ellanetworks.mcptt.call.groupName
 import com.ellanetworks.mcptt.settings.UserSettings
 import com.ellanetworks.mcptt.settings.domainOf
@@ -143,8 +144,14 @@ private fun Section(title: Int, action: (@Composable () -> Unit)? = null) {
 
 @Composable
 private fun Account(saved: UserSettings, status: Status, vm: AppViewModel) {
+    val tokens by vm.tokens.collectAsStateWithLifecycle()
     var mcpttId by rememberSaveable(saved.mcpttId) { mutableStateOf(shown(saved.mcpttId)) }
-    val edited = sipUri(mcpttId)
+    var provider by rememberSaveable(saved.identityProvider) { mutableStateOf(saved.identityProvider) }
+    var providerClient by rememberSaveable(saved.identityProviderClientId) { mutableStateOf(saved.identityProviderClientId) }
+    val edited = saved.copy(mcpttId = sipUri(mcpttId), identityProvider = provider.trim(), identityProviderClientId = providerClient.trim())
+    val signedIn = tokens?.takeIf { saved.signIn && it.of(saved.issuer, saved.identityProviderClientId) }
+    val providerInvalid = provider.isNotBlank() && !isHttps(provider.trim())
+    val clientMissing = provider.isNotBlank() && providerClient.isBlank()
 
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         Text(
@@ -154,24 +161,70 @@ private fun Account(saved: UserSettings, status: Status, vm: AppViewModel) {
             modifier = Modifier.semantics { heading() },
         )
         OutlinedTextField(
-            value = mcpttId,
-            onValueChange = { mcpttId = it },
-            label = { Text(stringResource(R.string.mcptt_id)) },
-            placeholder = { Text(stringResource(R.string.mcptt_id_hint)) },
+            value = provider,
+            onValueChange = { provider = it },
+            label = { Text(stringResource(R.string.identity_provider)) },
+            placeholder = { Text(stringResource(R.string.identity_provider_hint)) },
+            isError = providerInvalid,
+            supportingText = if (providerInvalid) {
+                { Text(stringResource(R.string.identity_provider_invalid)) }
+            } else {
+                null
+            },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        OutlinedTextField(
+            value = providerClient,
+            onValueChange = { providerClient = it },
+            label = { Text(stringResource(R.string.identity_provider_client)) },
+            placeholder = { Text(stringResource(R.string.none)) },
+            isError = clientMissing,
+            supportingText = if (clientMissing) {
+                { Text(stringResource(R.string.identity_provider_client_required)) }
+            } else {
+                null
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (provider.isBlank()) {
+            OutlinedTextField(
+                value = mcpttId,
+                onValueChange = { mcpttId = it },
+                label = { Text(stringResource(R.string.mcptt_id)) },
+                placeholder = { Text(stringResource(R.string.mcptt_id_hint)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            OutlinedTextField(
+                value = signedIn?.let { shown(it.mcpttId) } ?: stringResource(R.string.none),
+                onValueChange = {},
+                readOnly = true,
+                label = { Text(stringResource(R.string.mcptt_id)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             Button(
-                onClick = { vm.update { it.copy(mcpttId = edited) } },
-                enabled = edited != saved.mcpttId,
+                onClick = {
+                    vm.update {
+                        it.copy(
+                            mcpttId = edited.mcpttId,
+                            identityProvider = edited.identityProvider,
+                            identityProviderClientId = edited.identityProviderClientId,
+                        )
+                    }
+                },
+                enabled = edited != saved && !providerInvalid && !clientMissing,
                 modifier = Modifier.heightIn(min = Spacing.fieldTarget),
             ) { Text(stringResource(R.string.save)) }
-            if (status == Status.Stopped) {
-                OutlinedButton(onClick = vm::start, modifier = Modifier.heightIn(min = Spacing.fieldTarget)) { Text(stringResource(R.string.sign_in)) }
-            } else {
-                OutlinedButton(onClick = vm::stop, modifier = Modifier.heightIn(min = Spacing.fieldTarget)) { Text(stringResource(R.string.sign_out)) }
+            if (signedIn != null || (!saved.signIn && status != Status.Stopped)) {
+                OutlinedButton(onClick = vm::signOut, modifier = Modifier.heightIn(min = Spacing.fieldTarget)) { Text(stringResource(R.string.sign_out)) }
             }
         }
     }

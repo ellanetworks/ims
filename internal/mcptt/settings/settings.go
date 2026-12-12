@@ -11,6 +11,17 @@ type Settings struct {
 	ServiceConfiguration ServiceConfiguration
 	Users                []User
 	Groups               []Group
+	SignIn               SignIn
+}
+
+// TS 33.180 clause 5.1.3.1
+// TS 33.180 clause B.11.2
+type SignIn struct {
+	Enabled       bool
+	Issuer        string
+	ClientIDs     []string
+	Audience      string
+	CACertificate string
 }
 
 // TS 24.379 clause 4.2

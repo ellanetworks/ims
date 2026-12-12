@@ -24,21 +24,39 @@ data class UserSettings(
     val selectedGroup: String = "",
     val theme: Theme = Theme.SYSTEM,
     val tones: Boolean = true,
+    val identityProvider: String = "",
+    val identityProviderClientId: String = "",
 ) {
     enum class Theme { SYSTEM, LIGHT, DARK }
 
     companion object {
         const val MCPTT_ID = "MCPTT ID"
+        const val SIGN_IN = "sign-in"
     }
+
+    val signIn: Boolean
+        get() = identityProvider.isNotBlank()
+
+    val issuer: String
+        get() = identityProvider.trim().trimEnd('/')
 
     val group: String?
         get() = selectedGroup.takeIf { it in groups } ?: groups.firstOrNull()
 
-    fun session(): UserSettings = UserSettings(pcscf, mcpttId, participatingPsi, groups, clientId, startOnBoot)
+    fun session(): UserSettings = UserSettings(
+        pcscf,
+        mcpttId,
+        participatingPsi,
+        groups,
+        clientId,
+        startOnBoot,
+        identityProvider = identityProvider,
+        identityProviderClientId = identityProviderClientId,
+    )
 
     val missing: List<String>
         get() = buildList {
-            if (mcpttId.isBlank()) add(MCPTT_ID)
+            if (!signIn && mcpttId.isBlank()) add(MCPTT_ID)
         }
 }
 

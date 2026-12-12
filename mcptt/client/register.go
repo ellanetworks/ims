@@ -34,7 +34,14 @@ const tokenScope = "3gpp:mc:ptt_service"
 
 const tokenLifetime = time.Hour
 
+// TS 33.180 clause B.5
+func (c *Client) SetToken(token string) { c.tok.Store(&token) }
+
 func (c *Client) token() string {
+	if t := c.tok.Load(); t != nil && *t != "" {
+		return *t
+	}
+
 	if c.cfg.Token != "" {
 		return c.cfg.Token
 	}

@@ -164,7 +164,7 @@ export default function Initialize() {
         onChange={(e) => setEmail(e.target.value.trim())}
         onBlur={() => setTouched((t) => ({ ...t, email: true }))}
         error={touched.email && emailError !== undefined}
-        helperText={touched.email ? emailError : undefined}
+        helperText={(touched.email && emailError) || " "}
         fullWidth
         required
         autoFocus
@@ -176,7 +176,9 @@ export default function Initialize() {
         onChange={(e) => setPassword(e.target.value)}
         onBlur={() => setTouched((t) => ({ ...t, password: true }))}
         error={touched.password && newPasswordError !== undefined}
-        helperText={touched.password ? newPasswordError : "8 to 72 characters."}
+        helperText={
+          (touched.password && newPasswordError) || "8 to 72 characters."
+        }
         fullWidth
         required
         autoComplete="new-password"

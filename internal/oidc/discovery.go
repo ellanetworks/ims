@@ -41,6 +41,8 @@ var signingAlgorithms = []string{
 	gooidc.PS256, gooidc.PS384, gooidc.PS512, gooidc.EdDSA,
 }
 
+func SigningAlgorithms() []string { return slices.Clone(signingAlgorithms) }
+
 type Discovery struct {
 	Issuer                  string
 	AuthorizationEndpoint   string

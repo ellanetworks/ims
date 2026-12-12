@@ -165,9 +165,7 @@ export default function Login() {
         onChange={(e) => setEmail(e.target.value.trim())}
         onBlur={() => setTouched((t) => ({ ...t, email: true }))}
         error={touched.email && email === ""}
-        helperText={
-          touched.email && email === "" ? "Enter your email." : undefined
-        }
+        helperText={touched.email && email === "" ? "Enter your email." : " "}
         fullWidth
         required
         autoFocus={!oidc.enabled}
@@ -180,9 +178,7 @@ export default function Login() {
         onBlur={() => setTouched((t) => ({ ...t, password: true }))}
         error={touched.password && password === ""}
         helperText={
-          touched.password && password === ""
-            ? "Enter your password."
-            : undefined
+          touched.password && password === "" ? "Enter your password." : " "
         }
         fullWidth
         required

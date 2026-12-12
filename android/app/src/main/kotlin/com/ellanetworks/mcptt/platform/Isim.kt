@@ -11,10 +11,10 @@ import android.util.Base64
 class Isim(private val tm: TelephonyManager) {
     fun imei(): String = tm.imei.orEmpty()
 
-    fun identities(): Identities = readIsim() ?: run {
+    fun identities(): Identities = readIsim { missing ->
         val imsi = requireNotNull(tm.subscriberId) { "no IMSI: no carrier privileges?" }
         val mncLength = tm.simOperator.length - 3
-        Identities.fromImsi(imsi, mncLength)
+        Identities.fromImsi(imsi, mncLength).copy(isimMissing = missing)
     }
 
     // TS 31.103 clause 7.1.2.1
@@ -27,15 +27,17 @@ class Isim(private val tm: TelephonyManager) {
         return Base64.decode(out, Base64.DEFAULT).takeIf(ByteArray::isNotEmpty) ?: SW_MAC_FAILURE
     }
 
-    private fun readIsim(): Identities? {
+    private fun readIsim(fallback: (String) -> Identities): Identities {
         val ch = tm.iccOpenLogicalChannel(ISIM_AID, P2_FCP)
-        if (ch.status != IccOpenLogicalChannelResponse.STATUS_NO_ERROR) return null
+        if (ch.status != IccOpenLogicalChannelResponse.STATUS_NO_ERROR) return fallback(Identities.NO_ISIM)
         try {
             val c = ch.channel
-            val impi = binary(c, EF_IMPI)?.let { tlv(it, TAG)?.decodeToString() } ?: return null
-            val domain = binary(c, EF_DOMAIN)?.let { tlv(it, TAG)?.decodeToString() } ?: return null
+            val impi = binary(c, EF_IMPI)?.let { tlv(it, TAG)?.decodeToString()?.takeIf(String::isNotEmpty) }
+                ?: return fallback("EF_IMPI")
+            val domain = binary(c, EF_DOMAIN)?.let { tlv(it, TAG)?.decodeToString()?.takeIf(String::isNotEmpty) }
+                ?: return fallback("EF_DOMAIN")
             val impus = records(c, EF_IMPU).mapNotNull { tlv(it, TAG)?.decodeToString()?.takeIf(String::isNotEmpty) }
-            if (impus.isEmpty()) return null
+            if (impus.isEmpty()) return fallback("EF_IMPU")
             val pcscfs = records(c, EF_PCSCF).mapNotNull { r -> tlv(r, TAG)?.let(Identities::pcscf) }
             return Identities(impi, impus, domain, pcscfs, isim = true)
         } finally {

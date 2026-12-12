@@ -18,6 +18,7 @@
     <string name="status_no_network">No cellular network</string>
     <string name="status_registering">Registering</string>
     <string name="status_registered">Registered</string>
+    <string name="status_unregistered">Unregistered</string>
     <string name="status_failed">Registration failed</string>
     <string name="status_rejected">Rejected by the network</string>
 
@@ -32,6 +33,22 @@
     <string name="pcscf_hint">Address[:port]; empty for the SIM\'s</string>
     <string name="mcptt_id">MCPTT ID</string>
     <string name="mcptt_id_hint">user@domain</string>
+    <string name="identity_provider">Identity provider</string>
+    <string name="identity_provider_hint">https://idp.example.com/realms/mcx; empty to use the SIM</string>
+    <string name="identity_provider_client">Identity provider client ID</string>
+    <string name="none">None</string>
+    <string name="sign_in_not_https">The identity provider must be an https:// address.</string>
+    <string name="sign_in_unreachable">Can\'t reach the identity provider. Check its address and your connection.</string>
+    <string name="sign_in_untrusted">The identity provider\'s certificate isn\'t trusted.</string>
+    <string name="sign_in_not_a_provider">There\'s no identity provider at this address.</string>
+    <string name="sign_in_wrong_issuer">This isn\'t the identity provider\'s exact address.</string>
+    <string name="sign_in_refused">The identity provider refused the sign-in.</string>
+    <string name="sign_in_no_mcptt_id">Your account has no MCPTT ID at the identity provider.</string>
+    <string name="sign_in_expired">Your sign-in expired. Sign in again.</string>
+    <string name="sign_in_no_browser">There\'s no browser to sign in with.</string>
+    <string name="sign_in_unexpected">The identity provider sent an unexpected answer.</string>
+    <string name="identity_provider_invalid">Enter an https:// address.</string>
+    <string name="identity_provider_client_required">Enter the client ID.</string>
     <string name="participating_psi">Participating function</string>
     <string name="participating_psi_hint">Ella IMS\'s if empty</string>
     <string name="start_on_boot">Start when the phone starts</string>

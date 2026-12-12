@@ -60,6 +60,7 @@ type settings struct {
 	ClientID          string   `json:"clientId"`
 	ParticipatingPSI  string   `json:"participatingPsi"`
 	Groups            []string `json:"groups"`
+	AccessToken       string   `json:"accessToken"`
 	LogLevel          string   `json:"logLevel"`
 
 	plain, noRegEvent bool
@@ -215,6 +216,7 @@ func (s *Session) build(network, local, pcscf, ani string) error {
 		IMPU:      s.impu,
 		MCPTTID:   s.mcpttID,
 		ClientID:  s.set.ClientID,
+		Token:     s.set.AccessToken,
 		Contact: func() sip.Address {
 			a, _ := u.Contact(mcpttService)
 			return a
@@ -618,6 +620,18 @@ func (s *Session) Stop() {
 	s.clock.close()
 	s.events.emit(event{Type: "stopped", Reason: "stop"})
 	s.events.close()
+}
+
+// TS 33.180 clause B.5
+func (s *Session) SetToken(token string) {
+	s.mu.Lock()
+	s.set.AccessToken = token
+	c := s.client
+	s.mu.Unlock()
+
+	if c != nil {
+		c.SetToken(token)
+	}
 }
 
 func (s *Session) SetNetwork(network, local, pcscf, accessNetworkInfo string) error {

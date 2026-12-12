@@ -102,6 +102,7 @@ const (
 	PermUpdateEmergency           Permission = "emergency:update"
 	PermReadMCPTT                 Permission = "mcptt:read"
 	PermUpdateMCPTT               Permission = "mcptt:update"
+	PermUpdateMCPTTSignIn         Permission = "mcptt:update_sign_in"
 	PermSelf                      Permission = "user:self"
 	PermManageUsers               Permission = "user:admin"
 	PermReadProfiles              Permission = "pprof:read"
@@ -126,7 +127,7 @@ var operatePermissions = []Permission{
 var permissions = map[db.Role][]Permission{
 	db.RoleAdmin: slices.Concat(readPermissions, operatePermissions, []Permission{
 		PermManageUsers, PermReadProfiles, PermReadOIDC, PermUpdateOIDC, PermBackup, PermManageCluster,
-		PermReadSIPMessages, PermUpdateSIPMessageSettings, PermClearSIPMessages,
+		PermReadSIPMessages, PermUpdateSIPMessageSettings, PermClearSIPMessages, PermUpdateMCPTTSignIn,
 	}),
 	db.RoleReadOnly:       readPermissions,
 	db.RoleNetworkManager: slices.Concat(readPermissions, operatePermissions),

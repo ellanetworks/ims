@@ -57,7 +57,11 @@ Go to **Push-to-Talk → Groups**, click **Add Group**, and enter a group ID, e.
 
 On each phone:
 
-- Program the SIM's ISIM with `sip:mcptt-<MSISDN>@<home domain>` in a record of EF.IMPU after the first.
+- Program the SIM's ISIM:
+    - EF.IMPI: `<IMSI>@<home domain>`.
+    - EF.DOMAIN: the home domain, e.g. `ims.mnc001.mcc001.3gppnetwork.org`.
+    - EF.IMPU: `sip:mcptt-<MSISDN>@<home domain>` in a record after the first.
+    - EF.PCSCF: Ella IMS's SIP address, e.g. `10.6.0.5`. Or, in the app's **Settings → Diagnostics → Advanced**, set **P-CSCF** to that address.
 - Set the APN to `mcx`.
 - In the app's settings, set the user's MCPTT ID as Ella IMS shows it, e.g. `alice@ims.mnc001.mcc001.3gppnetwork.org`, and groups.
 

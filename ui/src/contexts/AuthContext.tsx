@@ -43,6 +43,7 @@ export type Permission =
   | "emergency:update"
   | "mcptt:read"
   | "mcptt:update"
+  | "mcptt:update_sign_in"
   | "user:admin"
   | "oidc:read"
   | "oidc:update"
@@ -88,6 +89,7 @@ const permissions: Record<RoleID, Permission[]> = {
     "sip_message:read",
     "sip_message:update_settings",
     "sip_message:clear",
+    "mcptt:update_sign_in",
   ],
   [RoleID.ReadOnly]: readPermissions,
   [RoleID.NetworkManager]: [...readPermissions, ...operatePermissions],

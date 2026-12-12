@@ -110,9 +110,8 @@ func (g *Registrar) Restore(ctx context.Context, records []Record) []Binding {
 	for _, r := range records {
 		ik := settings.Key(r.IMPU)
 
-		u := snap.User(r.MCPTTID)
-		if g.cfg.Mode != ThroughIMS || ik == "" || g.clients[r.ClientID] != nil || !now.Before(r.Expires) || u == nil ||
-			!slices.ContainsFunc(r.IMPUs, u.HasIMPU) {
+		if g.cfg.Mode != ThroughIMS || ik == "" || g.clients[r.ClientID] != nil || !now.Before(r.Expires) ||
+			!snap.Authorised(snap.User(r.MCPTTID), r.IMPUs) {
 			g.dirty[r.ClientID] = true
 			continue
 		}

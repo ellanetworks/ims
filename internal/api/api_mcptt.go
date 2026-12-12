@@ -10,6 +10,7 @@ import (
 type MCPTTSettings interface {
 	Get() mcpttsettings.Settings
 	UpdateServiceConfiguration(ctx context.Context, c mcpttsettings.ServiceConfiguration) error
+	UpdateSignIn(ctx context.Context, s mcpttsettings.SignIn) error
 	CreateUser(ctx context.Context, u mcpttsettings.User) (mcpttsettings.User, error)
 	UpdateUser(ctx context.Context, u mcpttsettings.User) (mcpttsettings.User, error)
 	DeleteUser(ctx context.Context, id string) error

@@ -228,7 +228,7 @@ func TestInvalid(t *testing.T) {
 			"user as a PSI", func(c *Settings) { c.Users[1].MCPTTUserID = "sip:pf@example.com" },
 			[]string{"users[1].mcptt-user-id: sip:pf@example.com is also the participating PSI", "groups[0].list.entries[1].uri: sip:b@example.com is not a configured user"},
 		},
-		{"no IMPU", func(c *Settings) { c.Users[0].IMPUs = nil }, []string{"users[0].impus: needs at least one IMPU"}},
+		{"no IMPU", func(c *Settings) { c.Users[0].IMPUs = nil }, []string{"users[0].impus: needs at least one IMPU unless sign-in is enabled"}},
 		{
 			"IMPU", func(c *Settings) {
 				c.Users[0].IMPUs = []string{"sip:a@ims.example.com", "mailto:a@example.com", "sip:a@IMS.example.com"}

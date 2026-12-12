@@ -3,6 +3,7 @@ package settings
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -37,6 +38,7 @@ func New(c Settings) (*Snapshot, error) {
 	s.participating = v.identity("system.participating-psi", c.System.ParticipatingPSI, "the participating PSI", true)
 	s.controlling = v.identity("system.controlling-psi", c.System.ControllingPSI, "the controlling PSI", true)
 	v.service(&s.cfg.ServiceConfiguration)
+	v.signIn(&s.cfg.SignIn)
 
 	if n := len(c.Users); n > MaxUsers {
 		v.conflict("", "%d users: the server serves at most %d", n, MaxUsers)
@@ -81,6 +83,23 @@ func (s *Snapshot) ParticipatingPSI() sip.URI { return s.participating }
 func (s *Snapshot) ControllingPSI() sip.URI { return s.controlling }
 
 func (s *Snapshot) User(id sip.URI) *User { return s.users[key(id)] }
+
+func (s *Snapshot) SignIn() SignIn {
+	si := s.cfg.SignIn
+	si.ClientIDs = slices.Clone(si.ClientIDs)
+
+	return si
+}
+
+// TS 33.180 clause 5.1.3.2.1
+func (s *Snapshot) Authorised(u *User, impus []sip.URI) bool {
+	return u != nil && (s.cfg.SignIn.Enabled || slices.ContainsFunc(impus, u.HasIMPU))
+}
+
+func (a SignIn) Same(b SignIn) bool {
+	return a.Enabled == b.Enabled && a.Issuer == b.Issuer && slices.Equal(a.ClientIDs, b.ClientIDs) &&
+		a.Audience == b.Audience && a.CACertificate == b.CACertificate
+}
 
 func (s *Snapshot) Group(id sip.URI) *Group { return s.groups[key(id)] }
 
@@ -154,6 +173,8 @@ func clone(c Settings) Settings {
 	fc := &on.FCTimersCounters
 	fc.T1, fc.T3, fc.T7, fc.T8, fc.C7 = clonePtr(fc.T1), clonePtr(fc.T3), clonePtr(fc.T7), clonePtr(fc.T8), clonePtr(fc.C7)
 
+	c.SignIn.ClientIDs = slices.Clone(c.SignIn.ClientIDs)
+
 	c.Groups = slices.Clone(c.Groups)
 	for i := range c.Groups {
 		g := &c.Groups[i]
@@ -181,6 +202,7 @@ type validator struct {
 	ids      map[string]string
 	services map[string]bool
 	impus    map[string]string
+	signedIn bool
 }
 
 func (v *validator) add(path, format string, a ...any) {
@@ -275,6 +297,47 @@ func (v *validator) service(c *ServiceConfiguration) {
 	}
 }
 
+func (v *validator) signIn(s *SignIn) {
+	const path = "sign-in"
+
+	v.signedIn = s.Enabled
+
+	switch u, err := url.Parse(s.Issuer); {
+	case s.Issuer == "" && s.Enabled:
+		v.add(path+".issuer", "is required when sign-in is enabled")
+	case s.Issuer == "":
+	case err != nil || u.Scheme != "https" || u.Host == "" || u.Opaque != "" || u.User != nil || u.RawQuery != "" ||
+		u.ForceQuery || u.Fragment != "" || strings.Contains(s.Issuer, "#"):
+		v.add(path+".issuer", "%q is not an https URL without user information, query or fragment", s.Issuer)
+	}
+
+	if len(s.ClientIDs) == 0 && s.Enabled {
+		v.add(path+".client-ids", "needs at least one client ID when sign-in is enabled")
+	}
+
+	for i, id := range s.ClientIDs {
+		p := fmt.Sprintf("%s.client-ids[%d]", path, i)
+
+		switch {
+		case strings.TrimSpace(id) != id || id == "":
+			v.add(p, "%q is empty or has surrounding spaces", id)
+		case slices.Index(s.ClientIDs, id) < i:
+			v.add(p, "%s is listed twice", id)
+		}
+	}
+
+	switch {
+	case s.Audience == "" && s.Enabled:
+		v.add(path+".audience", "is required when sign-in is enabled")
+	case strings.TrimSpace(s.Audience) != s.Audience:
+		v.add(path+".audience", "%q has surrounding spaces", s.Audience)
+	}
+
+	if s.CACertificate != "" && !strings.Contains(s.CACertificate, "-----BEGIN CERTIFICATE-----") {
+		v.add(path+".ca-certificate", "is not a PEM certificate")
+	}
+}
+
 func (v *validator) timer(path string, d **time.Duration, def time.Duration, zero bool) {
 	switch {
 	case *d == nil:
@@ -298,8 +361,8 @@ func (v *validator) user(path string, u *User) sip.URI {
 	id := v.identity(path+".mcptt-user-id", u.MCPTTUserID, "the user "+u.MCPTTUserID, false)
 	v.name(path+".user-alias", u.Alias)
 
-	if len(u.IMPUs) == 0 {
-		v.add(path+".impus", "needs at least one IMPU")
+	if len(u.IMPUs) == 0 && !v.signedIn {
+		v.add(path+".impus", "needs at least one IMPU unless sign-in is enabled")
 	}
 
 	for i, s := range u.IMPUs {
