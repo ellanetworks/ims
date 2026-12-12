@@ -138,6 +138,11 @@ func cause(e ua.End, incoming bool) string {
 }
 
 func (s *Session) clientEvent(e client.Event) {
+	if e.Kind == client.EventAuthorisation {
+		s.reauthorised(e.Response, e.Err)
+		return
+	}
+
 	if e.Call == nil {
 		return
 	}

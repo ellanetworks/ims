@@ -410,7 +410,7 @@ func (p *Participating) Terminate(req *sip.Request) Termination {
 
 	out.SetBodies(bodies...)
 
-	invites := p.route(out, bs)
+	invites := p.route(out, req.Header, bs)
 	if len(invites) == 0 {
 		return refused(404)
 	}
@@ -420,24 +420,47 @@ func (p *Participating) Terminate(req *sip.Request) Termination {
 
 // TS 24.379 clause 6.3.2.2.5.2
 // TS 24.379 clause 6.3.2.2.6.2
-func (p *Participating) route(req *sip.Request, bs []registrar.Binding) []*sip.Request {
+func (p *Participating) route(req *sip.Request, in sip.Header, bs []registrar.Binding) []*sip.Request {
 	now := p.cfg.Clock.Now()
 
-	manual := slices.DeleteFunc(slices.Clone(bs), func(b registrar.Binding) bool { return !b.AnswersManually(now) })
-	auto := slices.DeleteFunc(slices.Clone(bs), func(b registrar.Binding) bool { return b.AnswersManually(now) })
+	am, hasAM, err := in.AnswerMode()
+	hasAM = hasAM && err == nil
+	pam, hasPAM, err := in.PrivAnswerMode()
+	hasPAM = hasPAM && err == nil
+	privAuto := hasPAM && pam.Is(sip.AnswerModeAuto)
+
+	automatic := func(b registrar.Binding) bool {
+		switch {
+		case privAuto:
+			return true
+		case !hasAM && !hasPAM, hasAM && am.Is(sip.AnswerModeAuto):
+			return !b.AnswersManually(now)
+		default:
+			return false
+		}
+	}
+
+	manual := slices.DeleteFunc(slices.Clone(bs), automatic)
+	auto := slices.DeleteFunc(slices.Clone(bs), func(b registrar.Binding) bool { return !automatic(b) })
 
 	var out []*sip.Request
 
 	for _, g := range []struct {
 		mode string
+		priv bool
 		bs   []registrar.Binding
-	}{{sip.AnswerModeAuto, auto}, {sip.AnswerModeManual, manual}} {
+	}{{sip.AnswerModeAuto, privAuto, auto}, {sip.AnswerModeManual, hasPAM, manual}} {
 		if len(g.bs) == 0 {
 			continue
 		}
 
 		r := req.Clone()
 		r.Header.Set("Answer-Mode", g.mode)
+
+		if g.priv {
+			r.Header.Set("Priv-Answer-Mode", g.mode)
+		}
+
 		out = append(out, p.cfg.Router.Route(r, g.bs)...)
 	}
 

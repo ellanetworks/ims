@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -20,6 +21,9 @@ import (
 )
 
 const registrationPending = 5 * time.Second
+
+// RFC 3261 section 20.1
+const accepted = pocsettings.ContentType + ", " + mcpttinfo.ContentType + ", multipart/mixed"
 
 // TS 24.379 clause 7.3.3
 // TS 24.379 clause 7.3.4
@@ -50,7 +54,7 @@ func (g *Registrar) HandleSettings(ctx context.Context, r *ua.Request, ids []sip
 		return
 	}
 
-	etag, conditional, err := req.Header.SIPIfMatch()
+	etag, _, err := req.Header.SIPIfMatch()
 	if err != nil {
 		g.reply(r, snap, &refusal{code: 400})
 		return
@@ -62,23 +66,24 @@ func (g *Registrar) HandleSettings(ctx context.Context, r *ua.Request, ids []sip
 		return
 	}
 
-	mode, f := answerMode(req)
+	mode, found, f := answerMode(req)
 	if f != nil {
 		g.reply(r, snap, f)
 		return
 	}
 
-	var published *binding
-
-	if conditional {
-		if published = g.published(ids, etag, now); published == nil {
-			g.reply(r, snap, &refusal{code: 412})
-			return
-		}
+	if etag != "" && !g.matches(ids, etag, now) {
+		g.reply(r, snap, &refusal{code: 412})
+		return
 	}
 
 	if secs == 0 {
-		g.signOff(ctx, r, ids, p, published, now)
+		g.signOff(ctx, r, snap, ids, p, etag, now)
+		return
+	}
+
+	if len(req.Body) > 0 && !found {
+		g.reply(r, snap, &refusal{code: 415}, sip.Field{Name: "Accept", Value: accepted})
 		return
 	}
 
@@ -87,11 +92,11 @@ func (g *Registrar) HandleSettings(ctx context.Context, r *ua.Request, ids []sip
 
 	switch {
 	case p != nil && p.AccessToken != nil:
-		g.authoriseBy(ctx, r, snap, ids, p, st, ok, now)
+		g.authoriseBy(ctx, r, snap, ids, p, etag, st, ok, now)
 	case p != nil && p.RequestURI != nil:
-		g.settingsOnly(ctx, r, snap, ids, p, st, ok, now)
-	case published != nil && len(req.Body) == 0:
-		g.republish(ctx, r, published, st, ok)
+		g.settingsOnly(ctx, r, snap, ids, p, etag, st, ok, now)
+	case p == nil && etag != "":
+		g.modify(ctx, r, snap, ids, etag, found, st, ok, now)
 	default:
 		g.reply(r, snap, &refusal{code: 400})
 	}
@@ -99,10 +104,12 @@ func (g *Registrar) HandleSettings(ctx context.Context, r *ua.Request, ids []sip
 
 // TS 24.379 clause 7.3.3
 func (g *Registrar) authoriseBy(ctx context.Context, r *ua.Request, snap *settings.Snapshot, ids []sip.URI, p *mcpttinfo.Params,
-	st Settings, ok sip.Header, now time.Time,
+	etag string, st Settings, ok sip.Header, now time.Time,
 ) {
+	token := TokenOf(r.Message())
+
 	g.mu.Lock()
-	src := g.registration(ids, TokenOf(r.Message()), now)
+	src, ambiguous := g.registration(ids, token, now)
 
 	var impus []sip.URI
 	if src != nil {
@@ -111,7 +118,11 @@ func (g *Registrar) authoriseBy(ctx context.Context, r *ua.Request, snap *settin
 
 	g.mu.Unlock()
 
-	if src == nil {
+	switch {
+	case ambiguous:
+		g.ambiguous(ctx, r, snap, ids)
+		return
+	case src == nil:
 		g.unregistered(ctx, r, snap, ids)
 		return
 	}
@@ -127,12 +138,25 @@ func (g *Registrar) authoriseBy(ctx context.Context, r *ua.Request, snap *settin
 	g.mu.Lock()
 
 	if g.bindings[src.key] != src {
-		if src = g.registration(ids, TokenOf(r.Message()), now); src == nil {
-			g.mu.Unlock()
-			g.unregistered(ctx, r, snap, ids)
+		src, ambiguous = g.registration(ids, token, now)
+	}
 
-			return
-		}
+	switch {
+	case ambiguous:
+		g.mu.Unlock()
+		g.ambiguous(ctx, r, snap, ids)
+
+		return
+	case src == nil || !sameIMPUs(src.IMPUs, impus):
+		g.mu.Unlock()
+		g.unregistered(ctx, r, snap, ids)
+
+		return
+	case etag != "" && g.published(ids, etag, now) == nil:
+		g.mu.Unlock()
+		g.reply(r, snap, &refusal{code: 412})
+
+		return
 	}
 
 	b := src.registration()
@@ -155,16 +179,38 @@ func (g *Registrar) authoriseBy(ctx context.Context, r *ua.Request, snap *settin
 	g.apply(ctx, g.cfg.StrandOf(b.key.impu), now, &ch)
 }
 
-// TS 24.229 clause 5.4.1.7
+func sameIMPUs(a, b []sip.URI) bool {
+	keys := func(us []sip.URI) map[string]bool {
+		out := map[string]bool{}
+		for _, u := range us {
+			out[settings.Key(u)] = true
+		}
+
+		return out
+	}
+
+	return maps.Equal(keys(a), keys(b))
+}
+
 // RFC 3261 section 20.33
+// RFC 3261 section 21.5.1
 func (g *Registrar) unregistered(ctx context.Context, r *ua.Request, snap *settings.Snapshot, ids []sip.URI) {
 	g.cfg.Logger.InfoContext(ctx, "MCPTT service authorisation before the registration", slog.Any("impus", ids))
 	g.reply(r, snap, &refusal{code: 500}, sip.Field{Name: "Retry-After", Value: strconv.Itoa(int(registrationPending / time.Second))})
 }
 
+// TS 24.229 clause 5.7.1.3B
+// TS 24.379 clause 7.3.3
+// RFC 3261 section 21.4.4
+func (g *Registrar) ambiguous(ctx context.Context, r *ua.Request, snap *settings.Snapshot, ids []sip.URI) {
+	g.cfg.Logger.InfoContext(ctx, "MCPTT service authorisation without a registration token for one of several registrations",
+		slog.Any("impus", ids))
+	g.reply(r, snap, failed)
+}
+
 // TS 24.379 clause 7.3.4
 func (g *Registrar) settingsOnly(ctx context.Context, r *ua.Request, snap *settings.Snapshot, ids []sip.URI, p *mcpttinfo.Params,
-	st Settings, ok sip.Header, now time.Time,
+	etag string, st Settings, ok sip.Header, now time.Time,
 ) {
 	v, ok1 := p.RequestURI.URI()
 	client, ok2 := p.ClientID.Text()
@@ -186,6 +232,13 @@ func (g *Registrar) settingsOnly(ctx context.Context, r *ua.Request, snap *setti
 		return
 	}
 
+	if etag != "" && g.published(ids, etag, now) != b {
+		g.mu.Unlock()
+		g.reply(r, snap, &refusal{code: 412})
+
+		return
+	}
+
 	b.Settings = st
 	g.dirty[b.storeKey()] = true
 
@@ -197,10 +250,27 @@ func (g *Registrar) settingsOnly(ctx context.Context, r *ua.Request, snap *setti
 }
 
 // RFC 3903 section 4.3
-func (g *Registrar) republish(ctx context.Context, r *ua.Request, b *binding, st Settings, ok sip.Header) {
+// RFC 3903 section 4.4
+func (g *Registrar) modify(ctx context.Context, r *ua.Request, snap *settings.Snapshot, ids []sip.URI, etag string, replace bool,
+	st Settings, ok sip.Header, now time.Time,
+) {
 	g.mu.Lock()
+
+	b := g.published(ids, etag, now)
+	if b == nil {
+		g.mu.Unlock()
+		g.reply(r, snap, &refusal{code: 412})
+
+		return
+	}
+
+	if replace {
+		b.Settings.AnswerMode = st.AnswerMode
+	}
+
 	b.Settings.ETag, b.Settings.Expires = st.ETag, st.Expires
 	g.dirty[b.storeKey()] = true
+
 	g.mu.Unlock()
 
 	_ = r.Respond(ua.Reply{Code: 200, Header: ok})
@@ -209,7 +279,9 @@ func (g *Registrar) republish(ctx context.Context, r *ua.Request, b *binding, st
 }
 
 // TS 24.379 clause 7.3.5
-func (g *Registrar) signOff(ctx context.Context, r *ua.Request, ids []sip.URI, p *mcpttinfo.Params, published *binding, now time.Time) {
+func (g *Registrar) signOff(ctx context.Context, r *ua.Request, snap *settings.Snapshot, ids []sip.URI, p *mcpttinfo.Params, etag string,
+	now time.Time,
+) {
 	var client string
 	if p != nil {
 		client, _ = p.ClientID.Text()
@@ -219,6 +291,17 @@ func (g *Registrar) signOff(ctx context.Context, r *ua.Request, ids []sip.URI, p
 	chs := map[string]*change{}
 
 	g.mu.Lock()
+
+	var published *binding
+
+	if etag != "" {
+		if published = g.published(ids, etag, now); published == nil {
+			g.mu.Unlock()
+			g.reply(r, snap, &refusal{code: 412})
+
+			return
+		}
+	}
 
 	for _, b := range g.bindings {
 		switch {
@@ -247,31 +330,63 @@ func (g *Registrar) signOff(ctx context.Context, r *ua.Request, ids []sip.URI, p
 }
 
 // TS 24.379 clause 7.3.3
-func (g *Registrar) registration(ids []sip.URI, token string, now time.Time) *binding {
-	var best *binding
+// TS 24.229 clause 5.7.1.3B
+func (g *Registrar) registration(ids []sip.URI, token string, now time.Time) (*binding, bool) {
+	var (
+		best  *binding
+		found []*binding
+	)
 
 	for _, b := range g.bindings {
 		if !now.Before(b.Expires) || !b.serves(ids, g.watches[b.key.impu]) {
 			continue
 		}
 
-		switch {
-		case token != "" && b.reg.token == token:
-			return b
-		case best == nil, b.unauthorised() && !best.unauthorised(),
-			b.unauthorised() == best.unauthorised() && b.Expires.After(best.Expires):
+		if token != "" && b.reg.token == token {
+			return b, false
+		}
+
+		found = append(found, b)
+
+		if best == nil || b.unauthorised() && !best.unauthorised() ||
+			b.unauthorised() == best.unauthorised() && b.Expires.After(best.Expires) {
 			best = b
 		}
 	}
 
-	return best
+	if slices.ContainsFunc(found, func(b *binding) bool { return !b.sameUE(best) }) {
+		return nil, true
+	}
+
+	return best, false
+}
+
+// RFC 3261 section 10.3
+// TS 24.229 clause 5.4.1.7
+func (b *binding) sameUE(o *binding) bool {
+	switch {
+	case b == o:
+		return true
+	case b.direct || o.direct:
+		return b.direct && o.direct && slices.ContainsFunc(b.contacts, func(c contact) bool {
+			return slices.ContainsFunc(o.contacts, func(d contact) bool { return c.addr.URI.Equivalent(d.addr.URI) })
+		})
+	case !b.reg.known() && !o.reg.known():
+		return true
+	}
+
+	return b.reg.same(o.reg)
+}
+
+func (g *Registrar) matches(ids []sip.URI, etag string, now time.Time) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	return g.published(ids, etag, now) != nil
 }
 
 // RFC 3903 section 6
 func (g *Registrar) published(ids []sip.URI, etag string, now time.Time) *binding {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-
 	for _, b := range g.clients {
 		if b.Settings.ETag == etag && now.Before(b.Settings.Expires) && b.serves(ids, g.watches[b.key.impu]) {
 			return b
@@ -282,28 +397,28 @@ func (g *Registrar) published(ids []sip.URI, etag string, now time.Time) *bindin
 }
 
 // RFC 4354 section 6
-func answerMode(req *sip.Request) (pocsettings.AnswerMode, *refusal) {
+func answerMode(req *sip.Request) (pocsettings.AnswerMode, bool, *refusal) {
 	part, ok, err := req.Content().Find(pocsettings.ContentType)
 
 	switch {
 	case err != nil:
-		return "", &refusal{code: 400}
+		return "", false, &refusal{code: 400}
 	case !ok:
-		return "", nil
+		return "", false, nil
 	}
 
 	doc, err := pocsettings.Decode(part.Body)
 	if err != nil {
-		return "", &refusal{code: 400}
+		return "", true, &refusal{code: 400}
 	}
 
 	for _, e := range doc.Entities {
 		if e.AnswerMode != nil {
-			return e.AnswerMode.AnswerMode, nil
+			return e.AnswerMode.AnswerMode, true, nil
 		}
 	}
 
-	return "", nil
+	return "", true, nil
 }
 
 // TS 24.379 clause 4.4.1

@@ -48,10 +48,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import java.net.Inet6Address
 import java.net.InetAddress
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 sealed interface Status {
     data object Stopped : Status
@@ -133,6 +137,14 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
     private var affiliating = false
 
     @Volatile
+    private var refused = false
+
+    @Volatile
+    private var authorisationRetries = 0
+
+    private val lock = Mutex()
+
+    @Volatile
     private var impu: String? = null
 
     private val runs = Runs(scope, ::running)
@@ -208,10 +220,12 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun CoroutineScope.session(configured: UserSettings) {
-        withContext(Dispatchers.IO) { close() }
+        withContext(Dispatchers.IO) { lock.withLock { close() } }
         var user = configured
         signingIn = user.signIn
         signedIn = null
+        refused = false
+        authorisationRetries = 0
         if (user.signIn) {
             val t = signIn.fresh(user.issuer, user.identityProviderClientId)
             signedIn = t?.let { it.mcpttId to it.accessToken }
@@ -244,7 +258,7 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
             .distinctUntilChanged()
             .collectLatest { (n, ani) ->
                 try {
-                    withContext(Dispatchers.IO) { onNetwork(user, ids, impu, imei, n, ani) }
+                    withContext(Dispatchers.IO) { lock.withLock { onNetwork(user, ids, impu, imei, n, ani) } }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -273,15 +287,24 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
             .map { t -> if (t.of(user.issuer, user.identityProviderClientId)) t.mcpttId to t.accessToken else null }
             .distinctUntilChanged()
             .collect { who ->
-                if (who == signedIn) return@collect
-                signedIn = who
                 withContext(Dispatchers.IO) {
-                    val s = session ?: return@withContext
-                    if (who == null) {
-                        s.signOut()
-                    } else {
-                        mcpttId = who.first
-                        s.signIn(who.first, who.second)
+                    lock.withLock {
+                        val before = signedIn
+                        if (who == before) return@withLock
+                        signedIn = who
+                        mcpttId = who?.first
+                        authorisationRetries = 0
+                        val s = session ?: return@withLock
+                        when {
+                            who == null -> s.signOut()
+
+                            !refused && before?.first == who.first -> s.setToken(who.second)
+
+                            else -> {
+                                refused = false
+                                s.signIn(who.first, who.second)
+                            }
+                        }
                     }
                 }
             }
@@ -404,6 +427,8 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
 
             is Event.Authorisation -> {
                 if (e.status == 403) scope.launch { signIn.signOut(Problem.NOT_AUTHORISED) }
+                refused = !e.signedIn && e.status !in 200..299
+                retryAuthorisation(gen, e)
                 impu?.let { publish(authorised(registration, it, e, affiliating)) }
             }
 
@@ -419,6 +444,28 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
             is Event.OfCall -> calls.event(e)
 
             is Event.Affiliation -> impu?.let { publish(affiliated(registration, it, e.status, mcpttId.orEmpty())) }
+        }
+    }
+
+    // RFC 3261 section 20.33
+    private fun retryAuthorisation(gen: Long, e: Event.Authorisation) {
+        if (e.signedIn || e.status in 200..299) {
+            authorisationRetries = 0
+            return
+        }
+        val wait = authorisationRetry(e, authorisationRetries) ?: return
+        val who = signedIn?.first ?: return
+        authorisationRetries++
+        scope.launch {
+            delay(wait)
+            withContext(Dispatchers.IO) {
+                lock.withLock {
+                    val current = signedIn ?: return@withLock
+                    if (gen != generation || current.first != who || !refused) return@withLock
+                    refused = false
+                    session?.signIn(current.first, current.second)
+                }
+            }
         }
     }
 
@@ -461,10 +508,26 @@ internal fun affiliated(registration: Status, impu: String, status: Int, mcpttId
 
 // TS 24.379 clause 7.2.2
 internal fun authorised(registration: Status, impu: String, e: Event.Authorisation, affiliating: Boolean): Status = when {
-    e.signedIn && registration is Status.SignedOut -> if (affiliating) Status.Registering else Status.Registered(impu)
+    e.signedIn && (registration is Status.SignedOut || registration is Status.Failed) ->
+        if (affiliating) Status.Registering else Status.Registered(impu)
+
     e.signedIn -> registration
+
     e.status in 200..299 || e.status == 403 -> Status.SignedOut(impu)
+
     else -> Status.Failed("sign-in: ${e.error ?: e.status.toString()}")
+}
+
+private const val MAX_AUTHORISATION_RETRIES = 5
+
+private val MAX_AUTHORISATION_RETRY_AFTER = 60.seconds
+
+// TS 24.379 clause 7.2.2
+// RFC 3261 section 20.33
+internal fun authorisationRetry(e: Event.Authorisation, attempts: Int): Duration? = when {
+    e.signedIn || (e.status != 500 && e.status != 503) -> null
+    e.retryAfter <= Duration.ZERO || attempts >= MAX_AUTHORISATION_RETRIES -> null
+    else -> e.retryAfter.coerceAtMost(MAX_AUTHORISATION_RETRY_AFTER)
 }
 
 internal fun shown(registration: Status, online: Boolean): Status = if (online || registration == Status.Rejected) registration else Status.NoNetwork

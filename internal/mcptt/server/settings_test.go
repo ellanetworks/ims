@@ -280,3 +280,87 @@ func TestDirectAuthorisationByPublish(t *testing.T) {
 		t.Fatalf("deregistration: %d %v", res.StatusCode, contacts)
 	}
 }
+
+// TS 24.379 clause 7.3.3
+// RFC 3903 section 4.4
+// RFC 3903 section 6
+func TestSettingsModifyByPublish(t *testing.T) {
+	h := newHarness(t, registrar.ThroughIMS)
+	s := h.scscf
+	ue := h.client(aliceIM)
+
+	if res := s.send(s.register(aliceIM, "t1", 600, ue.register("sip:ims.example.com", 600))); res.StatusCode != 200 {
+		t.Fatalf("REGISTER: %d", res.StatusCode)
+	}
+
+	res := s.send(s.forward(ue.settings(4294967295, pocsettings.Manual, info(token(alice), client1)), aliceIM))
+	if res.StatusCode != 200 {
+		t.Fatalf("authorisation PUBLISH: %d", res.StatusCode)
+	}
+
+	manual := func() bool {
+		b, ok := h.s.Registrar().Resolve(nil, []sip.URI{uri(t, aliceIM)}, client1)
+		return ok && b.AnswersManually(h.now())
+	}
+
+	if res := s.send(s.forward(ue.settings(4294967295, "", settingsInfo(alice, client2)), aliceIM)); res.StatusCode != 415 ||
+		res.Header.Get("Accept") == "" || !manual() {
+		t.Fatalf("settings PUBLISH without settings: %d %v", res.StatusCode, res.Header)
+	}
+
+	modified := s.send(with(s.forward(ue.settings(4294967295, pocsettings.Automatic), aliceIM), "SIP-If-Match", res.Header.Get("SIP-ETag")))
+	if modified.StatusCode != 200 || modified.Header.Get("SIP-ETag") == res.Header.Get("SIP-ETag") || manual() {
+		t.Fatalf("modify: %d %v", modified.StatusCode, modified.Header)
+	}
+
+	again := s.send(with(s.forward(ue.settings(4294967295, pocsettings.Manual), aliceIM), "SIP-If-Match", modified.Header.Get("SIP-ETag")))
+	if again.StatusCode != 200 || !manual() {
+		t.Fatalf("modify to manual: %d", again.StatusCode)
+	}
+
+	refreshed := s.send(with(s.forward(ue.settings(4294967295, ""), aliceIM), "SIP-If-Match", again.Header.Get("SIP-ETag")))
+	if refreshed.StatusCode != 200 || !manual() {
+		t.Fatalf("refresh: %d, manual %t", refreshed.StatusCode, manual())
+	}
+
+	if res := s.send(with(s.forward(ue.settings(4294967295, pocsettings.Automatic), aliceIM), "SIP-If-Match", again.Header.Get("SIP-ETag"))); res.StatusCode != 412 ||
+		!manual() {
+		t.Fatalf("modify with a former entity-tag: %d", res.StatusCode)
+	}
+}
+
+// TS 24.229 clause 5.7.1.3B
+// TS 24.379 clause 7.3.3
+func TestAuthorisationByPublishOfOneOfSeveralUEs(t *testing.T) {
+	h := newHarness(t, registrar.ThroughIMS)
+	s := h.scscf
+	ue1, ue2 := h.client(aliceIM), h.client(aliceIM)
+
+	if res := s.send(s.register(aliceIM, "t1", 600, ue1.register("sip:ims.example.com", 600, info(token(alice), client1)))); res.StatusCode != 200 {
+		t.Fatalf("UE 1: %d", res.StatusCode)
+	}
+
+	if res := s.send(s.register(aliceIM, "t2", 600, ue2.register("sip:ims.example.com", 600))); res.StatusCode != 200 || !h.pending(aliceIM) {
+		t.Fatalf("UE 2: %d", res.StatusCode)
+	}
+
+	if res := s.send(s.forward(ue2.settings(4294967295, pocsettings.Automatic, info(token(alice), client2)), aliceIM)); res.StatusCode != 403 ||
+		!warned(res, identity.WarnServiceAuthorisationFailed) {
+		t.Fatalf("PUBLISH without a registration token: %d", res.StatusCode)
+	}
+
+	if _, ok := h.s.Registrar().Resolve(nil, []sip.URI{uri(t, aliceIM)}, client2); ok || !h.pending(aliceIM) {
+		t.Fatal("bound to a guessed registration")
+	}
+
+	req := s.forward(ue2.settings(4294967295, pocsettings.Automatic, info(token(alice), client2)), aliceIM)
+	req.Header.Set("Feature-Caps", `*;+g.3gpp.registration-token="t2"`)
+
+	if res := s.send(req); res.StatusCode != 200 {
+		t.Fatalf("PUBLISH with a registration token: %d", res.StatusCode)
+	}
+
+	if b, ok := h.s.Registrar().Resolve(featureCaps("t2"), []sip.URI{uri(t, aliceIM)}, client2); !ok || b.Token != "t2" || h.pending(aliceIM) {
+		t.Fatalf("binding %+v", b)
+	}
+}

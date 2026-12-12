@@ -7,6 +7,7 @@
 {"version":1,"type":"authorisation","signedIn":true,"status":200}
 {"version":1,"type":"authorisation","status":403,"warning":"101 service authorisation failed"}
 {"version":1,"type":"authorisation","error":"client: no access token"}
+{"version":1,"type":"authorisation","retryAfter":5,"status":500}
 {"version":1,"type":"affiliation","status":200}
 {"version":1,"type":"affiliation","error":"mobile: affiliation: 403"}
 {"version":1,"type":"call","call":"in-1","kind":"incoming","group":"sip:fire@mcptt.example","caller":"sip:alice@mcptt.example","manual":true}

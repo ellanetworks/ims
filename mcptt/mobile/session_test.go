@@ -972,6 +972,8 @@ func TestSignIn(t *testing.T) {
 		t.Fatalf("authorisation of the refreshed token %+v", e)
 	}
 
+	p.none(t, "affiliation")
+
 	s.SignOut()
 
 	if e := p.await(t, "authorisation", ""); e.SignedIn || e.Status != 200 {
@@ -988,5 +990,136 @@ func TestSignIn(t *testing.T) {
 
 	if e := p.await(t, "affiliation", ""); e.Status != 200 {
 		t.Fatalf("affiliation again %+v", e)
+	}
+}
+
+func (p *platform) none(t *testing.T, typ string) {
+	t.Helper()
+
+	quiet := time.After(300 * time.Millisecond)
+
+	for {
+		select {
+		case e := <-p.events:
+			if e.Type == typ {
+				t.Fatalf("unexpected %+v", e)
+			}
+		case <-quiet:
+			return
+		}
+	}
+}
+
+func signInSession(t *testing.T) (*Session, *platform, settings) {
+	t.Helper()
+
+	addr := directServer(t)
+	p := newPlatform()
+
+	set := testSettings(addr, "alice", 2)
+	set.SignIn, set.MCPTTID = true, ""
+
+	s, err := newSession(p, set)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(s.Stop)
+
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	if e := p.await(t, "registration", ""); !e.Registered {
+		t.Fatalf("registration without a token %+v", e)
+	}
+
+	return s, p, set
+}
+
+// TS 24.379 clause 7.2.2
+func TestSignInRefused(t *testing.T) {
+	s, p, set := signInSession(t)
+
+	alice := "sip:alice@mcptt.example.com"
+	exp := time.Now().Add(time.Hour)
+
+	if err := s.SignIn(alice, client.UnsignedToken("sip:bob@mcptt.example.com", set.ClientID, exp)); err != nil {
+		t.Fatal(err)
+	}
+
+	if e := p.await(t, "authorisation", ""); e.SignedIn || e.Status != 403 {
+		t.Fatalf("authorisation with another user's token %+v", e)
+	}
+
+	p.none(t, "affiliation")
+
+	s.mu.Lock()
+	id, token := s.set.MCPTTID, s.set.AccessToken
+	s.mu.Unlock()
+
+	c := s.currentClient()
+	if s.signedIn() || id != "" || token != "" || len(c.RegisterBodies()) != 0 || c.MCPTTID().Host != "" {
+		t.Fatalf("after the refusal: signed in %v, MCPTT ID %q %q, token %q, REGISTER bodies %d",
+			s.signedIn(), id, c.MCPTTID(), token, len(c.RegisterBodies()))
+	}
+
+	s.SetToken(client.UnsignedToken(alice, set.ClientID, exp))
+	p.none(t, "authorisation")
+
+	if s.signedIn() || len(c.RegisterBodies()) != 0 {
+		t.Fatal("a token refresh signed in a refused user")
+	}
+}
+
+// TS 24.379 clause 9.2.1.2
+func TestSwitchUnregistered(t *testing.T) {
+	s, p, set := signInSession(t)
+
+	alice := "sip:alice@mcptt.example.com"
+	exp := time.Now().Add(time.Hour)
+
+	if err := s.SignIn(alice, client.UnsignedToken(alice, set.ClientID, exp)); err != nil {
+		t.Fatal(err)
+	}
+
+	if e := p.await(t, "affiliation", ""); e.Status != 200 {
+		t.Fatalf("affiliation %+v", e)
+	}
+
+	s.mu.Lock()
+	s.registered = false
+	s.mu.Unlock()
+
+	bob := "sip:bob@mcptt.example.com"
+	if err := s.SignIn(bob, client.UnsignedToken(bob, set.ClientID, exp)); err != nil {
+		t.Fatal(err)
+	}
+
+	c := s.currentClient()
+	if c.MCPTTID().String() != bob {
+		t.Fatalf("MCPTT ID %s", c.MCPTTID())
+	}
+
+	if err := c.Affiliate(context.Background(), nil, nil); !errors.Is(err, client.ErrNotPublished) {
+		t.Errorf("the previous user's affiliation kept: %v", err)
+	}
+}
+
+// TS 24.379 clause 7.2.2
+// RFC 3261 section 20.33
+func TestAuthorisedRetryAfter(t *testing.T) {
+	var s Session
+
+	res := &sip.Response{StatusCode: 500, Header: sip.Header{{Name: "Retry-After", Value: "5"}}}
+
+	if e, ok := s.authorised(res, nil, true); ok || e.SignedIn || e.Status != 500 || e.RetryAfter != 5 {
+		t.Errorf("500 with Retry-After: %+v %v", e, ok)
+	}
+
+	res = &sip.Response{StatusCode: 200, Header: sip.Header{{Name: "Retry-After", Value: "5"}}}
+
+	if e, ok := s.authorised(res, nil, true); !ok || !e.SignedIn || e.RetryAfter != 0 {
+		t.Errorf("200: %+v %v", e, ok)
 	}
 }

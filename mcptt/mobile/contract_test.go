@@ -27,6 +27,7 @@ var contractEvents = []event{
 	{Type: "authorisation", Status: 200, SignedIn: true},
 	{Type: "authorisation", Status: 403, Warning: "101 service authorisation failed"},
 	{Type: "authorisation", Error: "client: no access token"},
+	{Type: "authorisation", Status: 500, RetryAfter: 5},
 	{Type: "affiliation", Status: 200},
 	{Type: "affiliation", Error: "mobile: affiliation: 403"},
 	{Type: "call", Call: "in-1", Kind: "incoming", Group: "sip:fire@mcptt.example", Caller: "sip:alice@mcptt.example", Manual: true},

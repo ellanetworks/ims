@@ -19,6 +19,7 @@ class EventTest {
             Event.Authorisation(true, 200, null, null),
             Event.Authorisation(false, 403, "101 service authorisation failed", null),
             Event.Authorisation(false, 0, null, "client: no access token"),
+            Event.Authorisation(false, 500, null, null, 5.seconds),
             Event.Affiliation(200, null),
             Event.Affiliation(0, "mobile: affiliation: 403"),
             Event.Incoming("in-1", "sip:fire@mcptt.example", "sip:alice@mcptt.example", true),

@@ -420,7 +420,12 @@ func retryAfter(err error) (time.Duration, bool) {
 		return 0, false
 	}
 
-	for _, v := range re.Response.Header.Values("Retry-After") {
+	return retryAfterOf(re.Response)
+}
+
+// RFC 3261 section 20.33
+func retryAfterOf(res *sip.Response) (time.Duration, bool) {
+	for _, v := range res.Header.Values("Retry-After") {
 		digits, _, _ := strings.Cut(strings.TrimSpace(v), " ")
 		digits, _, _ = strings.Cut(digits, ";")
 		digits, _, _ = strings.Cut(digits, "(")
@@ -636,6 +641,12 @@ func (s *Session) Stop() {
 // TS 33.180 clause B.5
 func (s *Session) SetToken(token string) {
 	s.mu.Lock()
+
+	if s.set.SignIn && s.set.AccessToken == "" {
+		s.mu.Unlock()
+		return
+	}
+
 	changed := token != s.set.AccessToken
 	s.set.AccessToken = token
 	c, registered, signIn := s.client, s.registered, s.set.SignIn
@@ -648,7 +659,7 @@ func (s *Session) SetToken(token string) {
 	c.SetToken(token)
 
 	if changed && registered && signIn && token != "" {
-		s.authorise(c, false)
+		s.authorise(c, token, false)
 	}
 }
 
@@ -682,7 +693,7 @@ func (s *Session) SignIn(mcpttID, token string) error {
 		c.SetIdentity(id, token)
 
 		if registered {
-			s.authorise(c, true)
+			s.authorise(c, token, true)
 		}
 	})
 
@@ -711,7 +722,10 @@ func (s *Session) SignOut() {
 			return
 		}
 
-		err := c.SignOff(context.Background(), func(res *sip.Response, err error) { s.authorised(res, err, false) })
+		err := c.SignOff(context.Background(), func(res *sip.Response, err error) {
+			e, _ := s.authorised(res, err, false)
+			s.events.emit(e)
+		})
 		if err != nil {
 			s.events.emit(event{Type: "authorisation", Error: err.Error()})
 		}
@@ -730,19 +744,48 @@ func (s *Session) unaffiliated(c *client.Client, published bool, then func()) {
 	}
 }
 
-func (s *Session) authorise(c *client.Client, affiliate bool) {
+// TS 24.379 clause 7.2.2
+func (s *Session) authorise(c *client.Client, token string, signingIn bool) {
 	err := c.Authorise(context.Background(), func(res *sip.Response, err error) {
-		if s.authorised(res, err, true) && affiliate {
+		e, ok := s.authorised(res, err, true)
+
+		if !ok && (signingIn || res != nil) {
+			s.refused(c, token)
+		}
+
+		s.events.emit(e)
+
+		if ok && signingIn {
 			s.affiliate()
 		}
 	})
 	if err != nil {
+		if signingIn {
+			s.refused(c, token)
+		}
+
 		s.events.emit(event{Type: "authorisation", Error: err.Error()})
 	}
 }
 
 // TS 24.379 clause 7.2.2
-func (s *Session) authorised(res *sip.Response, err error, signingIn bool) bool {
+// RFC 3903 section 4.3
+func (s *Session) reauthorised(res *sip.Response, err error) {
+	s.mu.Lock()
+	c, token := s.client, s.set.AccessToken
+	s.mu.Unlock()
+
+	e, ok := s.authorised(res, err, true)
+
+	if !ok && res != nil && c != nil {
+		s.refused(c, token)
+	}
+
+	s.events.emit(e)
+}
+
+// TS 24.379 clause 7.2.2
+func (s *Session) authorised(res *sip.Response, err error, signingIn bool) (event, bool) {
 	e := event{Type: "authorisation", SignedIn: signingIn}
 
 	if res != nil {
@@ -750,6 +793,10 @@ func (s *Session) authorised(res *sip.Response, err error, signingIn bool) bool 
 
 		if ws, werr := res.Header.Warnings(); werr == nil && len(ws) > 0 {
 			e.Warning = ws[0].Text
+		}
+
+		if d, ok := retryAfterOf(res); ok && !res.IsSuccess() {
+			e.RetryAfter = int64(d / time.Second)
 		}
 	}
 
@@ -762,9 +809,35 @@ func (s *Session) authorised(res *sip.Response, err error, signingIn bool) bool 
 		e.SignedIn = false
 	}
 
-	s.events.emit(e)
+	return e, ok
+}
 
-	return ok
+// TS 24.379 clause 7.2.2
+// TS 24.379 clause 9.2.1.2
+func (s *Session) refused(c *client.Client, token string) {
+	s.mu.Lock()
+
+	if !s.set.SignIn || s.set.AccessToken != token || s.client != c {
+		s.mu.Unlock()
+		return
+	}
+
+	s.mcpttID, s.set.MCPTTID, s.set.AccessToken = sip.URI{}, "", ""
+	registered := s.registered
+	s.mu.Unlock()
+
+	c.SetToken("")
+	s.leaveCalls()
+
+	s.unaffiliated(c, registered, func() {
+		s.mu.Lock()
+		out := s.set.AccessToken == ""
+		s.mu.Unlock()
+
+		if out {
+			c.SetIdentity(sip.URI{}, "")
+		}
+	})
 }
 
 func (s *Session) SetNetwork(network, local, pcscf, accessNetworkInfo string) error {
