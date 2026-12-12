@@ -200,6 +200,7 @@ private fun StatusDetails(status: Status) {
         Text(stringResource(status.text()), style = MaterialTheme.typography.bodyLarge)
         when (status) {
             is Status.Registered -> Pair(R.string.impu, status.impu)
+            is Status.SignedOut -> Pair(R.string.impu, status.impu)
             is Status.Failed -> Pair(R.string.details, status.error)
             is Status.Unconfigured -> Pair(R.string.details, status.missing.joinToString())
             else -> null

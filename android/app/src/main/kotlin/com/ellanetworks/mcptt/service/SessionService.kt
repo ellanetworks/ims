@@ -294,6 +294,7 @@ fun Status.text(): Int = when (this) {
     Status.NoNetwork -> R.string.status_no_network
     Status.Registering -> R.string.status_registering
     is Status.Registered -> R.string.status_registered
+    is Status.SignedOut -> R.string.status_signed_out
     is Status.Failed -> R.string.status_failed
     Status.Rejected -> R.string.status_rejected
 }

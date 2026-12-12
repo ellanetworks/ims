@@ -2,7 +2,6 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import {
   Box,
-  Button,
   FormControlLabel,
   Link,
   Skeleton,
@@ -11,6 +10,8 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
+import ActionButton from "@/components/ActionButton";
+import { NOT_ALLOWED, reasonUnless } from "@/utils/permissions";
 import { OpenInNew as OpenInNewIcon } from "@mui/icons-material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -129,7 +130,13 @@ export default function SingleSignOn() {
     return (
       <Tooltip
         describeChild
-        title={canEdit && blocked ? `Missing: ${missing.join(", ")}.` : ""}
+        title={
+          !canEdit
+            ? NOT_ALLOWED
+            : blocked
+              ? `Missing: ${missing.join(", ")}.`
+              : ""
+        }
       >
         <FormControlLabel
           control={
@@ -147,18 +154,21 @@ export default function SingleSignOn() {
     );
   };
 
-  const editButton = (section: "url" | "provider" | "groups", label: string) =>
-    auth.can("oidc:update") && (
-      <Button
-        variant="contained"
-        color="success"
-        disabled={!data}
-        aria-label={label}
-        onClick={() => setEditing(section)}
-      >
-        Edit
-      </Button>
-    );
+  const editButton = (
+    section: "url" | "provider" | "groups",
+    label: string,
+  ) => (
+    <ActionButton
+      variant="contained"
+      color="success"
+      disabled={!data}
+      reason={reasonUnless(auth.can("oidc:update"))}
+      aria-label={label}
+      onClick={() => setEditing(section)}
+    >
+      Edit
+    </ActionButton>
+  );
 
   return (
     <Box component="section" aria-labelledby="sso-title">

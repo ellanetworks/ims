@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   FormHelperText,
   FormLabel,
-  IconButton,
   List,
   ListItem,
   ListItemButton,
@@ -18,6 +17,7 @@ import {
   ArrowUpward as ArrowUpwardIcon,
   Delete as DeleteIcon,
 } from "@mui/icons-material";
+import IconAction from "@/components/IconAction";
 import { TABLE_CONTAINER_SX } from "@/utils/layout";
 
 const ROW_HEIGHT = 44;
@@ -89,29 +89,29 @@ export default function OrderedPicker({
             divider
             secondaryAction={
               <>
-                <IconButton
+                <IconAction
                   size="small"
-                  aria-label={`Move ${nameOf(t)} up`}
+                  label={`Move ${nameOf(t)} up`}
                   disabled={index === 0}
                   onClick={() => onChange(move(selected, index, index - 1))}
                 >
                   <ArrowUpwardIcon fontSize="small" />
-                </IconButton>
-                <IconButton
+                </IconAction>
+                <IconAction
                   size="small"
-                  aria-label={`Move ${nameOf(t)} down`}
+                  label={`Move ${nameOf(t)} down`}
                   disabled={index === selected.length - 1}
                   onClick={() => onChange(move(selected, index, index + 1))}
                 >
                   <ArrowDownwardIcon fontSize="small" />
-                </IconButton>
-                <IconButton
+                </IconAction>
+                <IconAction
                   size="small"
-                  aria-label={`Remove ${nameOf(t)}`}
+                  label={`Remove ${nameOf(t)}`}
                   onClick={() => onChange(selected.filter((i) => i !== t))}
                 >
                   <DeleteIcon fontSize="small" />
-                </IconButton>
+                </IconAction>
               </>
             }
           >

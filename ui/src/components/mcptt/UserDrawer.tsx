@@ -1,15 +1,9 @@
 import type { ReactNode } from "react";
-import {
-  Box,
-  Chip,
-  Divider,
-  Drawer,
-  IconButton,
-  Stack,
-  Typography,
-} from "@mui/material";
+import { Divider, Drawer, Stack, Typography } from "@mui/material";
 import { Close as CloseIcon } from "@mui/icons-material";
+import IconAction from "@/components/IconAction";
 import CopyButton from "@/components/CopyButton";
+import DetailTable from "@/components/DetailTable";
 import DrawerSection from "@/components/DrawerSection";
 import Fields from "@/components/Fields";
 import AffiliationChip from "@/components/mcptt/AffiliationChip";
@@ -20,7 +14,14 @@ import type {
   MCPTTUser,
 } from "@/queries/mcptt";
 import { formatTimestamp } from "@/utils/dates";
-import { groupLabel, groupsOf, sameIdentity, userLabel } from "@/utils/mcptt";
+import {
+  affiliationLabel,
+  groupLabel,
+  groupsOf,
+  roleLabel,
+  sameIdentity,
+  userLabel,
+} from "@/utils/mcptt";
 
 function UserDetail({
   user,
@@ -81,54 +82,51 @@ function UserDetail({
         >
           {userLabel(user, domain)}
         </Typography>
-        <IconButton aria-label="Close" onClick={onClose}>
+        <IconAction label="Close" onClick={onClose}>
           <CloseIcon />
-        </IconButton>
+        </IconAction>
       </Stack>
       <Divider />
       <DrawerSection id="user-title" title="User">
         <Fields rows={rows} />
       </DrawerSection>
       <DrawerSection id="user-groups-title" title={`Groups (${member.length})`}>
-        {member.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            A member of no group.
-          </Typography>
-        ) : (
-          <Stack
-            component="ul"
-            spacing={1}
-            sx={{ m: 0, p: 0, listStyle: "none" }}
-          >
-            {member.map((g) => {
-              const always = user.implicit_affiliations.some((a) =>
-                sameIdentity(a, g.group_id),
-              );
-              return (
-                <Stack
-                  key={g.group_id}
-                  component="li"
-                  direction="row"
-                  sx={{ alignItems: "center", gap: 1, flexWrap: "wrap" }}
-                >
-                  <Box sx={{ flexGrow: 1 }}>{groupLabel(g, domain)}</Box>
-                  {always && (
-                    <Chip
-                      size="small"
-                      variant="outlined"
-                      label="Always affiliated"
-                    />
+        <DetailTable
+          label="Groups"
+          rows={member}
+          rowKey={(g) => g.group_id}
+          empty="A member of no group."
+          columns={[
+            { header: "Group", cell: (g) => groupLabel(g, domain) },
+            {
+              header: "Role",
+              cell: (g) =>
+                roleLabel(
+                  g.members.find((m) => sameIdentity(m.mcptt_id, user.mcptt_id))
+                    ?.recvonly,
+                ),
+            },
+            {
+              header: "Affiliation",
+              cell: (g) =>
+                affiliationLabel(
+                  user.implicit_affiliations.some((a) =>
+                    sameIdentity(a, g.group_id),
+                  ),
+                ),
+            },
+            {
+              header: "Status",
+              cell: (g) => (
+                <AffiliationChip
+                  affiliations={own.filter((a) =>
+                    sameIdentity(a.group_id, g.group_id),
                   )}
-                  <AffiliationChip
-                    affiliations={own.filter((a) =>
-                      sameIdentity(a.group_id, g.group_id),
-                    )}
-                  />
-                </Stack>
-              );
-            })}
-          </Stack>
-        )}
+                />
+              ),
+            },
+          ]}
+        />
       </DrawerSection>
       <DrawerSection id="user-phones-title" title={`Phones (${phones.length})`}>
         {phones.length === 0 ? (
@@ -179,7 +177,7 @@ export default function UserDrawer(props: {
       sx={{ zIndex: (theme) => theme.zIndex.modal }}
       slotProps={{
         paper: {
-          sx: { width: { xs: "100%", sm: 520 } },
+          sx: { width: { xs: "100%", sm: 640 } },
           "aria-labelledby": "user-drawer-title",
         },
       }}

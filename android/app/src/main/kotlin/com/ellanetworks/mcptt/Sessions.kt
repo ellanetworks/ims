@@ -5,8 +5,8 @@ import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.datastore.core.DataStore
+import com.ellanetworks.mcptt.auth.Problem
 import com.ellanetworks.mcptt.auth.SignIn
-import com.ellanetworks.mcptt.auth.Tokens
 import com.ellanetworks.mcptt.call.CallOps
 import com.ellanetworks.mcptt.call.Calls
 import com.ellanetworks.mcptt.call.PttController
@@ -48,10 +48,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import java.net.Inet6Address
 import java.net.InetAddress
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 sealed interface Status {
     data object Stopped : Status
@@ -63,6 +67,8 @@ sealed interface Status {
     data object Registering : Status
 
     data class Registered(val impu: String) : Status
+
+    data class SignedOut(val impu: String) : Status
 
     data class Failed(val error: String) : Status
 
@@ -122,7 +128,21 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
     private var mcpttId: String? = null
 
     @Volatile
+    private var signingIn = false
+
+    @Volatile
+    private var signedIn: Pair<String, String>? = null
+
+    @Volatile
     private var affiliating = false
+
+    @Volatile
+    private var refused = false
+
+    @Volatile
+    private var authorisationRetries = 0
+
+    private val lock = Mutex()
 
     @Volatile
     private var impu: String? = null
@@ -193,27 +213,25 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun run() {
         store.withClientId()
-        combine(store.data.map { it.session() }, signIn.current.map(::signedInAs)) { u, who -> u to who }
+        store.data.map { it.session() }
             .distinctUntilChanged()
-            .collectLatest { (configured, _) -> coroutineScope { session(configured) } }
+            .collectLatest { configured -> coroutineScope { session(configured) } }
     }
-
-    private fun signedInAs(t: Tokens): Triple<String, String, String>? = if (t.signedIn) Triple(t.issuer, t.clientId, t.mcpttId) else null
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun CoroutineScope.session(configured: UserSettings) {
-        withContext(Dispatchers.IO) { close() }
+        withContext(Dispatchers.IO) { lock.withLock { close() } }
         var user = configured
-        var token = ""
+        signingIn = user.signIn
+        signedIn = null
+        refused = false
+        authorisationRetries = 0
         if (user.signIn) {
             val t = signIn.fresh(user.issuer, user.identityProviderClientId)
-            if (t == null) {
-                state.value = Status.Unconfigured(listOf(UserSettings.SIGN_IN))
-                return
-            }
-            user = user.copy(mcpttId = t.mcpttId)
-            token = t.accessToken
+            signedIn = t?.let { it.mcpttId to it.accessToken }
+            user = user.copy(mcpttId = t?.mcpttId.orEmpty())
             launch { refresh(user) }
+            launch { follow(user) }
         }
         if (user.missing.isNotEmpty()) {
             state.value = Status.Unconfigured(user.missing)
@@ -240,7 +258,7 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
             .distinctUntilChanged()
             .collectLatest { (n, ani) ->
                 try {
-                    withContext(Dispatchers.IO) { onNetwork(user, ids, impu, imei, n, ani, token) }
+                    withContext(Dispatchers.IO) { lock.withLock { onNetwork(user, ids, impu, imei, n, ani) } }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -250,14 +268,46 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
     }
 
     // TS 33.180 clause B.5
+    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun refresh(user: UserSettings) {
-        while (true) {
-            val t = signIn.current.first()
-            if (t.expiresAt == 0L) return
-            val wait = (t.expiresAt - REFRESH_MARGIN_S) * 1000 - System.currentTimeMillis()
-            delay(wait.coerceAtLeast(REFRESH_RETRY_MS))
-            signIn.fresh(user.issuer, user.identityProviderClientId)?.let { session?.setToken(it.accessToken) }
+        signIn.current.collectLatest { t ->
+            if (!t.of(user.issuer, user.identityProviderClientId) || t.expiresAt == 0L) return@collectLatest
+            while (true) {
+                val wait = (t.expiresAt - REFRESH_MARGIN_S) * 1000 - System.currentTimeMillis()
+                delay(wait.coerceAtLeast(REFRESH_RETRY_MS))
+                signIn.fresh(user.issuer, user.identityProviderClientId)
+            }
         }
+    }
+
+    // TS 24.379 clause 7.2.2
+    // TS 33.180 clause 5.1.3.2.1
+    private suspend fun follow(user: UserSettings) {
+        signIn.current
+            .map { t -> if (t.of(user.issuer, user.identityProviderClientId)) t.mcpttId to t.accessToken else null }
+            .distinctUntilChanged()
+            .collect { who ->
+                withContext(Dispatchers.IO) {
+                    lock.withLock {
+                        val before = signedIn
+                        if (who == before) return@withLock
+                        signedIn = who
+                        mcpttId = who?.first
+                        authorisationRetries = 0
+                        val s = session ?: return@withLock
+                        when {
+                            who == null -> s.signOut()
+
+                            !refused && before?.first == who.first -> s.setToken(who.second)
+
+                            else -> {
+                                refused = false
+                                s.signIn(who.first, who.second)
+                            }
+                        }
+                    }
+                }
+            }
     }
 
     private fun fail(e: Throwable) {
@@ -273,7 +323,7 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
         state.value = shown(registration, online)
     }
 
-    private fun onNetwork(user: UserSettings, ids: Identities, impu: String, imei: String, n: Cellular?, ani: String, token: String) {
+    private fun onNetwork(user: UserSettings, ids: Identities, impu: String, imei: String, n: Cellular?, ani: String) {
         if (n == null) {
             if (session == null) state.value = Status.NoNetwork else publish(online = false)
             return
@@ -305,8 +355,8 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
             impi = ids.impi, impu = impu, homeDomain = ids.homeDomain,
             imei = imei,
             pcscf = pcscf.text, network = handle, local = requireNotNull(local.hostAddress), accessNetworkInfo = ani,
-            mcpttId = user.mcpttId, clientId = user.clientId, participatingPsi = user.participatingPsi,
-            groups = user.groups, accessToken = token,
+            mcpttId = signedIn?.first ?: user.mcpttId, clientId = user.clientId, participatingPsi = user.participatingPsi,
+            groups = user.groups, accessToken = signedIn?.second.orEmpty(), signIn = user.signIn,
             logLevel = if (debug.value) Settings.LogLevel.DEBUG else Settings.LogLevel.INFO,
         )
         val gen = ++generation
@@ -321,7 +371,7 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
         )
         publish(Status.Registering, online = true)
         told = Triple(handle, local.hostAddress, pcscf.text)
-        mcpttId = user.mcpttId
+        mcpttId = signedIn?.first ?: user.mcpttId
         affiliating = user.groups.isNotEmpty()
         try {
             session = Mobile.newSession(platform, settings.toJson()).also { it.start() }
@@ -366,7 +416,20 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
         when (e) {
             is Event.Registered -> {
                 impu = e.impu
-                publish(if (affiliating) Status.Registering else Status.Registered(e.impu))
+                publish(
+                    when {
+                        signingIn && signedIn == null -> Status.SignedOut(e.impu)
+                        affiliating -> Status.Registering
+                        else -> Status.Registered(e.impu)
+                    },
+                )
+            }
+
+            is Event.Authorisation -> {
+                if (e.status == 403) scope.launch { signIn.signOut(Problem.NOT_AUTHORISED) }
+                refused = !e.signedIn && e.status !in 200..299
+                retryAuthorisation(gen, e)
+                impu?.let { publish(authorised(registration, it, e, affiliating)) }
             }
 
             is Event.RegistrationFailed -> publish(Status.Failed(e.error))
@@ -381,6 +444,28 @@ class Sessions(private val context: Context, private val store: DataStore<UserSe
             is Event.OfCall -> calls.event(e)
 
             is Event.Affiliation -> impu?.let { publish(affiliated(registration, it, e.status, mcpttId.orEmpty())) }
+        }
+    }
+
+    // RFC 3261 section 20.33
+    private fun retryAuthorisation(gen: Long, e: Event.Authorisation) {
+        if (e.signedIn || e.status in 200..299) {
+            authorisationRetries = 0
+            return
+        }
+        val wait = authorisationRetry(e, authorisationRetries) ?: return
+        val who = signedIn?.first ?: return
+        authorisationRetries++
+        scope.launch {
+            delay(wait)
+            withContext(Dispatchers.IO) {
+                lock.withLock {
+                    val current = signedIn ?: return@withLock
+                    if (gen != generation || current.first != who || !refused) return@withLock
+                    refused = false
+                    session?.signIn(current.first, current.second)
+                }
+            }
         }
     }
 
@@ -419,6 +504,30 @@ internal fun affiliated(registration: Status, impu: String, status: Int, mcpttId
     status in 200..299 -> Status.Registered(impu)
     registration == Status.Registering -> Status.Registered(impu)
     else -> registration
+}
+
+// TS 24.379 clause 7.2.2
+internal fun authorised(registration: Status, impu: String, e: Event.Authorisation, affiliating: Boolean): Status = when {
+    e.signedIn && (registration is Status.SignedOut || registration is Status.Failed) ->
+        if (affiliating) Status.Registering else Status.Registered(impu)
+
+    e.signedIn -> registration
+
+    e.status in 200..299 || e.status == 403 -> Status.SignedOut(impu)
+
+    else -> Status.Failed("sign-in: ${e.error ?: e.status.toString()}")
+}
+
+private const val MAX_AUTHORISATION_RETRIES = 5
+
+private val MAX_AUTHORISATION_RETRY_AFTER = 60.seconds
+
+// TS 24.379 clause 7.2.2
+// RFC 3261 section 20.33
+internal fun authorisationRetry(e: Event.Authorisation, attempts: Int): Duration? = when {
+    e.signedIn || (e.status != 500 && e.status != 503) -> null
+    e.retryAfter <= Duration.ZERO || attempts >= MAX_AUTHORISATION_RETRIES -> null
+    else -> e.retryAfter.coerceAtMost(MAX_AUTHORISATION_RETRY_AFTER)
 }
 
 internal fun shown(registration: Status, online: Boolean): Status = if (online || registration == Status.Rejected) registration else Status.NoNetwork

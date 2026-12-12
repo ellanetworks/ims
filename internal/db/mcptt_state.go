@@ -12,15 +12,21 @@ import (
 	"github.com/ellanetworks/ims/internal/mcptt/registrar"
 	"github.com/ellanetworks/ims/internal/mcptt/settings"
 	"github.com/ellanetworks/ims/sip"
+	"github.com/ellanetworks/ims/sip/pocsettings"
 )
 
-func (d *DB) SaveMCPTTRegistrations(ctx context.Context, records []registrar.Record, deleted []string) (err error) {
+func (d *DB) SaveMCPTTRegistrations(ctx context.Context, records []registrar.Record, deleted []registrar.Key) (err error) {
 	ctx, done := d.observe(ctx, "SaveMCPTTRegistrations", poolLocal)
 	defer done(&err)
 
 	return d.localTx(ctx, "save MCPTT registrations", func(tx *sql.Tx) error {
-		for _, client := range deleted {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM mcptt_registrations WHERE client_id = ?`, client); err != nil {
+		for _, k := range deleted {
+			q, v := `DELETE FROM mcptt_registrations WHERE client_id = ?`, k.ClientID
+			if k.ClientID == "" {
+				q, v = `DELETE FROM mcptt_unauthorised_registrations WHERE impu_key = ?`, k.IMPU
+			}
+
+			if _, err := tx.ExecContext(ctx, q, v); err != nil {
 				return err
 			}
 		}
@@ -36,12 +42,25 @@ func (d *DB) SaveMCPTTRegistrations(ctx context.Context, records []registrar.Rec
 				return err
 			}
 
-			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO mcptt_registrations (client_id, mcptt_id, impu, impus,
-				expires_at, since, scscf, as_uri, token, instance, reg_id, contact, call_id, cseq, icid, orig_ioi,
-				charging_function_addresses) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ClientID,
-				r.MCPTTID.String(), r.IMPU.String(), string(set), r.Expires.UnixMilli(), r.Since.UnixMilli(), uriString(r.SCSCF),
-				uriString(r.AS), r.Token, r.Instance, r.RegID, uriString(r.Contact), r.CallID, r.CSeq,
-				r.Charging.ICID, r.Charging.OrigIOI, r.Charging.FunctionAddresses); err != nil {
+			if r.ClientID == "" {
+				_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO mcptt_unauthorised_registrations (impu_key, impu, impus,
+					expires_at, scscf, as_uri, token, instance, reg_id, contact, call_id, cseq, icid, orig_ioi,
+					charging_function_addresses) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.Key().IMPU,
+					r.IMPU.String(), string(set), r.Expires.UnixMilli(), uriString(r.SCSCF), uriString(r.AS), r.Token,
+					r.Instance, r.RegID, uriString(r.Contact), r.CallID, r.CSeq, r.Charging.ICID, r.Charging.OrigIOI,
+					r.Charging.FunctionAddresses)
+			} else {
+				_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO mcptt_registrations (client_id, mcptt_id, impu, impus,
+					expires_at, since, scscf, as_uri, token, instance, reg_id, contact, call_id, cseq, icid, orig_ioi,
+					charging_function_addresses, answer_mode, settings_etag, settings_expires_at)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ClientID,
+					r.MCPTTID.String(), r.IMPU.String(), string(set), r.Expires.UnixMilli(), r.Since.UnixMilli(),
+					uriString(r.SCSCF), uriString(r.AS), r.Token, r.Instance, r.RegID, uriString(r.Contact), r.CallID, r.CSeq,
+					r.Charging.ICID, r.Charging.OrigIOI, r.Charging.FunctionAddresses, string(r.Settings.AnswerMode),
+					r.Settings.ETag, millis(r.Settings.Expires))
+			}
+
+			if err != nil {
 				return err
 			}
 		}
@@ -50,22 +69,48 @@ func (d *DB) SaveMCPTTRegistrations(ctx context.Context, records []registrar.Rec
 	})
 }
 
+func millis(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+
+	return t.UnixMilli()
+}
+
+func fromMillis(ms int64) time.Time {
+	if ms == 0 {
+		return time.Time{}
+	}
+
+	return time.UnixMilli(ms)
+}
+
 func (d *DB) MCPTTRegistrations(ctx context.Context) (_ []registrar.Record, err error) {
 	ctx, done := d.observe(ctx, "MCPTTRegistrations", poolLocal)
 	defer done(&err)
 
 	out, bad, err := d.mcpttRegistrations(ctx)
-	if err != nil || len(bad) == 0 {
-		return out, err
+	if err != nil {
+		return nil, err
+	}
+
+	unauthorised, worse, err := d.mcpttUnauthorisedRegistrations(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out, bad = append(out, unauthorised...), append(bad, worse...)
+	if len(bad) == 0 {
+		return out, nil
 	}
 
 	return out, d.SaveMCPTTRegistrations(ctx, nil, bad)
 }
 
-func (d *DB) mcpttRegistrations(ctx context.Context) ([]registrar.Record, []string, error) {
+func (d *DB) mcpttRegistrations(ctx context.Context) ([]registrar.Record, []registrar.Key, error) {
 	rows, err := d.local.QueryContext(ctx, `SELECT client_id, mcptt_id, impu, impus, expires_at, since, scscf, as_uri, token,
-		instance, reg_id, contact, call_id, cseq, icid, orig_ioi, charging_function_addresses FROM mcptt_registrations
-		ORDER BY client_id`)
+		instance, reg_id, contact, call_id, cseq, icid, orig_ioi, charging_function_addresses, answer_mode, settings_etag,
+		settings_expires_at FROM mcptt_registrations ORDER BY client_id`)
 	if err != nil {
 		return nil, nil, fmt.Errorf("get MCPTT registrations: %w", err)
 	}
@@ -74,25 +119,27 @@ func (d *DB) mcpttRegistrations(ctx context.Context) ([]registrar.Record, []stri
 
 	var (
 		out []registrar.Record
-		bad []string
+		bad []registrar.Key
 	)
 
 	for rows.Next() {
 		var (
-			r                                 registrar.Record
-			id, impu, set, scscf, as, contact string
-			expires, since                    int64
+			r                                       registrar.Record
+			id, impu, set, scscf, as, contact, mode string
+			expires, since, settingsExpires         int64
 		)
 
 		if err := rows.Scan(&r.ClientID, &id, &impu, &set, &expires, &since, &scscf, &as, &r.Token, &r.Instance, &r.RegID,
-			&contact, &r.CallID, &r.CSeq, &r.Charging.ICID, &r.Charging.OrigIOI, &r.Charging.FunctionAddresses); err != nil {
+			&contact, &r.CallID, &r.CSeq, &r.Charging.ICID, &r.Charging.OrigIOI, &r.Charging.FunctionAddresses, &mode,
+			&r.Settings.ETag, &settingsExpires); err != nil {
 			return nil, nil, fmt.Errorf("get MCPTT registrations: %w", err)
 		}
 
 		r.Expires, r.Since = time.UnixMilli(expires), time.UnixMilli(since)
+		r.Settings.AnswerMode, r.Settings.Expires = pocsettings.AnswerMode(mode), fromMillis(settingsExpires)
 
 		if !parseMCPTTRecord(&r, []string{id, impu, scscf, as, contact}, set) {
-			bad = append(bad, r.ClientID)
+			bad = append(bad, r.Key())
 			continue
 		}
 
@@ -101,6 +148,50 @@ func (d *DB) mcpttRegistrations(ctx context.Context) ([]registrar.Record, []stri
 
 	if err := rows.Err(); err != nil {
 		return nil, nil, fmt.Errorf("get MCPTT registrations: %w", err)
+	}
+
+	return out, bad, nil
+}
+
+func (d *DB) mcpttUnauthorisedRegistrations(ctx context.Context) ([]registrar.Record, []registrar.Key, error) {
+	rows, err := d.local.QueryContext(ctx, `SELECT impu_key, impu, impus, expires_at, scscf, as_uri, token, instance, reg_id,
+		contact, call_id, cseq, icid, orig_ioi, charging_function_addresses FROM mcptt_unauthorised_registrations
+		ORDER BY impu_key`)
+	if err != nil {
+		return nil, nil, fmt.Errorf("get MCPTT unauthorised registrations: %w", err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	var (
+		out []registrar.Record
+		bad []registrar.Key
+	)
+
+	for rows.Next() {
+		var (
+			r                                  registrar.Record
+			key, impu, set, scscf, as, contact string
+			expires                            int64
+		)
+
+		if err := rows.Scan(&key, &impu, &set, &expires, &scscf, &as, &r.Token, &r.Instance, &r.RegID, &contact, &r.CallID,
+			&r.CSeq, &r.Charging.ICID, &r.Charging.OrigIOI, &r.Charging.FunctionAddresses); err != nil {
+			return nil, nil, fmt.Errorf("get MCPTT unauthorised registrations: %w", err)
+		}
+
+		r.Expires = time.UnixMilli(expires)
+
+		if !parseMCPTTRecord(&r, []string{"", impu, scscf, as, contact}, set) || r.Key().IMPU != key {
+			bad = append(bad, registrar.Key{IMPU: key})
+			continue
+		}
+
+		out = append(out, r)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("get MCPTT unauthorised registrations: %w", err)
 	}
 
 	return out, bad, nil
@@ -137,7 +228,10 @@ func (d *DB) ClearMCPTTState(ctx context.Context) (err error) {
 	defer done(&err)
 
 	return d.localTx(ctx, "clear MCPTT state", func(tx *sql.Tx) error {
-		for _, q := range []string{`DELETE FROM mcptt_registrations`, `DELETE FROM mcptt_affiliation_clients`} {
+		for _, q := range []string{
+			`DELETE FROM mcptt_registrations`, `DELETE FROM mcptt_unauthorised_registrations`,
+			`DELETE FROM mcptt_affiliation_clients`,
+		} {
 			if _, err := tx.ExecContext(ctx, q); err != nil {
 				return err
 			}

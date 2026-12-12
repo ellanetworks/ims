@@ -398,7 +398,6 @@ func (p *Participating) Terminate(req *sip.Request) Termination {
 	copyFields(out, req, "Accept-Contact", "Reject-Contact", "Session-Expires", "Contact", "Resource-Priority")
 	out.Header.Add("Supported", "timer")
 	out.Header.Add("P-Asserted-Identity", sip.Address{URI: snap.ParticipatingPSI()}.String())
-	out.Header.Add("Answer-Mode", sip.AnswerModeAuto)
 
 	bodies := []sip.BodyPart{sip.NewBodyPart(mcpttinfo.ContentType, raw)}
 	if offer, ok := sessionSDP(req); ok {
@@ -411,12 +410,61 @@ func (p *Participating) Terminate(req *sip.Request) Termination {
 
 	out.SetBodies(bodies...)
 
-	invites := p.cfg.Router.Route(out, bs)
+	invites := p.route(out, req.Header, bs)
 	if len(invites) == 0 {
 		return refused(404)
 	}
 
 	return Termination{Invites: invites, Unconfirmed: true}
+}
+
+// TS 24.379 clause 6.3.2.2.5.2
+// TS 24.379 clause 6.3.2.2.6.2
+func (p *Participating) route(req *sip.Request, in sip.Header, bs []registrar.Binding) []*sip.Request {
+	now := p.cfg.Clock.Now()
+
+	am, hasAM, err := in.AnswerMode()
+	hasAM = hasAM && err == nil
+	pam, hasPAM, err := in.PrivAnswerMode()
+	hasPAM = hasPAM && err == nil
+	privAuto := hasPAM && pam.Is(sip.AnswerModeAuto)
+
+	automatic := func(b registrar.Binding) bool {
+		switch {
+		case privAuto:
+			return true
+		case !hasAM && !hasPAM, hasAM && am.Is(sip.AnswerModeAuto):
+			return !b.AnswersManually(now)
+		default:
+			return false
+		}
+	}
+
+	manual := slices.DeleteFunc(slices.Clone(bs), automatic)
+	auto := slices.DeleteFunc(slices.Clone(bs), func(b registrar.Binding) bool { return !automatic(b) })
+
+	var out []*sip.Request
+
+	for _, g := range []struct {
+		mode string
+		priv bool
+		bs   []registrar.Binding
+	}{{sip.AnswerModeAuto, privAuto, auto}, {sip.AnswerModeManual, hasPAM, manual}} {
+		if len(g.bs) == 0 {
+			continue
+		}
+
+		r := req.Clone()
+		r.Header.Set("Answer-Mode", g.mode)
+
+		if g.priv {
+			r.Header.Set("Priv-Answer-Mode", g.mode)
+		}
+
+		out = append(out, p.cfg.Router.Route(r, g.bs)...)
+	}
+
+	return out
 }
 
 func (p *Participating) affiliated(id, group sip.URI) []registrar.Binding {

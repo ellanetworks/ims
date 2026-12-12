@@ -217,6 +217,8 @@ func bind(ctx context.Context, l *transaction.Layer, local netip.AddrPort, liste
 
 func (a *AS) Clients() []registrar.Binding { return a.srv.Registrar().Clients() }
 
+func (a *AS) Unauthorised() []registrar.Binding { return a.srv.Registrar().Unauthorised() }
+
 func (a *AS) Affiliations() []affiliation.Affiliations {
 	return a.srv.Participating().Snapshot(a.srv.Now())
 }

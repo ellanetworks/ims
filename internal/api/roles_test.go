@@ -66,6 +66,7 @@ func TestRoles(t *testing.T) {
 		"PUT /api/v1/mcptt/groups/{group_id}/members/{mcptt_id}":    operator,
 		"DELETE /api/v1/mcptt/groups/{group_id}/members/{mcptt_id}": operator,
 		"GET /api/v1/mcptt/registrations":                           all,
+		"GET /api/v1/mcptt/unauthorised-registrations":              all,
 		"GET /api/v1/mcptt/affiliations":                            all,
 		"GET /api/v1/mcptt/calls":                                   all,
 		"GET /api/v1/mcptt/calls/{call_id}":                         all,

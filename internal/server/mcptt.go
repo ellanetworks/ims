@@ -125,6 +125,22 @@ func (v mcpttView) Registrations() ([]api.MCPTTRegistration, error) {
 	return out, nil
 }
 
+func (v mcpttView) UnauthorisedRegistrations() ([]api.MCPTTUnauthorisedRegistration, error) {
+	a, err := v.as()
+	if err != nil {
+		return nil, err
+	}
+
+	regs := a.Unauthorised()
+	out := make([]api.MCPTTUnauthorisedRegistration, len(regs))
+
+	for i, b := range regs {
+		out[i] = api.MCPTTUnauthorisedRegistration{IMPU: b.IMPU.String(), IMPUs: uriStrings(b.IMPUs), Expires: b.Expires}
+	}
+
+	return out, nil
+}
+
 func (v mcpttView) Affiliations() ([]api.MCPTTAffiliation, error) {
 	a, err := v.as()
 	if err != nil {

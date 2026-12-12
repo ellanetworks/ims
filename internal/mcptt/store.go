@@ -67,7 +67,7 @@ func (s store) DeleteMember(ctx context.Context, group, mcpttID string) error {
 	return s.d.DeleteMCPTTMember(ctx, group, mcpttID)
 }
 
-func (s store) SaveRegistrations(ctx context.Context, records []registrar.Record, deleted []string) error {
+func (s store) SaveRegistrations(ctx context.Context, records []registrar.Record, deleted []registrar.Key) error {
 	return s.d.SaveMCPTTRegistrations(ctx, records, deleted)
 }
 

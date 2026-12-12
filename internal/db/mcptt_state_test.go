@@ -56,7 +56,7 @@ func TestRegistrations(t *testing.T) {
 	}
 
 	bare.Token = "t2"
-	if err := d.SaveMCPTTRegistrations(ctx, []registrar.Record{bare}, []string{"c1"}); err != nil {
+	if err := d.SaveMCPTTRegistrations(ctx, []registrar.Record{bare}, []registrar.Key{{ClientID: "c1"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -123,7 +123,8 @@ func TestUnparsableState(t *testing.T) {
 
 	for _, q := range []string{
 		`INSERT INTO mcptt_registrations SELECT 'c2', mcptt_id, 'not a URI', impus, expires_at, since, scscf, as_uri, token, instance,
-			reg_id, contact, call_id, cseq, icid, orig_ioi, charging_function_addresses FROM mcptt_registrations`,
+			reg_id, contact, call_id, cseq, icid, orig_ioi, charging_function_addresses, answer_mode, settings_etag,
+			settings_expires_at FROM mcptt_registrations`,
 		`INSERT INTO mcptt_affiliation_clients VALUES ('k', 'c2', 'not a URI', '')`,
 	} {
 		if _, err := d.local.ExecContext(ctx, q); err != nil {

@@ -6,7 +6,6 @@ import {
   Chip,
   FormControl,
   FormControlLabel,
-  IconButton,
   InputLabel,
   ListItemText,
   MenuItem,
@@ -17,10 +16,12 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
+import { reasonUnless } from "@/utils/permissions";
 import { Edit as EditIcon } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "react-router-dom";
+import IconAction from "@/components/IconAction";
 import CallOutcomeChip from "@/components/CallOutcomeChip";
 import CallRecordDrawer from "@/components/CallRecordDrawer";
 import EditRetentionDialog from "@/components/EditRetentionDialog";
@@ -49,6 +50,7 @@ import {
 import { listSIPTrunks } from "@/queries/sipTrunks";
 import {
   callerOf,
+  shortParty,
   calleeOf,
   formatDuration,
   outcomeLabels,
@@ -91,6 +93,17 @@ const trunksOf = (
   return names.length > 0 ? names.join(" → ") : "—";
 };
 
+function Party({ party }: { party: string }) {
+  const short = shortParty(party);
+  return short === party ? (
+    <span>{party}</span>
+  ) : (
+    <Tooltip title={party} arrow>
+      <span>{short}</span>
+    </Tooltip>
+  );
+}
+
 const columnsFor = (
   trunkName: (id: string) => string | undefined,
 ): GridColDef<CallRecord>[] => [
@@ -111,6 +124,7 @@ const columnsFor = (
     flex: 1,
     minWidth: 150,
     valueGetter: (_value, row) => callerOf(row),
+    renderCell: ({ value }) => <Party party={String(value)} />,
   },
   {
     field: "callee",
@@ -119,7 +133,7 @@ const columnsFor = (
     minWidth: 150,
     renderCell: ({ row }) => (
       <Stack direction="row" sx={{ alignItems: "center", gap: 1 }}>
-        <span>{calleeOf(row)}</span>
+        <Party party={calleeOf(row)} />
         {row.emergency && <Chip label="Emergency" color="error" size="small" />}
       </Stack>
     ),
@@ -328,15 +342,16 @@ export default function Calls() {
             emergency calls:{" "}
             <strong>{retention.data?.emergency_days ?? "…"}</strong> days
           </Typography>
-          {retention.data && editable && (
-            <IconButton
-              aria-label="edit call record retention"
+          {retention.data && (
+            <IconAction
+              label="Edit call record retention"
+              reason={reasonUnless(editable)}
               size="small"
               color="primary"
               onClick={() => setEditing(true)}
             >
               <EditIcon fontSize="small" />
-            </IconButton>
+            </IconAction>
           )}
         </Box>
       </Stack>

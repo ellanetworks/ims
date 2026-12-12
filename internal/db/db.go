@@ -708,6 +708,26 @@ var localMigrations = []string{
 	DROP INDEX bindings_uri;
 	CREATE UNIQUE INDEX bindings_flow ON bindings (registration_id, emergency, instance_id, reg_id) WHERE reg_id IS NOT NULL;
 	CREATE UNIQUE INDEX bindings_uri ON bindings (registration_id, emergency, uri) WHERE reg_id IS NULL;`,
+	`ALTER TABLE mcptt_registrations ADD COLUMN answer_mode TEXT NOT NULL DEFAULT '';
+	ALTER TABLE mcptt_registrations ADD COLUMN settings_etag TEXT NOT NULL DEFAULT '';
+	ALTER TABLE mcptt_registrations ADD COLUMN settings_expires_at INTEGER NOT NULL DEFAULT 0;
+	CREATE TABLE mcptt_unauthorised_registrations (
+		impu_key TEXT PRIMARY KEY,
+		impu TEXT NOT NULL,
+		impus TEXT NOT NULL,
+		expires_at INTEGER NOT NULL,
+		scscf TEXT NOT NULL,
+		as_uri TEXT NOT NULL,
+		token TEXT NOT NULL,
+		instance TEXT NOT NULL,
+		reg_id TEXT NOT NULL,
+		contact TEXT NOT NULL,
+		call_id TEXT NOT NULL,
+		cseq INTEGER NOT NULL,
+		icid TEXT NOT NULL,
+		orig_ioi TEXT NOT NULL,
+		charging_function_addresses TEXT NOT NULL
+	);`,
 }
 
 type Option func(*DB)

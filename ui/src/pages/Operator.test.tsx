@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import Operator from "@/pages/Operator";
 import type { Operator as OperatorSettings } from "@/queries/operator";
-import { json, readOnlyAuth, renderWithClient, stubApi } from "@/test/render";
+import {
+  json,
+  readOnlyAuth,
+  renderWithClient,
+  stubApi,
+  expectAllDisabled,
+} from "@/test/render";
 
 const operator: OperatorSettings = {
   mcc: "001",
@@ -58,9 +64,7 @@ describe("Operator", () => {
     renderWithClient(<Operator />, readOnlyAuth);
 
     expect(await screen.findByText("001 / 01")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /^Edit / }),
-    ).not.toBeInTheDocument();
+    expectAllDisabled(screen.getAllByRole("button", { name: /^Edit / }));
   });
 
   it("shows the operator settings", async () => {
@@ -71,8 +75,8 @@ describe("Operator", () => {
     await loaded();
     expect(rows()).toEqual([
       "001 / 01",
-      "Domainims.mnc001.mcc001.3gppnetwork.orgAlso AcceptedN/A",
-      "Country Code1National PrefixN/AInternational PrefixN/AMinimum National Digits7",
+      "Domainims.mnc001.mcc001.3gppnetwork.orgAlso Accepted—",
+      "Country Code1National Prefix—International Prefix—Minimum National Digits7",
     ]);
   });
 
@@ -118,7 +122,7 @@ describe("Operator", () => {
     expect(bodies).toEqual([{ ...operator, mcc: "208", mnc: "10" }]);
     expect(rows().slice(0, 2)).toEqual([
       "208 / 10",
-      "Domainims.mnc010.mcc208.3gppnetwork.orgAlso AcceptedN/A",
+      "Domainims.mnc010.mcc208.3gppnetwork.orgAlso Accepted—",
     ]);
   });
 

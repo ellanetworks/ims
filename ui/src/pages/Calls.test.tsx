@@ -402,7 +402,7 @@ describe("Calls", () => {
       ),
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "edit call record retention" }),
+      screen.getByRole("button", { name: "Edit call record retention" }),
     );
 
     const days = await screen.findByRole("spinbutton", { name: "Days" });

@@ -5,7 +5,13 @@ import PushToTalk from "@/pages/mcptt/PushToTalk";
 import { alice, bob, fire, mcpttRoutes, mcpttStatus } from "@/test/mcptt";
 import { authFor } from "@/contexts/AuthContext";
 import { RoleID } from "@/queries/users";
-import { json, readOnlyAuth, renderWithClient, stubApi } from "@/test/render";
+import {
+  json,
+  readOnlyAuth,
+  renderWithClient,
+  stubApi,
+  expectAllDisabled,
+} from "@/test/render";
 
 const serve = (...args: Parameters<typeof mcpttRoutes>) => {
   const fetch = vi.fn(stubApi(mcpttRoutes(...args)));
@@ -72,15 +78,13 @@ describe("MCPTT pages", () => {
 
     const grid = await screen.findByRole("grid", { name: "Users" });
     await within(grid).findByText("Alice");
-    expect(
-      screen.queryByRole("button", { name: "Create User" }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(grid).queryByRole("button", { name: /^(Edit|Delete) / }),
-    ).not.toBeInTheDocument();
+    expectAllDisabled(screen.getAllByRole("button", { name: "Create User" }));
+    expectAllDisabled(
+      within(grid).getAllByRole("button", { name: /^(Edit|Delete) / }),
+    );
   });
 
-  it("list the users, their groups and phones", async () => {
+  it("list the users, their groups and whether they are online", async () => {
     serve();
     renderAt("users");
 
@@ -89,11 +93,44 @@ describe("MCPTT pages", () => {
 
     const rows = within(grid).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]).getByText("alice")).toBeInTheDocument();
+    expect(within(rows[0]).queryByText("alice")).not.toBeInTheDocument();
     expect(within(rows[0]).getByText("Fire")).toBeInTheDocument();
-    await within(rows[0]).findByText("1 registered");
+    await within(rows[0]).findByText("Online");
     expect(within(rows[1]).getByText("bob")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("None")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Offline")).toBeInTheDocument();
+  });
+
+  it("list the clients, signed in or not", async () => {
+    serve({
+      "/api/v1/mcptt/unauthorised-registrations": () =>
+        json(200, {
+          result: {
+            items: [
+              {
+                impu: "sip:mcptt-15551230003@ims.example.com",
+                impus: ["sip:mcptt-15551230003@ims.example.com"],
+                expires_at: "2026-12-12T10:00:00Z",
+              },
+            ],
+            page: 1,
+            per_page: 100,
+            total_count: 1,
+          },
+        }),
+    });
+    renderAt("clients");
+
+    const grid = await screen.findByRole("grid", { name: "Clients" });
+    await within(grid).findByText("mcptt-15551230003@ims.example.com");
+
+    const rows = within(grid).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText("Alice")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Signed in")).toBeInTheDocument();
+    expect(
+      within(rows[1]).getByText("mcptt-15551230003@ims.example.com"),
+    ).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Not signed in")).toBeInTheDocument();
   });
 
   it("add a user of a name and a number", async () => {
@@ -254,26 +291,75 @@ describe("MCPTT pages", () => {
     );
   });
 
-  it("make a member always affiliated from its group", async () => {
-    const memberPath = `/api/v1/mcptt/groups/${encodeURIComponent(fire.group_id)}/members/${encodeURIComponent(bob.mcptt_id)}`;
-    const fetch = serve({ [memberPath]: () => json(200, { result: fire }) });
+  it("show a group's members without changing them", async () => {
+    serve();
     renderAt("groups");
 
     fireEvent.click(await screen.findByText("Fire"));
 
     const drawer = await screen.findByRole("presentation");
     expect(within(drawer).getByText("Members (2)")).toBeInTheDocument();
-    await within(drawer).findByText("Affiliated");
+    const members = within(drawer).getByRole("table", { name: "Members" });
+    await within(members).findByText("Affiliated");
+    const aliceRow = within(members).getByText("Alice").closest("tr")!;
+    expect(within(aliceRow).getByText("Talk and listen")).toBeInTheDocument();
+    expect(within(aliceRow).getByText("Always")).toBeInTheDocument();
+    const bobRow = within(members).getByText("bob").closest("tr")!;
+    expect(within(bobRow).getByText("On request")).toBeInTheDocument();
+    expect(within(drawer).queryByRole("switch")).not.toBeInTheDocument();
+    expect(
+      within(drawer).queryByRole("button", { name: /Remove|Edit|Add/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("change a group's members and save them at once", async () => {
+    const memberPath = (id: string) =>
+      `/api/v1/mcptt/groups/${encodeURIComponent(fire.group_id)}/members/${encodeURIComponent(id)}`;
+    const fetch = serve({
+      [memberPath(bob.mcptt_id)]: () => json(200, { result: fire }),
+      [memberPath(alice.mcptt_id)]: () => json(200, { result: fire }),
+    });
+    renderAt("groups");
 
     fireEvent.click(
-      within(drawer).getByRole("switch", { name: "bob always affiliated" }),
+      await screen.findByRole("button", {
+        name: "Manage the members of Fire",
+      }),
     );
 
+    const dialog = await screen.findByRole("dialog", {
+      name: "Members of Fire (2)",
+    });
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+
+    fireEvent.click(
+      within(dialog).getByRole("switch", { name: "bob always affiliated" }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove Alice" }),
+    );
+    fireEvent.mouseDown(within(dialog).getByRole("combobox", { name: "User" }));
+    expect(
+      await screen.findByRole("option", { name: "Alice" }),
+    ).toBeInTheDocument();
+    expect(requests(fetch, "PUT", memberPath(bob.mcptt_id))).toEqual([]);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+
+    fireEvent.click(save);
+
     await waitFor(() =>
-      expect(requests(fetch, "PUT", memberPath)).toEqual([
+      expect(requests(fetch, "PUT", memberPath(bob.mcptt_id))).toEqual([
         { mcptt_id: bob.mcptt_id, recvonly: false, implicit_affiliation: true },
       ]),
     );
+    expect(
+      fetch.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith(memberPath(alice.mcptt_id)) &&
+          (init as RequestInit | undefined)?.method === "DELETE",
+      ),
+    ).toBe(true);
   });
 
   it("keep a group without a hang time on the default when editing it", async () => {
@@ -450,9 +536,7 @@ describe("MCPTT pages", () => {
     expect(
       await screen.findByRole("button", { name: "Edit Talk Time Limit" }),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Edit sign-in" }),
-    ).not.toBeInTheDocument();
+    expectAllDisabled(screen.getAllByRole("button", { name: "Edit sign-in" }));
     expect(screen.getByRole("switch", { name: "Enabled" })).toBeDisabled();
   });
 
@@ -465,7 +549,13 @@ describe("MCPTT pages", () => {
       within(tabs)
         .getAllByRole("tab")
         .map((t) => t.getAttribute("href")),
-    ).toEqual(["/ptt/groups", "/ptt/users", "/ptt/calls", "/ptt/settings"]);
+    ).toEqual([
+      "/ptt/groups",
+      "/ptt/users",
+      "/ptt/clients",
+      "/ptt/calls",
+      "/ptt/settings",
+    ]);
   });
 
   it("go to the groups of an unknown tab", async () => {

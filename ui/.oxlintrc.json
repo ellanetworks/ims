@@ -21,6 +21,26 @@
         "allowAsProps": true
       }
     ],
-    "react/exhaustive-deps": "error"
-  }
+    "react/exhaustive-deps": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "@mui/material",
+            "importNames": ["IconButton"],
+            "message": "Use IconAction, which gives the button a tooltip."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/components/IconAction.tsx"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ]
 }

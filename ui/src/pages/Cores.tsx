@@ -1,18 +1,11 @@
 import { useState, type ReactNode } from "react";
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  IconButton,
-  Skeleton,
-  Stack,
-  Tooltip,
-  Typography,
-} from "@mui/material";
+import { Box, Chip, Skeleton, Stack, Tooltip, Typography } from "@mui/material";
 import { Delete as DeleteIcon, Edit as EditIcon } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { reasonUnless } from "@/utils/permissions";
+import ActionButton from "@/components/ActionButton";
+import IconAction from "@/components/IconAction";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import DiameterPeerDialog from "@/components/DiameterPeerDialog";
 import DomainName from "@/components/DomainName";
@@ -21,7 +14,7 @@ import EditRouteDialog from "@/components/EditRouteDialog";
 import PageHeader from "@/components/PageHeader";
 import PeerStateChip from "@/components/PeerStateChip";
 import QueryAlert from "@/components/QueryAlert";
-import { realmRow, RouteStatus } from "@/components/RealmRow";
+import { realmRow } from "@/components/RealmRow";
 import SectionHeader from "@/components/SectionHeader";
 import { useAuth } from "@/contexts/AuthContext";
 import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
@@ -58,19 +51,12 @@ const routeHelp: Record<"cx" | "rx" | "sh", string> = {
   sh: "The realm of your HSS, where the Sh requests of this IMS's application servers go.",
 };
 
-function policyStatus(
-  policy: PolicyWithStatus,
-  routes: DiameterRoute[] | undefined,
-): ReactNode {
+function policyStatus(policy: PolicyWithStatus): ReactNode {
   if (policy.status.interface !== policy.interface) {
     return <Chip label="applying" color="info" size="small" />;
   }
 
   switch (policy.interface) {
-    case "rx":
-      return (
-        <RouteStatus route={routes?.find((r) => r.application === "rx")} />
-      );
     case "n5": {
       const last = policy.status.last;
       if (!last) return null;
@@ -190,31 +176,31 @@ export default function Cores() {
       sortable: false,
       renderCell: ({ row }) => (
         <>
-          <IconButton
+          <IconAction
+            reason={reasonUnless(canDiameter)}
             size="small"
-            aria-label={`Edit ${peerName(row)}`}
+            label={`Edit ${peerName(row)}`}
             onClick={() => setPeerDialog({ peer: row })}
           >
             <EditIcon fontSize="small" color="primary" />
-          </IconButton>
-          <IconButton
+          </IconAction>
+          <IconAction
+            reason={reasonUnless(canDiameter)}
             size="small"
-            aria-label={`Delete ${peerName(row)}`}
+            label={`Delete ${peerName(row)}`}
             onClick={() => {
               deletion.reset();
               setDeleting(row);
             }}
           >
             <DeleteIcon fontSize="small" color="primary" />
-          </IconButton>
+          </IconAction>
         </>
       ),
     },
   ];
 
-  const columns = canDiameter
-    ? allColumns
-    : allColumns.filter((c) => c.field !== "actions");
+  const columns = allColumns;
 
   const route = (application: DiameterRoute["application"]) =>
     routes.data?.find((r) => r.application === application);
@@ -224,7 +210,8 @@ export default function Cores() {
       route(application),
       application,
       routeHelp[application],
-      canDiameter ? setEditingRoute : undefined,
+      setEditingRoute,
+      canDiameter,
     );
 
   const imsRows: SettingRow[] = [
@@ -247,11 +234,7 @@ export default function Cores() {
             {pcscfAddresses(sip.data.listeners).map(({ ip, port }) => (
               <Box component="li" key={ip} sx={LINE_SX}>
                 {ip}
-                {port !== SIP_PORT && (
-                  <Tooltip title={`Phones expect port ${SIP_PORT}.`} arrow>
-                    <Chip label={`port ${port}`} color="warning" size="small" />
-                  </Tooltip>
-                )}
+                {port !== SIP_PORT && `:${port}`}
               </Box>
             ))}
           </Stack>
@@ -334,9 +317,7 @@ export default function Cores() {
         id="hss-title"
         title="HSS"
         description="Where the IMS authenticates phones and gets their subscriber profiles."
-      >
-        <RouteStatus route={route("cx")} />
-      </SectionHeader>
+      />
       <QueryAlert query={routes} subject="Diameter routes" />
       <SettingsTable
         label="HSS"
@@ -349,14 +330,9 @@ export default function Cores() {
         title="Voice QoS"
         description="Where the IMS requests a dedicated voice bearer for each call."
       >
-        {policy.data && policyStatus(policy.data, routes.data)}
+        {policy.data && policyStatus(policy.data)}
       </SectionHeader>
       <QueryAlert query={policy} subject="voice QoS" />
-      {policy.data?.interface === "none" && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          Calls get no dedicated voice bearer.
-        </Alert>
-      )}
       <SettingsTable
         label="Voice QoS"
         loading={policy.isPending || routes.isPending}
@@ -368,16 +344,15 @@ export default function Cores() {
         title={peers.data ? `Peers (${peers.data.length})` : "Peers"}
         description="The Diameter connections to your HSS, PCRF, SMSC, MME and SMSF."
       >
-        {canDiameter && (
-          <Button
-            variant="contained"
-            color="success"
-            size="small"
-            onClick={() => setPeerDialog({})}
-          >
-            Create Peer
-          </Button>
-        )}
+        <ActionButton
+          reason={reasonUnless(canDiameter)}
+          variant="contained"
+          color="success"
+          size="small"
+          onClick={() => setPeerDialog({})}
+        >
+          Create Peer
+        </ActionButton>
       </SectionHeader>
       <QueryAlert query={peers} subject="Diameter peers" />
       {peers.isPending && <Skeleton variant="rounded" height={160} />}

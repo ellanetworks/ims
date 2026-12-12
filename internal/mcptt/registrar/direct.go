@@ -58,7 +58,7 @@ func (g *Registrar) direct(ctx context.Context, r *ua.Request, snap *settings.Sn
 
 	g.mu.Lock()
 
-	u := &update{g: g, snap: snap, now: now, ik: ik, callID: req.Header.CallID(), cseq: cseq.Seq}
+	u := &update{g: g, snap: snap, now: now, ik: ik, aor: aor, callID: req.Header.CallID(), cseq: cseq.Seq}
 	u.load()
 
 	if a != nil {
@@ -124,6 +124,7 @@ type update struct {
 	snap   *settings.Snapshot
 	now    time.Time
 	ik     string
+	aor    sip.URI
 	callID string
 	cseq   uint32
 
@@ -135,7 +136,7 @@ func (u *update) load() {
 	u.copies = map[bindingKey]*binding{}
 
 	for k, b := range u.g.impus[u.ik] {
-		if !u.snap.Authorised(u.snap.User(b.MCPTTID), []sip.URI{b.IMPU}) {
+		if !b.unauthorised() && !u.snap.Authorised(u.snap.User(b.MCPTTID), []sip.URI{b.IMPU}) {
 			continue
 		}
 
@@ -193,7 +194,7 @@ func (u *update) contact(c sip.Address, exp time.Duration) int {
 	}
 
 	if t == nil {
-		return 403
+		t = u.unauthorised()
 	}
 
 	addr := c.Clone()
@@ -201,6 +202,19 @@ func (u *update) contact(c sip.Address, exp time.Duration) int {
 	t.contacts = append(t.contacts, contact{addr: addr, expires: u.now.Add(exp), callID: u.callID, cseq: u.cseq})
 
 	return 0
+}
+
+// TS 24.379 clause 7.3.3
+func (u *update) unauthorised() *binding {
+	k := bindingKey{impu: u.ik}
+	if b := u.copies[k]; b != nil {
+		return b
+	}
+
+	b := &binding{key: k, direct: true, Binding: Binding{IMPU: u.aor, IMPUs: []sip.URI{u.aor}, Since: u.now}}
+	u.copies[k] = b
+
+	return b
 }
 
 func (u *update) removeAll() int {

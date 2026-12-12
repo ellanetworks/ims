@@ -4,7 +4,13 @@ import Cores from "@/pages/Cores";
 import type { DiameterPeer, DiameterRoute } from "@/queries/diameter";
 import type { PolicyWithStatus } from "@/queries/policy";
 import { identity, peer, policy, route as routeOf, sip } from "@/test/fixtures";
-import { json, readOnlyAuth, renderWithClient, stubApi } from "@/test/render";
+import {
+  json,
+  readOnlyAuth,
+  renderWithClient,
+  stubApi,
+  expectAllDisabled,
+} from "@/test/render";
 
 interface Request {
   method: string;
@@ -107,12 +113,10 @@ describe("Cores", () => {
     renderWithClient(<Cores />, readOnlyAuth);
 
     await peerRow(peer().host);
-    expect(
-      screen.queryByRole("button", { name: "Create Peer" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /^(Edit|Delete) / }),
-    ).not.toBeInTheDocument();
+    expectAllDisabled(screen.getAllByRole("button", { name: "Create Peer" }));
+    expectAllDisabled(
+      screen.getAllByRole("button", { name: /^(Edit|Delete) / }),
+    );
   });
 
   it("shows what to set in the core", async () => {
@@ -142,7 +146,7 @@ describe("Cores", () => {
     ).toBeInTheDocument();
   });
 
-  it("flags a P-CSCF port phones do not expect", async () => {
+  it("shows a P-CSCF port other than 5060", async () => {
     serve({
       listeners: [
         { role: "pcscf", address: "192.0.2.20:5070", transports: ["udp"] },
@@ -151,7 +155,7 @@ describe("Cores", () => {
 
     renderWithClient(<Cores />);
 
-    expect(await screen.findByText("port 5070")).toBeInTheDocument();
+    expect(await screen.findByText("192.0.2.20:5070")).toBeInTheDocument();
   });
 
   it("does not flag the default SIP port", async () => {
@@ -501,7 +505,7 @@ describe("Cores", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("warns that calls get no voice bearer without a policy function", async () => {
+  it("shows no policy function", async () => {
     serve({
       current: policy({ interface: "none", status: { interface: "none" } }),
     });
@@ -511,42 +515,6 @@ describe("Cores", () => {
     await waitFor(() =>
       expect(settingRows("Voice QoS")).toEqual([["Policy Function", "None"]]),
     );
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Calls get no dedicated voice bearer.",
-    );
-  });
-
-  it("shows the state of the HSS and the PCRF", async () => {
-    serve({
-      routes: [
-        routeOf(),
-        routeOf({
-          application: "rx",
-          peers: [{ ...routeOf().peers[0], status: { state: "down" } }],
-        }),
-      ],
-    });
-
-    renderWithClient(<Cores />);
-
-    const hss = await screen.findByRole("heading", { level: 2, name: "HSS" });
-    await waitFor(() => expect(hss.parentElement).toHaveTextContent("open"));
-    const qos = screen.getByRole("heading", { level: 2, name: "Voice QoS" });
-    await waitFor(() => expect(qos.parentElement).toHaveTextContent("down"));
-  });
-
-  it("shows that no peer serves the HSS or the PCRF", async () => {
-    serve({
-      routes: [
-        routeOf({ peers: [] }),
-        routeOf({ application: "rx", peers: [] }),
-      ],
-    });
-
-    renderWithClient(<Cores />);
-
-    expect(await screen.findByText("no HSS peer")).toBeInTheDocument();
-    expect(await screen.findByText("no PCRF peer")).toBeInTheDocument();
   });
 
   it("shows the last request to the PCF", async () => {

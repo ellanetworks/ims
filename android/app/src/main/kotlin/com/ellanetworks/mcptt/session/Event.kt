@@ -16,6 +16,10 @@ sealed interface Event {
 
     data class Stopped(val reason: StopReason) : Event
 
+    // TS 24.379 clause 7.2.2
+    data class Authorisation(val signedIn: Boolean, val status: Int, val warning: String?, val error: String?, val retryAfter: Duration = Duration.ZERO) :
+        Event
+
     data class Affiliation(val status: Int, val error: String?) : Event
 
     sealed interface OfCall : Event {
@@ -107,6 +111,8 @@ sealed interface Event {
 
                 "stopped" -> Stopped(enumOf(need(w.reason, "reason")))
 
+                "authorisation" -> Authorisation(w.signedIn, w.status, w.warning, w.error, w.retryAfter.seconds)
+
                 "affiliation" -> Affiliation(w.status, w.error)
 
                 "call" -> when (w.kind) {
@@ -138,6 +144,7 @@ private data class Wire(
     val type: String,
     val call: String? = null,
     val registered: Boolean = false,
+    val signedIn: Boolean = false,
     val impu: String? = null,
     val reason: String? = null,
     val retryAfter: Long = 0,
@@ -152,5 +159,6 @@ private data class Wire(
     val on: Boolean? = null,
     val mode: Int? = null,
     val status: Int = 0,
+    val warning: String? = null,
     val error: String? = null,
 )

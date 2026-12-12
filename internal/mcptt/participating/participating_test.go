@@ -1,6 +1,7 @@
 package participating
 
 import (
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/ellanetworks/ims/mcptt/identity"
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/sip/mcpttinfo"
+	"github.com/ellanetworks/ims/sip/pocsettings"
 )
 
 func testConfig() settings.Settings {
@@ -145,6 +147,159 @@ func TestTerminate(t *testing.T) {
 				if part, ok, _ := out.Content().Find(mcpttinfo.ContentType); !ok || string(part.Body) != string(info) {
 					t.Errorf("mcptt-info not copied: %s", part.Body)
 				}
+			}
+		})
+	}
+}
+
+// TS 24.379 clause 6.3.2.2.5.2
+// TS 24.379 clause 6.3.2.2.6.2
+func TestAnswerMode(t *testing.T) {
+	snap, err := settings.New(testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Unix(1e9, 0)
+	binding := func(client, contact string, mode pocsettings.AnswerMode, until time.Time) registrar.Binding {
+		return registrar.Binding{
+			MCPTTID: mustURI(t, "sip:bob@mcptt.example.com"), ClientID: client, IMPU: mustURI(t, "sip:bob@ims.example.com"),
+			Expires: now.Add(time.Hour), Contacts: []sip.Address{{URI: mustURI(t, contact)}},
+			Settings: registrar.Settings{AnswerMode: mode, Expires: until},
+		}
+	}
+
+	bound := bindings{
+		binding("c1", "sip:bob@192.0.2.1:5060", pocsettings.Manual, now.Add(time.Hour)),
+		binding("c2", "sip:bob@192.0.2.2:5060", pocsettings.Manual, now),
+		binding("c3", "sip:bob@192.0.2.3:5060", pocsettings.Automatic, now.Add(time.Hour)),
+		binding("c4", "sip:bob@192.0.2.4:5060", "", time.Time{}),
+	}
+
+	info, err := mcpttinfo.Encode(mcpttinfo.Info{Params: &mcpttinfo.Params{
+		SessionType: mcpttinfo.SessionPrearranged, RequestURI: mcpttinfo.URI("sip:bob@mcptt.example.com"),
+		CallingGroupID: mcpttinfo.URI("sip:fire@mcptt.example.com"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := sip.NewRequest("INVITE", snap.ParticipatingPSI())
+	req.Header.Set("From", "<sip:mcptt-controlling@mcptt.example.com>;tag=1")
+	req.Header.Set("Contact", identity.WithFeatures(sip.Address{URI: mustURI(t, "sip:mcptt-controlling@mcptt.example.com;gr=x")},
+		identity.Features(true)).String())
+	req.SetBodies(sip.NewBodyPart(mcpttinfo.ContentType, info))
+
+	p := New(Config{
+		Source: source{snap}, Bindings: bound, Affiliations: affiliated{"c1": true, "c2": true, "c3": true, "c4": true},
+		Router: Direct{}, Clock: clock{now},
+	})
+
+	got := map[string]string{}
+	for _, out := range p.Terminate(req).Invites {
+		got[out.URI.String()] = out.Header.Get("Answer-Mode")
+	}
+
+	want := map[string]string{
+		"sip:bob@192.0.2.1:5060": sip.AnswerModeManual, "sip:bob@192.0.2.2:5060": sip.AnswerModeAuto,
+		"sip:bob@192.0.2.3:5060": sip.AnswerModeAuto, "sip:bob@192.0.2.4:5060": sip.AnswerModeAuto,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("Answer-Mode %v, want %v", got, want)
+	}
+}
+
+// TS 24.379 clause 6.3.2.2.5.2
+// TS 24.379 clause 6.3.2.2.6.2
+// TS 24.379 clause 10.1.1.3.2
+func TestIncomingAnswerMode(t *testing.T) {
+	snap, err := settings.New(testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := mcpttinfo.Encode(mcpttinfo.Info{Params: &mcpttinfo.Params{
+		SessionType: mcpttinfo.SessionPrearranged, RequestURI: mcpttinfo.URI("sip:bob@mcptt.example.com"),
+		CallingGroupID: mcpttinfo.URI("sip:fire@mcptt.example.com"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Unix(1e9, 0)
+
+	for _, tc := range []struct {
+		name, answer, priv   string
+		setting              pocsettings.AnswerMode
+		wantAnswer, wantPriv string
+	}{
+		{name: "no header auto setting", setting: pocsettings.Automatic, wantAnswer: sip.AnswerModeAuto},
+		{name: "no header manual setting", setting: pocsettings.Manual, wantAnswer: sip.AnswerModeManual},
+		{name: "no header no setting", wantAnswer: sip.AnswerModeAuto},
+		{name: "auto auto setting", answer: "Auto", setting: pocsettings.Automatic, wantAnswer: sip.AnswerModeAuto},
+		{name: "auto manual setting", answer: "Auto", setting: pocsettings.Manual, wantAnswer: sip.AnswerModeManual},
+		{name: "manual auto setting", answer: "Manual", setting: pocsettings.Automatic, wantAnswer: sip.AnswerModeManual},
+		{name: "manual require auto setting", answer: "manual;require", setting: pocsettings.Automatic, wantAnswer: sip.AnswerModeManual},
+		{
+			name: "priv auto manual setting", priv: "Auto", setting: pocsettings.Manual,
+			wantAnswer: sip.AnswerModeAuto, wantPriv: sip.AnswerModeAuto,
+		},
+		{
+			name: "priv auto answer manual", answer: "Manual", priv: "Auto", setting: pocsettings.Manual,
+			wantAnswer: sip.AnswerModeAuto, wantPriv: sip.AnswerModeAuto,
+		},
+		{
+			name: "priv manual auto setting", priv: "Manual", setting: pocsettings.Automatic,
+			wantAnswer: sip.AnswerModeManual, wantPriv: sip.AnswerModeManual,
+		},
+		{
+			name: "priv manual manual setting", priv: "Manual", setting: pocsettings.Manual,
+			wantAnswer: sip.AnswerModeManual, wantPriv: sip.AnswerModeManual,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			until := now.Add(time.Hour)
+			if tc.setting == "" {
+				until = time.Time{}
+			}
+
+			bound := bindings{{
+				MCPTTID: mustURI(t, "sip:bob@mcptt.example.com"), ClientID: "c1", IMPU: mustURI(t, "sip:bob@ims.example.com"),
+				Expires: now.Add(time.Hour), Contacts: []sip.Address{{URI: mustURI(t, "sip:bob@192.0.2.1:5060")}},
+				Settings: registrar.Settings{AnswerMode: tc.setting, Expires: until},
+			}}
+
+			req := sip.NewRequest("INVITE", snap.ParticipatingPSI())
+			req.Header.Set("From", "<sip:mcptt-controlling@mcptt.example.com>;tag=1")
+			req.Header.Set("Contact", identity.WithFeatures(sip.Address{URI: mustURI(t, "sip:mcptt-controlling@mcptt.example.com;gr=x")},
+				identity.Features(true)).String())
+
+			if tc.answer != "" {
+				req.Header.Set("Answer-Mode", tc.answer)
+			}
+
+			if tc.priv != "" {
+				req.Header.Set("Priv-Answer-Mode", tc.priv)
+			}
+
+			req.SetBodies(sip.NewBodyPart(mcpttinfo.ContentType, info))
+
+			p := New(Config{
+				Source: source{snap}, Bindings: bound, Affiliations: affiliated{"c1": true},
+				Router: Direct{}, Clock: clock{now},
+			})
+
+			invites := p.Terminate(req).Invites
+			if len(invites) != 1 {
+				t.Fatalf("%d invites, want 1", len(invites))
+			}
+
+			if got := invites[0].Header.Get("Answer-Mode"); got != tc.wantAnswer {
+				t.Errorf("Answer-Mode %q, want %q", got, tc.wantAnswer)
+			}
+
+			if got := invites[0].Header.Get("Priv-Answer-Mode"); got != tc.wantPriv {
+				t.Errorf("Priv-Answer-Mode %q, want %q", got, tc.wantPriv)
 			}
 		})
 	}

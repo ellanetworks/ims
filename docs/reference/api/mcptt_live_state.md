@@ -66,6 +66,57 @@ This path returns the list of MCPTT clients bound to their users by service auth
 }
 ```
 
+## List Unauthorised Registrations
+
+This path returns the list of IMS public user identities registered to the MCPTT AS whose MCPTT client has not signed in, ordered by IMPU.
+
+| Method | Path                                       |
+| ------ | ------------------------------------------ |
+| GET    | `/api/v1/mcptt/unauthorised-registrations` |
+
+### Query Parameters
+
+| Name       | In    | Type | Default | Allowed | Description |
+| ---------- | ----- | ---- | ------- | ------- | ----------- |
+| `page`     | query | int  | `1`     | `>= 1`  | 1-based page index. |
+| `per_page` | query | int  | `25`    | `1…100` | Number of items per page. |
+
+### Response Fields
+
+| Field        | Type   | Description |
+| ------------ | ------ | ----------- |
+| `impu`       | string | IMS public user identity registered. |
+| `impus`      | array  | Public user identities of its implicit registration set, `impu` first. |
+| `expires_at` | string | Expiry time (RFC 3339). |
+
+### Response Codes
+
+| Code  | Description |
+| ----- | ----------- |
+| `503` | The MCPTT AS is restarting or busy. |
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "items": [
+            {
+                "impu": "sip:15550000002@ims.mnc001.mcc001.3gppnetwork.org",
+                "impus": [
+                    "sip:15550000002@ims.mnc001.mcc001.3gppnetwork.org",
+                    "tel:+15550000002"
+                ],
+                "expires_at": "2026-10-26T19:40:02.118Z"
+            }
+        ],
+        "page": 1,
+        "per_page": 25,
+        "total_count": 1
+    }
+}
+```
+
 ## List Affiliations
 
 This path returns the list of affiliations of clients to groups, ordered by group ID, MCPTT ID and client ID.

@@ -1,11 +1,7 @@
 import { useState } from "react";
-import {
-  IconButton,
-  InputAdornment,
-  TextField,
-  type TextFieldProps,
-} from "@mui/material";
+import { InputAdornment, TextField, type TextFieldProps } from "@mui/material";
 import { Visibility, VisibilityOff } from "@mui/icons-material";
+import IconAction from "@/components/IconAction";
 
 export default function PasswordField({ slotProps, ...props }: TextFieldProps) {
   const [shown, setShown] = useState(false);
@@ -20,13 +16,13 @@ export default function PasswordField({ slotProps, ...props }: TextFieldProps) {
           ...(slotProps?.input as object | undefined),
           endAdornment: (
             <InputAdornment position="end">
-              <IconButton
-                aria-label={shown ? "Hide password" : "Show password"}
+              <IconAction
+                label={shown ? "Hide password" : "Show password"}
                 onClick={() => setShown((s) => !s)}
                 edge="end"
               >
                 {shown ? <VisibilityOff /> : <Visibility />}
-              </IconButton>
+              </IconAction>
             </InputAdornment>
           ),
         },

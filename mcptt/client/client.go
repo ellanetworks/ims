@@ -27,6 +27,7 @@ type Config struct {
 	MCPTTID  sip.URI
 	ClientID string
 	Token    string
+	SignIn   bool
 
 	Contact          func() sip.Address
 	Registrar        sip.URI
@@ -40,6 +41,7 @@ type Config struct {
 	ImplicitRequest, Granted bool
 	Priority                 uint8
 	Manual                   bool
+	ProfileIndex             uint
 
 	OnEvent func(Event)
 	Logger  *slog.Logger
@@ -56,7 +58,9 @@ type Client struct {
 	groups map[string]*Call
 	reg    registration
 	aff    *publication
-	tok    atomic.Pointer[string]
+	cred   atomic.Pointer[credentials]
+	etag   string
+	renew  *ua.Timer
 }
 
 var (
@@ -283,6 +287,7 @@ const (
 	EventRegistration
 	EventTransmit
 	EventModeRequest
+	EventAuthorisation
 )
 
 func (k EventKind) String() string {
@@ -305,6 +310,8 @@ func (k EventKind) String() string {
 		return "transmit"
 	case EventModeRequest:
 		return "mode"
+	case EventAuthorisation:
+		return "authorisation"
 	}
 
 	return "unknown"

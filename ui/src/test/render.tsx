@@ -1,3 +1,4 @@
+import { expect } from "vitest";
 import type { ReactElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
@@ -42,3 +43,8 @@ export const stubApi = (
 
 export const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status });
+
+export const expectAllDisabled = (elements: HTMLElement[]) => {
+  expect(elements.length).toBeGreaterThan(0);
+  for (const e of elements) expect(e).toBeDisabled();
+};

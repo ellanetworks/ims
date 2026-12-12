@@ -90,12 +90,24 @@ func (g *Registrar) thirdParty(ctx context.Context, r *ua.Request, snap *setting
 
 	expires := now.Add(time.Duration(secs) * time.Second)
 
+	reg := Binding{IMPU: impu, IMPUs: impus, Expires: expires, Since: now, SCSCF: scscf.URI, Token: token, Charging: charging(req)}
+	watched := &watch{ik: ik, impu: subscribed(impu, impus, g.cfg.HomeDomain), scscf: scscf.URI, as: req.URI}
+
 	var a *authorisation
 
 	if client != nil {
 		var f *refusal
 		if a, f = g.authorise(ctx, snap, client, impus); f != nil {
 			g.reject(r, snap, f, header...)
+
+			if f.code == 403 && mcptt(client) {
+				g.mu.Lock()
+				ch.watch = watched
+				g.pend(ik, ue, req.URI, client, reg, &ch)
+				g.mu.Unlock()
+				g.apply(ctx, r.Strand(), now, &ch)
+			}
+
 			return
 		}
 	}
@@ -109,13 +121,12 @@ func (g *Registrar) thirdParty(ctx context.Context, r *ua.Request, snap *setting
 
 	switch {
 	case a != nil:
-		b := &binding{
-			key: bindingKey{ik, a.client}, user: settings.Key(a.user.ID()), reg: ue, as: req.URI,
-			Binding: Binding{
-				MCPTTID: a.user.ID(), ClientID: a.client, IMPU: impu, IMPUs: impus, Expires: expires, Since: now,
-				SCSCF: scscf.URI, Token: token, Charging: charging(req),
-			},
+		if p := g.pending[ik]; p != nil && (!ue.known() || p.reg.same(ue)) {
+			g.unbind(p, &ch, "")
 		}
+
+		b := &binding{key: bindingKey{ik, a.client}, user: settings.Key(a.user.ID()), reg: ue, as: req.URI, Binding: reg}
+		b.MCPTTID, b.ClientID = a.user.ID(), a.client
 		b.registered(client)
 
 		g.bind(b, &ch)
@@ -132,12 +143,7 @@ func (g *Registrar) thirdParty(ctx context.Context, r *ua.Request, snap *setting
 				b.IMPUs = impus
 			}
 		}) {
-			g.mu.Unlock()
-			g.reject(r, snap, failed, header...)
-
-			g.apply(ctx, r.Strand(), now, &ch)
-
-			return
+			g.pend(ik, ue, req.URI, client, reg, &ch)
 		}
 
 		refreshed = true
@@ -147,7 +153,7 @@ func (g *Registrar) thirdParty(ctx context.Context, r *ua.Request, snap *setting
 		g.sequenced(seq, expires, &ch)
 	}
 
-	ch.watch = &watch{ik: ik, impu: subscribed(impu, impus, g.cfg.HomeDomain), scscf: scscf.URI, as: req.URI}
+	ch.watch = watched
 
 	g.mu.Unlock()
 
@@ -429,16 +435,14 @@ func (g *Registrar) unbindIMPU(ik string, ue ueReg, ch *change) {
 }
 
 func (g *Registrar) refresh(snap *settings.Snapshot, ik string, ue ueReg, ch *change, update func(*binding)) bool {
-	found, kept := false, false
+	kept := false
 
 	for _, b := range g.impus[ik] {
 		if ue.known() && !b.reg.same(ue) {
 			continue
 		}
 
-		found = true
-
-		if !snap.Authorised(snap.User(b.MCPTTID), b.IMPUs) {
+		if !b.unauthorised() && !snap.Authorised(snap.User(b.MCPTTID), b.IMPUs) {
 			g.unbind(b, ch, causeUnauthorised)
 			continue
 		}
@@ -446,11 +450,29 @@ func (g *Registrar) refresh(snap *settings.Snapshot, ik string, ue ueReg, ch *ch
 		kept = true
 
 		update(b)
-		g.dirty[b.key.client] = true
+		g.dirty[b.storeKey()] = true
 		ch.armed = append(ch.armed, b)
 	}
 
-	return kept || !found
+	return kept
+}
+
+// TS 24.379 clause 7.3.3
+func (g *Registrar) pend(ik string, ue ueReg, as sip.URI, client *sip.Request, reg Binding, ch *change) {
+	for _, b := range g.impus[ik] {
+		if !b.unauthorised() && (!ue.known() || b.reg.same(ue)) {
+			return
+		}
+	}
+
+	if old := g.pending[ik]; old != nil {
+		g.unbind(old, ch, "")
+	}
+
+	p := &binding{key: bindingKey{impu: ik}, reg: ue, as: as, Binding: reg}
+	p.registered(client)
+	g.put(p)
+	ch.armed = append(ch.armed, p)
 }
 
 // TS 24.229 clause 5.4.1.7A

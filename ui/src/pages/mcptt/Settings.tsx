@@ -1,13 +1,14 @@
 import { useState } from "react";
 import {
   Box,
-  Button,
   FormControlLabel,
   Skeleton,
   Switch,
   Tooltip,
   Typography,
 } from "@mui/material";
+import { NOT_ALLOWED, reasonUnless } from "@/utils/permissions";
+import ActionButton from "@/components/ActionButton";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import DomainName from "@/components/DomainName";
 import SectionHeader from "@/components/SectionHeader";
@@ -72,24 +73,29 @@ function SignInSection() {
         title="Sign-in"
         description="Users sign in to the MCPTT app through your identity provider."
       >
-        {editable && (
-          <Button
-            variant="contained"
-            color="success"
-            disabled={!s}
-            aria-label="Edit sign-in"
-            onClick={() => setEditing("edit")}
-          >
-            Edit
-          </Button>
-        )}
+        <ActionButton
+          reason={reasonUnless(editable)}
+          variant="contained"
+          color="success"
+          disabled={!s}
+          aria-label="Edit sign-in"
+          onClick={() => setEditing("edit")}
+        >
+          Edit
+        </ActionButton>
       </SectionHeader>
       <QueryAlert query={signIn} subject="sign-in settings" />
       <Box sx={{ mb: 2 }}>
         {s ? (
           <Tooltip
             describeChild
-            title={editable && blocked ? `Missing: ${missing.join(", ")}.` : ""}
+            title={
+              !editable
+                ? NOT_ALLOWED
+                : blocked
+                  ? `Missing: ${missing.join(", ")}.`
+                  : ""
+            }
           >
             <FormControlLabel
               control={
@@ -230,6 +236,7 @@ export function SettingsTab({ status }: { status: MCPTTStatus }) {
             help: "The domain of your MCPTT IDs and group IDs. Default: the home domain.",
             value: c && <DomainName name={c.domain} />,
             onEdit: editable ? () => setEditing("domain") : undefined,
+            editReason: reasonUnless(editable),
           },
           {
             label: "Talk Time Limit",
@@ -240,6 +247,7 @@ export function SettingsTab({ status }: { status: MCPTTStatus }) {
                 ? `${formatDuration(DEFAULT_TRANSMIT_TIME_LIMIT_MS)} (default)`
                 : formatDuration(c.transmit_time_limit_ms)),
             onEdit: editable ? () => setEditing("talk-time") : undefined,
+            editReason: reasonUnless(editable),
           },
         ]}
       />

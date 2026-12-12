@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { Button, IconButton } from "@mui/material";
+import ActionButton from "@/components/ActionButton";
+import { reasonUnless } from "@/utils/permissions";
 import { Delete as DeleteIcon, Edit as EditIcon } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import IconAction from "@/components/IconAction";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import EmergencyRouteDialog from "@/components/EmergencyRouteDialog";
 import Lines from "@/components/Lines";
@@ -104,20 +106,22 @@ export function RoutesTab() {
       sortable: false,
       renderCell: ({ row }) => (
         <>
-          <IconButton
+          <IconAction
+            reason={reasonUnless(editable)}
             size="small"
-            aria-label={`Edit route ${row.name}`}
+            label={`Edit route ${row.name}`}
             onClick={() => setDialog({ route: row })}
           >
             <EditIcon fontSize="small" color="primary" />
-          </IconButton>
-          <IconButton
+          </IconAction>
+          <IconAction
+            reason={reasonUnless(editable)}
             size="small"
-            aria-label={`Delete route ${row.name}`}
+            label={`Delete route ${row.name}`}
             onClick={() => setDeleting(row)}
           >
             <DeleteIcon fontSize="small" color="primary" />
-          </IconButton>
+          </IconAction>
         </>
       ),
     },
@@ -131,24 +135,23 @@ export function RoutesTab() {
         description="Which PSAP trunk takes an emergency call, by the caller's cell. Calls from cells without a route take the default route."
         first
       >
-        {editable && trunks.data && (
-          <Button
+        {trunks.data && (
+          <ActionButton
+            reason={reasonUnless(editable)}
             variant="contained"
             color="success"
             size="small"
             onClick={() => setDialog({})}
           >
             Create Route
-          </Button>
+          </ActionButton>
         )}
       </SectionHeader>
       <QueryAlert query={routes} subject="Emergency routes" />
       <DataGrid<EmergencyRoute>
         aria-labelledby="emergency-routes-title"
         rows={routes.data ?? []}
-        columns={
-          editable ? columns : columns.filter((c) => c.field !== "actions")
-        }
+        columns={columns}
         loading={routes.isPending}
         getRowHeight={() => "auto"}
         localeText={{ noRowsLabel: "No routes." }}

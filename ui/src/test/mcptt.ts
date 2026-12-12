@@ -145,6 +145,7 @@ export const mcpttRoutes = (
   "/api/v1/mcptt/users": () => page([alice, bob]),
   "/api/v1/mcptt/groups": () => page([fire]),
   "/api/v1/mcptt/registrations": () => page(registrations),
+  "/api/v1/mcptt/unauthorised-registrations": () => page([]),
   "/api/v1/mcptt/affiliations": () => page(affiliations),
   "/api/v1/mcptt/calls": () => page([call]),
   ...overrides,

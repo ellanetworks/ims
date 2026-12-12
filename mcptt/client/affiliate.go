@@ -96,7 +96,7 @@ func (c *Client) publish(ctx context.Context, groups []sip.URI, done func(*sip.R
 		return err
 	}
 
-	info, err := mcpttinfo.Encode(mcpttinfo.Info{Params: &mcpttinfo.Params{RequestURI: mcpttinfo.URI(c.cfg.MCPTTID.String())}})
+	info, err := mcpttinfo.Encode(mcpttinfo.Info{Params: &mcpttinfo.Params{RequestURI: mcpttinfo.URI(c.MCPTTID().String())}})
 	if err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ func (c *Client) publicationEnded(pb *publication, e ua.End) {
 // TS 24.379 clause 9.3.1.2
 // TS 24.379 clause 9.2.1.2
 func (c *Client) presence(groups []sip.URI) (sip.BodyPart, error) {
-	p := pidf.Presence{Entity: c.cfg.MCPTTID.String(), Tuples: []pidf.Tuple{{ID: c.cfg.ClientID}}}
+	p := pidf.Presence{Entity: c.MCPTTID().String(), Tuples: []pidf.Tuple{{ID: c.cfg.ClientID}}}
 
 	var st pidfmc.Status
 	for _, g := range groups {

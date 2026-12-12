@@ -6,6 +6,7 @@ import {
   codecsText,
   dialledOf,
   formatDuration,
+  shortParty,
 } from "@/utils/callRecords";
 
 describe("formatDuration", () => {
@@ -67,5 +68,18 @@ describe("dialledOf", () => {
       ),
     ).toBe("5551230002");
     expect(dialledOf("sip:alice@example.org")).toBe("sip:alice@example.org");
+  });
+});
+
+describe("shortParty", () => {
+  it("keeps the user part of a SIP URI or an IMPI", () => {
+    expect(
+      shortParty("sip:001010000000003@ims.mnc001.mcc001.3gppnetwork.org"),
+    ).toBe("001010000000003");
+    expect(shortParty("sip:alice@example.com;transport=tcp")).toBe("alice");
+    expect(
+      shortParty("001010000000003@ims.mnc001.mcc001.3gppnetwork.org"),
+    ).toBe("001010000000003");
+    expect(shortParty("+15551230003")).toBe("+15551230003");
   });
 });

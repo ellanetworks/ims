@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
 import SMS from "@/pages/SMS";
 import type { DiameterPeer, DiameterRoute } from "@/queries/diameter";
 import type { SMSRoute } from "@/queries/ipsmgw";
 import { identity, peer, route as routeOf } from "@/test/fixtures";
-import { json, readOnlyAuth, renderWithClient, stubApi } from "@/test/render";
+import {
+  json,
+  readOnlyAuth,
+  renderWithClient,
+  stubApi,
+  expectAllDisabled,
+} from "@/test/render";
 
 interface Request {
   method: string;
@@ -143,9 +148,6 @@ describe("SMS", () => {
 
     renderWithClient(<SMS />);
 
-    expect(
-      await screen.findByText("No IP-SM-GW number: phones get no SMS over IP."),
-    ).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Edit Number" }));
     fill(/^Number/, "+1555");
     expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
@@ -196,12 +198,9 @@ describe("SMS", () => {
 
     renderWithClient(<SMS />);
 
-    expect(
-      await screen.findByText(
-        "No route: short messages from phones go nowhere.",
-      ),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Create Route" }));
+    const create = await screen.findByRole("button", { name: "Create Route" });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
 
     const dialog = screen.getByRole("dialog");
     expect(
@@ -253,22 +252,16 @@ describe("SMS", () => {
     });
   });
 
-  it("points to the Cores page without an SMSC peer", async () => {
+  it("disables route creation without an SMSC peer", async () => {
     serve({ peers: [peer()], routes: [] });
 
-    renderWithClient(
-      <MemoryRouter>
-        <SMS />
-      </MemoryRouter>,
-    );
+    renderWithClient(<SMS />);
 
     expect(
-      await screen.findByText(/No SMSC peer\. Create a peer with the SGd role/),
+      await screen.findByLabelText(
+        "First create a peer with the SGd role and a host on the Cores page.",
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Cores" })).toHaveAttribute(
-      "href",
-      "/cores",
-    );
     expect(screen.getByRole("button", { name: "Create Route" })).toBeDisabled();
   });
 
@@ -277,11 +270,9 @@ describe("SMS", () => {
     renderWithClient(<SMS />, readOnlyAuth);
 
     await routeRow("Default");
-    expect(
-      screen.queryByRole("button", { name: "Create Route" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /^(Edit|Delete) / }),
-    ).not.toBeInTheDocument();
+    expectAllDisabled(screen.getAllByRole("button", { name: "Create Route" }));
+    expectAllDisabled(
+      screen.getAllByRole("button", { name: /^(Edit|Delete) / }),
+    );
   });
 });

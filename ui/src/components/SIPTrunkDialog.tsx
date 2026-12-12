@@ -9,7 +9,6 @@ import {
   FormControlLabel,
   FormGroup,
   FormLabel,
-  IconButton,
   MenuItem,
   Stack,
   TextField,
@@ -21,6 +20,7 @@ import {
   ExpandMore as ExpandMoreIcon,
 } from "@mui/icons-material";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import IconAction from "@/components/IconAction";
 import EditDialog from "@/components/EditDialog";
 import Fields from "@/components/Fields";
 import { useSnackbar } from "@/contexts/SnackbarContext";
@@ -303,8 +303,8 @@ export default function SIPTrunkDialog({
                 </MenuItem>
               ))}
             </TextField>
-            <IconButton
-              aria-label={`Remove address ${index + 1}`}
+            <IconAction
+              label={`Remove address ${index + 1}`}
               onClick={() =>
                 setAddresses((rows) => rows.filter((_, i) => i !== index))
               }
@@ -312,7 +312,7 @@ export default function SIPTrunkDialog({
               sx={{ mt: 1 }}
             >
               <DeleteIcon fontSize="small" />
-            </IconButton>
+            </IconAction>
           </Stack>
         ))}
         <Box>

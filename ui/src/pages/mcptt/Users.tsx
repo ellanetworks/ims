@@ -1,15 +1,11 @@
 import { useMemo, useState } from "react";
-import {
-  Button,
-  Chip,
-  IconButton,
-  Stack,
-  TextField,
-  Typography,
-} from "@mui/material";
+import { Box, Chip, Stack, TextField, Typography } from "@mui/material";
 import { Delete as DeleteIcon, Edit as EditIcon } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { reasonUnless } from "@/utils/permissions";
+import ActionButton from "@/components/ActionButton";
+import IconAction from "@/components/IconAction";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import QueryAlert from "@/components/QueryAlert";
 import { useAuth } from "@/contexts/AuthContext";
@@ -45,7 +41,7 @@ export function NameCell({ name, id }: { name: string; id: string }) {
   return (
     <Stack sx={{ minWidth: 0 }}>
       <span>{name}</span>
-      {name !== id && (
+      {name.toLowerCase() !== id.toLowerCase() && (
         <Typography variant="body2" color="text.secondary">
           {id}
         </Typography>
@@ -111,11 +107,13 @@ export function UsersTab() {
     {
       field: "impus",
       headerName: "IMS Identity",
-      flex: 1,
-      minWidth: 200,
+      flex: 2,
+      minWidth: 320,
       renderCell: ({ row }) => (
         <Stack direction="row" sx={{ alignItems: "center", gap: 1 }}>
-          <span>{row.impus[0]?.replace(/^sips?:/, "") ?? "—"}</span>
+          <Box component="span" sx={{ whiteSpace: "nowrap" }}>
+            {row.impus[0]?.replace(/^sips?:/, "") ?? "—"}
+          </Box>
           {row.impus.length > 1 && (
             <Typography variant="body2" color="text.secondary">
               +{row.impus.length - 1}
@@ -148,19 +146,15 @@ export function UsersTab() {
       },
     },
     {
-      field: "phones",
-      headerName: "Phones",
-      width: 130,
-      renderCell: ({ row }) => {
-        const n = regs.filter((r) =>
-          sameIdentity(r.mcptt_id, row.mcptt_id),
-        ).length;
-        return n > 0 ? (
-          <Chip size="small" color="success" label={`${n} registered`} />
+      field: "status",
+      headerName: "Status",
+      width: 120,
+      renderCell: ({ row }) =>
+        regs.some((r) => sameIdentity(r.mcptt_id, row.mcptt_id)) ? (
+          <Chip size="small" color="success" label="Online" />
         ) : (
-          <Chip size="small" variant="outlined" label="None" />
-        );
-      },
+          <Chip size="small" variant="outlined" label="Offline" />
+        ),
     },
     {
       field: "actions",
@@ -171,19 +165,21 @@ export function UsersTab() {
       sortable: false,
       renderCell: ({ row }) => (
         <>
-          <IconButton
+          <IconAction
+            reason={reasonUnless(editable)}
             size="small"
-            aria-label={`Edit ${userLabel(row, domain)}`}
+            label={`Edit ${userLabel(row, domain)}`}
             onClick={(e) => {
               e.stopPropagation();
               setDialog({ user: row });
             }}
           >
             <EditIcon fontSize="small" color="primary" />
-          </IconButton>
-          <IconButton
+          </IconAction>
+          <IconAction
+            reason={reasonUnless(editable)}
             size="small"
-            aria-label={`Delete ${userLabel(row, domain)}`}
+            label={`Delete ${userLabel(row, domain)}`}
             onClick={(e) => {
               e.stopPropagation();
               deletion.reset();
@@ -191,14 +187,12 @@ export function UsersTab() {
             }}
           >
             <DeleteIcon fontSize="small" color="primary" />
-          </IconButton>
+          </IconAction>
         </>
       ),
     },
   ];
-  const columns = editable
-    ? allColumns
-    : allColumns.filter((c) => c.field !== "actions");
+  const columns = allColumns;
 
   const leaving = deleting ? groupsOf(allGroups, deleting.mcptt_id) : [];
 
@@ -219,18 +213,17 @@ export function UsersTab() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Name, MCPTT ID or IMS identity"
-          sx={{ minWidth: 280 }}
+          sx={{ width: 360, maxWidth: "100%" }}
         />
-        {editable && (
-          <Button
-            variant="contained"
-            color="success"
-            onClick={() => setDialog({})}
-            disabled={users.data === undefined || groups.data === undefined}
-          >
-            Create User
-          </Button>
-        )}
+        <ActionButton
+          reason={reasonUnless(editable)}
+          variant="contained"
+          color="success"
+          onClick={() => setDialog({})}
+          disabled={users.data === undefined || groups.data === undefined}
+        >
+          Create User
+        </ActionButton>
       </Stack>
       <QueryAlert query={users} subject="users" />
       <QueryAlert query={groups} subject="groups" />

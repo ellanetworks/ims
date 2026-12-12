@@ -31,7 +31,6 @@ data class UserSettings(
 
     companion object {
         const val MCPTT_ID = "MCPTT ID"
-        const val SIGN_IN = "sign-in"
     }
 
     val signIn: Boolean

@@ -13,12 +13,17 @@ import (
 
 type fakeMCPTTState struct {
 	regs  []MCPTTRegistration
+	unreg []MCPTTUnauthorisedRegistration
 	affs  []MCPTTAffiliation
 	calls []MCPTTCall
 	err   error
 }
 
 func (f fakeMCPTTState) Registrations() ([]MCPTTRegistration, error) { return f.regs, f.err }
+
+func (f fakeMCPTTState) UnauthorisedRegistrations() ([]MCPTTUnauthorisedRegistration, error) {
+	return f.unreg, f.err
+}
 
 func (f fakeMCPTTState) Affiliations() ([]MCPTTAffiliation, error) { return f.affs, f.err }
 
@@ -46,6 +51,10 @@ func liveState() fakeMCPTTState {
 			{MCPTTID: "sip:bob@mcptt.example.com", ClientID: "b1", IMPU: "sip:bob@ims.example.com", Since: t0, Expires: t0.Add(time.Hour)},
 			{MCPTTID: "sip:alice@mcptt.example.com", ClientID: "a2", IMPU: "sip:alice@ims.example.com", Since: t0, Expires: t0.Add(time.Hour)},
 			{MCPTTID: "sip:alice@mcptt.example.com", ClientID: "a1", IMPU: "sip:alice@ims.example.com", Since: t0, Expires: t0.Add(time.Hour)},
+		},
+		unreg: []MCPTTUnauthorisedRegistration{
+			{IMPU: "sip:dave@ims.example.com", IMPUs: []string{"sip:dave@ims.example.com", "tel:+15555550104"}, Expires: t0.Add(time.Hour)},
+			{IMPU: "sip:carol@ims.example.com", Expires: t0.Add(time.Hour)},
 		},
 		affs: []MCPTTAffiliation{
 			{MCPTTID: "sip:bob@mcptt.example.com", ClientID: "b1", GroupID: "sip:fire@mcptt.example.com", Status: "affiliating"},
@@ -81,6 +90,22 @@ func TestMCPTTRegistrations(t *testing.T) {
 		Since: "2026-10-25T12:00:00.000Z", ExpiresAt: "2026-10-25T13:00:00.000Z", Contacts: []string{},
 	}
 	if page.TotalCount != 2 || len(page.Items) != 1 || !reflect.DeepEqual(page.Items[0], want) {
+		t.Errorf("page %+v", page)
+	}
+}
+
+func TestMCPTTUnauthorisedRegistrations(t *testing.T) {
+	e := newMCPTTEnv(t).withState(liveState())
+
+	var page mcpttPage[MCPTTUnauthorisedRegistrationResponse]
+
+	e.ok(http.StatusOK, "GET", "/api/v1/mcptt/unauthorised-registrations", "", &page)
+
+	want := []MCPTTUnauthorisedRegistrationResponse{
+		{IMPU: "sip:carol@ims.example.com", IMPUs: []string{}, ExpiresAt: "2026-10-25T13:00:00.000Z"},
+		{IMPU: "sip:dave@ims.example.com", IMPUs: []string{"sip:dave@ims.example.com", "tel:+15555550104"}, ExpiresAt: "2026-10-25T13:00:00.000Z"},
+	}
+	if page.TotalCount != 2 || !reflect.DeepEqual(page.Items, want) {
 		t.Errorf("page %+v", page)
 	}
 }

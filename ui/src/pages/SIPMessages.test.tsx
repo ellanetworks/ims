@@ -3,7 +3,13 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import SIPMessages from "@/pages/SIPMessages";
 import type { SIPMessage, SIPMessageDetail } from "@/queries/sipMessages";
-import { json, readOnlyAuth, renderWithClient, stubApi } from "@/test/render";
+import {
+  json,
+  readOnlyAuth,
+  renderWithClient,
+  stubApi,
+  expectAllDisabled,
+} from "@/test/render";
 
 const invite: SIPMessage = {
   id: 1,
@@ -231,10 +237,10 @@ describe("SIPMessages", () => {
     renderPage("/calls/sip-messages", readOnlyAuth as never);
 
     await screen.findByText("Telnyx");
-    expect(screen.queryByRole("button", { name: "Clear All" })).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "edit SIP message retention" }),
-    ).toBeNull();
+    expectAllDisabled(screen.getAllByRole("button", { name: "Clear All" }));
+    expectAllDisabled(
+      screen.getAllByRole("button", { name: "Edit SIP message retention" }),
+    );
     expect(
       await screen.findByRole("switch", { name: "store SIP messages" }),
     ).toBeDisabled();

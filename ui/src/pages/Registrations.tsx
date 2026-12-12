@@ -1,12 +1,5 @@
 import { useMemo, useState } from "react";
-import {
-  Box,
-  IconButton,
-  Stack,
-  TextField,
-  Tooltip,
-  Typography,
-} from "@mui/material";
+import { Box, Stack, TextField, Typography } from "@mui/material";
 import { LockReset as LockResetIcon } from "@mui/icons-material";
 import {
   DataGrid,
@@ -14,6 +7,8 @@ import {
   type GridPaginationModel,
 } from "@mui/x-data-grid";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import IconAction from "@/components/IconAction";
+import { reasonUnless } from "@/utils/permissions";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import MediaIcons from "@/components/MediaIcons";
 import DomainName from "@/components/DomainName";
@@ -77,6 +72,7 @@ function DevicesCell({ registration }: { registration: Registration }) {
 
 const columnsFor = (
   onReauthenticate: (registration: Registration) => void,
+  reason: string | undefined,
 ): GridColDef<Registration>[] => [
   {
     field: "number",
@@ -107,18 +103,17 @@ const columnsFor = (
     headerAlign: "right",
     sortable: false,
     renderCell: ({ row }) => (
-      <Tooltip title="Re-authenticate" arrow>
-        <IconButton
-          size="small"
-          aria-label={`Re-authenticate ${subscriberOf(row.impi)}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onReauthenticate(row);
-          }}
-        >
-          <LockResetIcon fontSize="small" color="primary" />
-        </IconButton>
-      </Tooltip>
+      <IconAction
+        size="small"
+        reason={reason}
+        label={`Re-authenticate ${subscriberOf(row.impi)}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onReauthenticate(row);
+        }}
+      >
+        <LockResetIcon fontSize="small" color="primary" />
+      </IconAction>
     ),
   },
 ];
@@ -161,10 +156,7 @@ export default function Registrations() {
   });
   const canReauthenticate = useAuth().can("registration:reauthenticate");
   const columns = useMemo(
-    () =>
-      canReauthenticate
-        ? columnsFor(setReauthing)
-        : columnsFor(setReauthing).filter((c) => c.field !== "actions"),
+    () => columnsFor(setReauthing, reasonUnless(canReauthenticate)),
     [canReauthenticate],
   );
 

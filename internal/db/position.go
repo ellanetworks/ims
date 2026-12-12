@@ -547,7 +547,7 @@ func createEmpty(ctx context.Context, path string) error {
 
 var localTables = []string{
 	"reg_subscriptions", "bindings", "registrations", "set_identities", "implicit_sets", "mcptt_affiliations",
-	"mcptt_affiliation_clients", "mcptt_registrations", "security_associations", "pcscf_registrations",
+	"mcptt_affiliation_clients", "mcptt_registrations", "mcptt_unauthorised_registrations", "security_associations", "pcscf_registrations",
 	"pcscf_subscriptions", "pcscf_dialogs", "ip_sm_gw_registrations", "ip_sm_gw_hss_registrations",
 }
 

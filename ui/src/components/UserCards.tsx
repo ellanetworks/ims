@@ -8,7 +8,6 @@ import {
   Checkbox,
   Chip,
   FormControlLabel,
-  IconButton,
   Stack,
   Table,
   TableBody,
@@ -26,6 +25,7 @@ import {
   Edit as EditIcon,
 } from "@mui/icons-material";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import IconAction from "@/components/IconAction";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
 import CopyButton from "@/components/CopyButton";
@@ -120,21 +120,20 @@ export function UserAccountCard({
           )}
           <Box sx={{ flex: 1 }} />
           {onEditRole && (
-            <Tooltip title={fromGroups ? "Set by the user's groups." : ""}>
-              <span>
-                <IconButton
-                  size="small"
-                  onClick={onEditRole}
-                  disabled={fromGroups}
-                  aria-label="Edit role"
-                >
-                  <EditIcon
-                    fontSize="small"
-                    color={fromGroups ? "disabled" : "primary"}
-                  />
-                </IconButton>
-              </span>
-            </Tooltip>
+            <IconAction
+              size="small"
+              onClick={onEditRole}
+              disabled={fromGroups}
+              label="Edit role"
+              tooltip={
+                fromGroups ? "Edit role: set by the user's groups" : "Edit role"
+              }
+            >
+              <EditIcon
+                fontSize="small"
+                color={fromGroups ? "disabled" : "primary"}
+              />
+            </IconAction>
           )}
         </InfoRow>
         <InfoRow label="Sign-in">
@@ -305,13 +304,13 @@ export function UserAPITokensCard({
               action={
                 <Stack direction="row" spacing={1}>
                   <CopyButton value={created} label="token" />
-                  <IconButton
-                    aria-label="Dismiss"
+                  <IconAction
+                    label="Dismiss"
                     size="small"
                     onClick={() => setCreated(null)}
                   >
                     <CloseIcon fontSize="inherit" />
-                  </IconButton>
+                  </IconAction>
                 </Stack>
               }
             >
@@ -374,13 +373,13 @@ export function UserAPITokensCard({
                           : "Never"}
                       </TableCell>
                       <TableCell align="right">
-                        <IconButton
-                          aria-label={`Delete ${token.name}`}
+                        <IconAction
+                          label={`Delete ${token.name}`}
                           size="small"
                           onClick={() => setDeleting(token)}
                         >
                           <DeleteIcon fontSize="small" color="primary" />
-                        </IconButton>
+                        </IconAction>
                       </TableCell>
                     </TableRow>
                   );

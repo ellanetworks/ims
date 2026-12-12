@@ -55,8 +55,10 @@ class AppViewModel(private val app: McpttApp) : ViewModel() {
     }
 
     fun signOut() {
-        stop()
-        viewModelScope.launch { app.signIn.signOut() }
+        viewModelScope.launch {
+            if (!app.settings.data.first().signIn) stop()
+            app.signIn.signOut()
+        }
     }
 
     fun save(s: UserSettings) = update { s.copy(clientId = it.clientId) }

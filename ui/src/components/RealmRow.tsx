@@ -1,6 +1,5 @@
-import { Chip } from "@mui/material";
+import { reasonUnless } from "@/utils/permissions";
 import DomainName from "@/components/DomainName";
-import PeerStateChip from "@/components/PeerStateChip";
 import type { SettingRow } from "@/components/SettingsTable";
 import type { DiameterRoute } from "@/queries/diameter";
 import { applicationLabels } from "@/utils/labels";
@@ -12,28 +11,14 @@ export function realmRow(
   route: DiameterRoute | undefined,
   application: DiameterRoute["application"],
   help: string,
-  onEdit: ((route: DiameterRoute) => void) | undefined,
+  onEdit: (route: DiameterRoute) => void,
+  allowed: boolean,
 ): SettingRow {
   return {
     label: `${applicationLabels[application]} Realm`,
     help: `${help} Default: the ${defaultRealmLabel(application)}.`,
     value: route && <DomainName name={route.destination_realm} />,
-    onEdit: route && onEdit ? () => onEdit(route) : undefined,
+    onEdit: route && allowed ? () => onEdit(route) : undefined,
+    editReason: route && reasonUnless(allowed),
   };
-}
-
-export function RouteStatus({ route }: { route: DiameterRoute | undefined }) {
-  if (!route) return null;
-  const state =
-    route.peers.find((p) => p.status.state === "open")?.status.state ??
-    route.peers[0]?.status.state;
-  return state ? (
-    <PeerStateChip state={state} />
-  ) : (
-    <Chip
-      label={`no ${applicationLabels[route.application]} peer`}
-      color="error"
-      size="small"
-    />
-  );
 }

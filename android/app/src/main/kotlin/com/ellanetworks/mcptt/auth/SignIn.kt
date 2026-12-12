@@ -157,8 +157,8 @@ class SignIn internal constructor(
         failure.value = problem
     }
 
-    suspend fun signOut() {
-        failure.value = null
+    suspend fun signOut(problem: Problem? = null) {
+        failure.value = problem
         tokens.updateData { Tokens() }
     }
 }

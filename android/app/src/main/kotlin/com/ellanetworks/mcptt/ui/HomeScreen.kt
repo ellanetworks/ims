@@ -166,7 +166,11 @@ fun HomeScreen(vm: AppViewModel, onSettings: () -> Unit, onDiagnostics: () -> Un
             if (group != null) {
                 if (call != null && call.state != CallInfo.State.RINGING) CallControls(vm, call)
                 val registered = status is Status.Registered
-                val (pttState, label) = pttOf(registered, call, failed?.takeIf { it.group == group })
+                val (pttState, label) = if (status is Status.SignedOut) {
+                    PttState.UNAVAILABLE to stringResource(R.string.signed_out)
+                } else {
+                    pttOf(registered, call, failed?.takeIf { it.group == group })
+                }
                 Ptt(
                     state = pttState,
                     label = label,
@@ -238,7 +242,13 @@ private fun RegistrationChip(status: Status, onClick: () -> Unit) {
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         Text(
-            stringResource(if (status is Status.Registered) R.string.status_registered else R.string.status_unregistered),
+            stringResource(
+                when (status) {
+                    is Status.Registered -> R.string.status_registered
+                    is Status.SignedOut -> R.string.signed_out
+                    else -> R.string.status_unregistered
+                },
+            ),
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
             softWrap = false,
@@ -252,7 +262,7 @@ private fun RegistrationChip(status: Status, onClick: () -> Unit) {
 private fun RegistrationBanner(status: Status, vm: AppViewModel, onSettings: () -> Unit, onDiagnostics: () -> Unit) {
     val context = LocalContext.current
     val problem = vm.signInError.collectAsStateWithLifecycle().value
-    val signedOut = status == Status.Stopped || (status is Status.Unconfigured && UserSettings.SIGN_IN in status.missing)
+    val signedOut = status == Status.Stopped || status is Status.SignedOut
     when {
         signedOut && problem != null -> Banner(
             stringResource(problem.text()),
@@ -263,7 +273,7 @@ private fun RegistrationBanner(status: Status, vm: AppViewModel, onSettings: () 
         )
 
         signedOut -> Banner(
-            stringResource(R.string.status_stopped),
+            stringResource(if (status is Status.SignedOut) R.string.status_signed_out else R.string.status_stopped),
             MaterialTheme.colorScheme.surfaceContainerHigh,
             MaterialTheme.colorScheme.onSurface,
             stringResource(R.string.sign_in),
