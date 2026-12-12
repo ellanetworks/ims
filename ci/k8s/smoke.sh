@@ -99,6 +99,7 @@ node_ip() { kubectl get node "${NODE}" -o jsonpath='{.status.addresses[?(@.type=
 create_namespace() {
   kubectl create namespace "${NS}"
   kubectl label namespace "${NS}" pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/warn=privileged
+  k create secret generic ella-ims-encryption --from-literal=key="$(head -c 32 /dev/urandom | base64)"
 }
 
 wait_ready() {

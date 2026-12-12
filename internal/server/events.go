@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	"github.com/ellanetworks/ims/internal/db"
-	"github.com/ellanetworks/ims/internal/oidc"
 )
 
 type events struct {
@@ -29,6 +28,7 @@ func (e *events) add(ev db.Events) {
 	e.pending.MCPTT = e.pending.MCPTT || ev.MCPTT || ev.Replaced
 	e.pending.Replaced = e.pending.Replaced || ev.Replaced
 	e.pending.Members = e.pending.Members || ev.Members
+	e.pending.Encryption = e.pending.Encryption || ev.Encryption
 	e.mu.Unlock()
 
 	select {
@@ -47,9 +47,15 @@ func (e *events) take() db.Events {
 	return ev
 }
 
-func (s *Server) followEvents(ctx context.Context, e *events, database *db.DB, oidcLive *oidc.Live, secrets *secrets) func() {
+func (s *Server) followEvents(ctx context.Context, e *events, database *db.DB, reloads *reloader) func() {
 	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
+	done, reloaded := make(chan struct{}), make(chan struct{})
+
+	go func() {
+		defer close(reloaded)
+
+		reloads.run(ctx)
+	}()
 
 	go func() {
 		defer close(done)
@@ -61,26 +67,23 @@ func (s *Server) followEvents(ctx context.Context, e *events, database *db.DB, o
 			case <-e.wake:
 			}
 
-			s.applyEvents(ctx, e.take(), database, oidcLive, secrets)
+			s.applyEvents(ctx, e.take(), database, reloads)
 		}
 	}()
 
 	return func() {
 		cancel()
 		<-done
+		<-reloaded
 	}
 }
 
-func (s *Server) applyEvents(ctx context.Context, ev db.Events, database *db.DB, oidcLive *oidc.Live, secrets *secrets) {
+func (s *Server) applyEvents(ctx context.Context, ev db.Events, database *db.DB, reloads *reloader) {
 	if ev.Members || ev.Replaced {
 		s.drain.changed()
 	}
 
-	if ev.Replaced {
-		if err := secrets.reload(ctx, database); err != nil {
-			s.Logger.ErrorContext(ctx, "failed to reload the secrets", slog.Any("error", err))
-		}
-	}
+	reloads.request(ev.Replaced || ev.Encryption, ev.OIDC || ev.Replaced || ev.Encryption, ev.Replaced)
 
 	if ev.Settings {
 		if err := s.settings.Reload(ctx, database.GetSettings); err != nil {
@@ -90,12 +93,6 @@ func (s *Server) applyEvents(ctx context.Context, ev db.Events, database *db.DB,
 
 	if ev.Members || ev.Replaced || ev.Settings {
 		s.peers.refresh(ctx)
-	}
-
-	if ev.OIDC {
-		if err := oidcLive.Reload(ctx, database.GetOIDC); err != nil {
-			s.Logger.ErrorContext(ctx, "failed to reload the OIDC settings", slog.Any("error", err))
-		}
 	}
 
 	if ev.MCPTT {

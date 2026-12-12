@@ -8,6 +8,8 @@ High availability (HA) lets you run an Ella IMS cluster so that the IMS keeps wo
 
 HA is designed around the [Raft Consensus Algorithm](https://raft.github.io/): at any time one node is the leader, it is the only node that commits writes, and every write replicates to a majority of voters before it is considered committed. Nodes communicate together via mTLS to share changes.
 
+Every node uses the same [encryption key](encryption_at_rest.md).
+
 ## Failure tolerance
 
 A cluster keeps accepting writes as long as a majority of its voters are alive. Deploy 3 or 5 nodes.

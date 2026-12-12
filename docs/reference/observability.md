@@ -43,7 +43,9 @@ Ella IMS exposes Prometheus metrics at `GET /api/v1/metrics`.
 | `ellaims_cluster_failure_tolerance` | Gauge | Voters that can fail without stopping writes. Leader only. |
 | `ellaims_cluster_foreign_peers` | Gauge | Nodes behind `cluster.join` that are members of another cluster. |
 | `ellaims_cluster_join_requests_total` | Counter | Join and hello requests from other nodes, by result: `admitted`, `rejected`, `unauthorized`, `rate_limited`, `unavailable`. |
-| `ellaims_ready_check` | Gauge | 1 when the readiness check passes, 0 when it fails, by [check](api/status.md#checks) (`shutdown`, `member`, `initialized`, `diameter_label`, `drain`, `database`, `leader`). |
+| `ellaims_ready_check` | Gauge | 1 when the readiness check passes, 0 when it fails, by [check](api/status.md#checks) (`shutdown`, `member`, `initialized`, `diameter_label`, `drain`, `database`, `leader`, `encryption`). |
+| `ellaims_encryption_node_locked` | Gauge | 1 when this node cannot unlock its [encryption keys](../explanation/encryption_at_rest.md#locked-nodes). |
+| `ellaims_encryption_key_available` | Gauge | 1 when this node can use its configured encryption key. Checked every minute. |
 | `go_*` | Gauge, Counter, Summary | Go runtime: goroutines, heap, garbage-collection pauses. |
 | `process_*` | Gauge, Counter | Process: memory, CPU, open file descriptors, start time. |
 | `raft_*` | Gauge, Counter, Summary | [hashicorp/raft](https://github.com/hashicorp/raft) metrics. |

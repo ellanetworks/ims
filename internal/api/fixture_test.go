@@ -7,13 +7,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ellanetworks/ims/internal/api"
 	"github.com/ellanetworks/ims/internal/db"
+	"github.com/ellanetworks/ims/internal/db/dbtest"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -51,20 +51,7 @@ func testConfig(t *testing.T, store *db.DB) api.Config {
 func openStore(t *testing.T) *db.DB {
 	t.Helper()
 
-	store, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "ims.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = store.Close() })
-
-	for v := store.Schema() + 1; v <= db.SchemaVersion(); v++ {
-		if err := store.Migrate(context.Background(), v); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	return store
+	return dbtest.Open(t)
 }
 
 func newTestAPI(t *testing.T) *testAPI {
@@ -79,7 +66,12 @@ func newTestAPI(t *testing.T) *testAPI {
 func newUninitializedAPI(t *testing.T) *testAPI {
 	t.Helper()
 
-	store := openStore(t)
+	return newUninitializedAPIOn(t, openStore(t))
+}
+
+func newUninitializedAPIOn(t *testing.T, store *db.DB) *testAPI {
+	t.Helper()
+
 	a := &testAPI{store: store, now: testNow}
 
 	cfg := testConfig(t, store)

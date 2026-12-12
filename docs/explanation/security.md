@@ -36,6 +36,10 @@ Users can also log in through the organization's identity provider. See [Single 
 
 Until Ella IMS is initialized, anyone who reaches the UI can make themselves Admin, so initialize it right after installing.
 
+## Secrets
+
+The keys that sign logins and join nodes, and the single sign-on secrets, are encrypted. See [Encryption at Rest](encryption_at_rest.md).
+
 ## HTTPS
 
 Ella IMS serves the UI and the API over plain HTTP unless it is given a certificate in `api.tls` (see the [configuration file](../reference/config_file.md)). Use HTTPS whenever the UI or the API is reachable over a network you do not control.

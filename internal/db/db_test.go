@@ -10,32 +10,16 @@ import (
 	"time"
 )
 
-func openTestDB(t *testing.T) *DB {
+func openTestDB(t testing.TB) *DB {
 	t.Helper()
 
 	d := openBaselineDB(t)
-	migrateAll(t, d)
+	newTestCluster(t, d)
 
 	return d
 }
 
-func migrateAll(t *testing.T, d *DB) {
-	t.Helper()
-
-	migrateTo(t, d, SchemaVersion())
-}
-
-func migrateTo(t *testing.T, d *DB, target int) {
-	t.Helper()
-
-	for v := d.Schema() + 1; v <= target; v++ {
-		if err := d.Migrate(context.Background(), v); err != nil {
-			t.Fatalf("Migrate %d: %v", v, err)
-		}
-	}
-}
-
-func openBaselineDB(t *testing.T) *DB {
+func openBaselineDB(t testing.TB) *DB {
 	t.Helper()
 
 	d, err := Open(context.Background(), filepath.Join(t.TempDir(), "ims.db"))

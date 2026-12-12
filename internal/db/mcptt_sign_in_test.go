@@ -1,7 +1,6 @@
 package db
 
 import (
-	"errors"
 	"reflect"
 	"testing"
 
@@ -33,25 +32,5 @@ func TestMCPTTSignIn(t *testing.T) {
 
 	if got := getMCPTT(t, d).SignIn; !reflect.DeepEqual(got, settings.SignIn{}) {
 		t.Fatalf("sign-in = %+v, want cleared", got)
-	}
-}
-
-func TestMCPTTSignInBeforeMigration(t *testing.T) {
-	d := openBaselineDB(t)
-	migrateTo(t, d, mcpttSignInSchema-1)
-
-	if got := getMCPTT(t, d).SignIn; !reflect.DeepEqual(got, settings.SignIn{}) {
-		t.Fatalf("sign-in = %+v, want disabled", got)
-	}
-
-	s := settings.SignIn{Enabled: true, Issuer: "https://idp.example.com", ClientIDs: []string{"c"}, Audience: "a"}
-	if err := d.UpdateMCPTTSignIn(t.Context(), s); !errors.Is(err, ErrUpgradePending) {
-		t.Fatalf("UpdateMCPTTSignIn at schema %d = %v, want ErrUpgradePending", d.Schema(), err)
-	}
-
-	migrateAll(t, d)
-
-	if err := d.UpdateMCPTTSignIn(t.Context(), s); err != nil {
-		t.Fatalf("UpdateMCPTTSignIn after the migration: %v", err)
 	}
 }

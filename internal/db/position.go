@@ -305,7 +305,7 @@ func (d *DB) Install(ctx context.Context, src string, at *Position) (err error) 
 		return err
 	}
 
-	d.publish(Events{Replaced: true, Settings: true, OIDC: true, MCPTT: true, Members: true})
+	d.publish(Events{Replaced: true, Settings: true, OIDC: true, MCPTT: true, Members: true, Encryption: true})
 
 	return nil
 }
@@ -573,8 +573,11 @@ func (d *DB) clearLocal(ctx context.Context) error {
 }
 
 var (
-	secretTables   = []string{"jwt_secret", "oidc_cookie_key", "cluster", "cluster_join_tokens"}
-	clusterTables  = append([]string{"cluster_members", "cluster_removed_members"}, secretTables...)
+	secretTables  = []string{"jwt_secret", "oidc_cookie_key", "cluster", "cluster_join_tokens"}
+	clusterTables = append([]string{
+		"cluster_members", "cluster_removed_members", "encryption_root_wraps", "encryption_keyring",
+		"encryption_terms",
+	}, secretTables...)
 	strippedTables = append(append([]string{}, secretTables...), runtimeTables...)
 )
 
@@ -599,7 +602,15 @@ func StripSecrets(ctx context.Context, path string) error {
 		}
 	}
 
+	if _, err := tx.ExecContext(ctx, `UPDATE encryption_terms SET upgrade = NULL`); err != nil {
+		return err
+	}
+
 	if err := tx.Commit(); err != nil {
+		return err
+	}
+
+	if _, err := conn.ExecContext(ctx, `VACUUM`); err != nil {
 		return err
 	}
 
@@ -638,6 +649,16 @@ func (d *DB) KeepClusterState(ctx context.Context, path string) (err error) {
 	defer func() { _ = tx.Rollback() }()
 
 	for _, t := range clusterTables {
+		var present int
+		if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM main.sqlite_schema WHERE type = 'table' AND name = ?)
+			* (SELECT count(*) FROM live.sqlite_schema WHERE type = 'table' AND name = ?)`, t, t).Scan(&present); err != nil {
+			return err
+		}
+
+		if present == 0 {
+			continue
+		}
+
 		if _, err := tx.ExecContext(ctx, `DELETE FROM main.`+t); err != nil {
 			return err
 		}

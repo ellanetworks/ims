@@ -14,13 +14,14 @@ import (
 const appliedRequestsWindow = 5 * time.Minute
 
 type Events struct {
-	Replaced bool
-	Settings bool
-	OIDC     bool
-	MCPTT    bool
-	Members  bool
-	Removed  []string
-	Migrated int
+	Replaced   bool
+	Settings   bool
+	OIDC       bool
+	MCPTT      bool
+	Members    bool
+	Encryption bool
+	Removed    []string
+	Migrated   int
 }
 
 func (e *Events) merge(o Events) {
@@ -29,12 +30,14 @@ func (e *Events) merge(o Events) {
 	e.OIDC = e.OIDC || o.OIDC
 	e.MCPTT = e.MCPTT || o.MCPTT
 	e.Members = e.Members || o.Members
+	e.Encryption = e.Encryption || o.Encryption
 	e.Migrated = max(e.Migrated, o.Migrated)
 	e.Removed = append(e.Removed, o.Removed...)
 }
 
 func (e Events) empty() bool {
-	return !e.Replaced && !e.Settings && !e.OIDC && !e.MCPTT && !e.Members && e.Migrated == 0 && len(e.Removed) == 0
+	return !e.Replaced && !e.Settings && !e.OIDC && !e.MCPTT && !e.Members && !e.Encryption && e.Migrated == 0 &&
+		len(e.Removed) == 0
 }
 
 type applyCtx struct {

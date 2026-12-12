@@ -90,6 +90,16 @@ function SuffrageChip({ member }: { member: ClusterMember }) {
 }
 
 function HealthChip({ member }: { member: ClusterMember }) {
+  if (member.locked) {
+    return (
+      <Tooltip
+        title="This node cannot unlock its encryption keys: it refuses logins. Its logs give the reason."
+        arrow
+      >
+        <Chip label="Locked" size="small" color="error" />
+      </Tooltip>
+    );
+  }
   if (member.healthy === undefined) {
     return (
       <Tooltip title="The leader has not reported on this node yet." arrow>

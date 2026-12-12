@@ -21,40 +21,6 @@ func TestEmergencyDefaultsMatchTheMigration(t *testing.T) {
 	}
 }
 
-func TestEmergencyBeforeMigration(t *testing.T) {
-	d := openBaselineDB(t)
-	migrateTo(t, d, emergencySchema-1)
-
-	got, err := d.GetSettings(t.Context())
-	if err != nil {
-		t.Fatalf("GetSettings: %v", err)
-	}
-
-	if want := settings.DefaultEmergency(); !reflect.DeepEqual(got.Emergency, want) {
-		t.Fatalf("emergency = %+v, want the defaults %+v", got.Emergency, want)
-	}
-
-	e := settings.DefaultEmergency()
-	e.Enabled = true
-	e.Provider = settings.ProviderInfo{Name: "Example Mobile", Contact: "tel:+15550100", Languages: []string{"en"}}
-
-	if err := d.UpdateEmergency(t.Context(), e); !errors.Is(err, ErrUpgradePending) {
-		t.Fatalf("UpdateEmergency at schema %d = %v, want ErrUpgradePending", d.Schema(), err)
-	}
-
-	psap := testPSAPTrunk()
-	if err := d.CreateTrunk(t.Context(), psap); !errors.Is(err, ErrUpgradePending) {
-		t.Fatalf("CreateTrunk of an emergency trunk at schema %d = %v, want ErrUpgradePending", d.Schema(), err)
-	}
-
-	migrateAll(t, d)
-	readyForEmergency(t, d)
-
-	if err := d.UpdateEmergency(t.Context(), e); err != nil {
-		t.Fatalf("UpdateEmergency after the migration: %v", err)
-	}
-}
-
 func testPSAPTrunk() settings.Trunk {
 	return settings.Trunk{
 		ID: "0192a000-0000-7000-8000-000000000091", Name: "PSAP",

@@ -97,7 +97,9 @@ extraInitContainers:
 | `sip.networkAttachment.mode` | `bridge` | macvlan mode. |
 | `sip.networkAttachment.routes` | `[]` | Routes through the SIP interface, e.g. `{dst: 10.46.0.0/16, gw: 10.6.0.2}` for the phones' IP pool through the core's N6 or SGi address. |
 | `cluster.secretName` | | Name of the Secret that holds the cluster secret in its `secret` key. Required with more than one replica. |
-| `config` | `logging.level: info` | [Configuration file](https://docs.ellanetworks.com/ims/reference/config_file/) content, merged over the database, API, SIP, Diameter and cluster settings that the chart sets. |
+| `config` | `logging.level: info` | [Configuration file](https://docs.ellanetworks.com/ims/reference/config_file/) content, merged over the database, API, SIP, Diameter, cluster and encryption settings that the chart sets. |
+| `encryption.secretName` | | Secret that holds the encryption key in its `key` key. Without it, the chart generates the key in the `<release>-encryption` Secret, which uninstalling the release keeps. Required with `helm template` and tools that render with it, such as Argo CD, which generate a new key on every render. Unused when `config.encryption.key` is set. |
+| `encryption.previousSecretName` | | Secret that holds the previous encryption key in its `key` key, while changing the encryption key. |
 | `image.repository` | `ghcr.io/ellanetworks/ella-ims` | Image repository. |
 | `image.tag` | chart `appVersion` | Image tag. |
 | `image.tagSuffix` | | Suffix appended to the image tag. `-ubi` selects the image based on the Red Hat Universal Base Image. |
@@ -133,7 +135,9 @@ extraInitContainers:
 | `podAnnotations` | `{}` | Extra pod annotations. |
 | `podLabels` | `{}` | Extra pod labels. |
 | `extraInitContainers` | `[]` | Init containers that run before Ella IMS, such as one that sets the SIP address. |
-| `extraVolumes` | `[]` | Extra pod volumes, for `extraInitContainers`. |
+| `extraEnv` | `[]` | Extra environment variables of the Ella IMS container. |
+| `extraVolumes` | `[]` | Extra pod volumes, for `extraInitContainers` or `extraVolumeMounts`, such as an HSM PIN Secret. |
+| `extraVolumeMounts` | `[]` | Extra volume mounts of the Ella IMS container. |
 | `nameOverride` | | Overrides the chart name. |
 | `fullnameOverride` | | Overrides the resource name prefix. |
 | `tests.image.repository` | `registry.access.redhat.com/ubi10/ubi-minimal` | Image of the `helm test` pod. |

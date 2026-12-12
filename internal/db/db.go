@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ellanetworks/ims/internal/encryption"
 	"github.com/mattn/go-sqlite3"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
@@ -24,6 +25,8 @@ var (
 	ErrLastPasswordAdmin = errors.New("the last admin with a password")
 	ErrTooManyUsers      = errors.New("too many users")
 	ErrNoPassword        = errors.New("the user has no password")
+	ErrPreRelease        = errors.New("the database was created by Ella IMS before v0.1.0, which this version " +
+		"cannot open: reinstall with a new data directory (see Upgrade)")
 )
 
 type DB struct {
@@ -46,6 +49,7 @@ type DB struct {
 	schema      atomic.Int64
 	subsMu      sync.Mutex
 	subscribers []func(Events)
+	keys        *encryption.Keys
 }
 
 const (
@@ -82,6 +86,12 @@ var migrations = []string{
 		out_trunk_id TEXT,
 		out_trunk_name TEXT,
 		node_id TEXT NOT NULL,
+		codecs TEXT,
+		service_urn TEXT,
+		cell TEXT,
+		emergency_route TEXT,
+		location_method TEXT,
+		location_uncertainty_m REAL CHECK (location_uncertainty_m > 0),
 		CHECK ((in_trunk_id IS NULL) = (in_trunk_name IS NULL)),
 		CHECK ((out_trunk_id IS NULL) = (out_trunk_name IS NULL)),
 		CHECK ((sip_status IS NULL) = (outcome IS NULL)),
@@ -95,6 +105,7 @@ var migrations = []string{
 	CREATE INDEX call_records_outcome ON call_records (outcome);
 	CREATE INDEX call_records_session ON call_records (session_id, caller_impi);
 	CREATE INDEX call_records_open ON call_records (node_id, id) WHERE ended_by IS NULL AND incomplete = 0;
+	CREATE INDEX call_records_emergency ON call_records (requested_at, id) WHERE service_urn IS NOT NULL;
 	CREATE TABLE operator (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		mcc TEXT NOT NULL,
@@ -129,9 +140,10 @@ var migrations = []string{
 	INSERT INTO policy VALUES (1, 'rx', '');
 	CREATE TABLE call_record_settings (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
-		retention_days INTEGER NOT NULL
+		retention_days INTEGER NOT NULL,
+		emergency_retention_days INTEGER NOT NULL DEFAULT 731
 	);
-	INSERT INTO call_record_settings VALUES (1, 90);
+	INSERT INTO call_record_settings VALUES (1, 90, 731);
 	CREATE TABLE sip_trunks (
 		id TEXT PRIMARY KEY,
 		name TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -139,7 +151,8 @@ var migrations = []string{
 		trusted INTEGER NOT NULL CHECK (trusted IN (0, 1)),
 		keepalive_interval_s INTEGER NOT NULL CHECK (keepalive_interval_s = 0 OR keepalive_interval_s BETWEEN 5 AND 3600),
 		enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
-		tls_required INTEGER NOT NULL CHECK (tls_required IN (0, 1))
+		tls_required INTEGER NOT NULL CHECK (tls_required IN (0, 1)),
+		emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1))
 	);
 	CREATE TABLE sip_trunk_addresses (
 		trunk_id TEXT NOT NULL REFERENCES sip_trunks (id) ON DELETE CASCADE,
@@ -274,13 +287,12 @@ var migrations = []string{
 	) WITHOUT ROWID;
 	CREATE INDEX sms_route_peers_peer ON sms_route_peers (peer_id);
 	-- The users of the API and the UI (users.go), their sessions in the UI (sessions.go), their API tokens
-	-- (api_tokens.go), and the key that signs the access tokens (jwt_secret.go). Only hashes of the secrets are stored.
+	-- (api_tokens.go), and the key that signs the access tokens (secrets.go). Only hashes of the secrets are stored.
 	-- Times are Unix nanoseconds.
 	CREATE TABLE users (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		email TEXT NOT NULL UNIQUE COLLATE NOCASE,
 		role_id INTEGER NOT NULL CHECK (role_id IN (1, 2, 3)),
-		role_pinned INTEGER NOT NULL DEFAULT 0 CHECK (role_pinned IN (0, 1)),
 		password_hash TEXT CHECK (password_hash != '')
 	);
 	CREATE TABLE user_identities (
@@ -328,7 +340,7 @@ var migrations = []string{
 		external_url TEXT NOT NULL,
 		issuer TEXT NOT NULL,
 		client_id TEXT NOT NULL,
-		client_secret TEXT NOT NULL,
+		client_secret BLOB CHECK (length(client_secret) > 0),
 		display_name TEXT NOT NULL,
 		scopes TEXT NOT NULL,
 		session_lifetime INTEGER NOT NULL CHECK (session_lifetime > 0),
@@ -338,7 +350,7 @@ var migrations = []string{
 		CHECK (enabled = 0 OR external_url != '' AND issuer != '' AND client_id != '' AND display_name != ''
 			AND scopes != '')
 	);
-	INSERT INTO oidc VALUES (1, 0, '', '', '', '', '', 'openid email profile', 86400000000000, 0, '', '');
+	INSERT INTO oidc VALUES (1, 0, '', '', '', NULL, '', 'openid email profile', 86400000000000, 0, '', '');
 	CREATE TABLE oidc_group_roles (
 		position INTEGER PRIMARY KEY CHECK (position > 0),
 		group_name TEXT NOT NULL UNIQUE CHECK (group_name != ''),
@@ -387,7 +399,8 @@ var migrations = []string{
 		label_generated INTEGER NOT NULL CHECK (label_generated IN (0, 1)),
 		api_address TEXT NOT NULL DEFAULT '',
 		scscf_addresses TEXT NOT NULL DEFAULT '',
-		mcptt_addresses TEXT NOT NULL DEFAULT ''
+		mcptt_addresses TEXT NOT NULL DEFAULT '',
+		encryption_key TEXT NOT NULL DEFAULT ''
 	);
 	CREATE UNIQUE INDEX cluster_members_address ON cluster_members (address) WHERE address != '';
 	CREATE TABLE cluster_removed_members (
@@ -402,10 +415,8 @@ var migrations = []string{
 		node_id TEXT,
 		fingerprint TEXT,
 		CHECK ((node_id IS NULL) = (fingerprint IS NULL))
-	);`,
-	`ALTER TABLE call_records ADD COLUMN codecs TEXT;`,
-	`ALTER TABLE users DROP COLUMN role_pinned;`,
-	`CREATE TABLE emergency (
+	);
+	CREATE TABLE emergency (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
 		reason TEXT NOT NULL CHECK (reason != ''),
@@ -433,7 +444,6 @@ var migrations = []string{
 	CREATE INDEX emergency_numbers_urn ON emergency_numbers (urn);
 	INSERT INTO emergency_numbers VALUES ('112', 'urn:service:sos', 'accept', 1),
 		('911', 'urn:service:sos', 'accept', 2);
-	ALTER TABLE sip_trunks ADD COLUMN emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1));
 	CREATE TABLE emergency_routes (
 		id TEXT PRIMARY KEY,
 		name TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (name != ''),
@@ -477,20 +487,13 @@ var migrations = []string{
 		updated_at INTEGER NOT NULL,
 		UNIQUE (mcc, mnc, cell_identity)
 	);
-	ALTER TABLE call_record_settings ADD COLUMN emergency_retention_days INTEGER NOT NULL DEFAULT 731;
-	ALTER TABLE call_records ADD COLUMN service_urn TEXT;
-	ALTER TABLE call_records ADD COLUMN cell TEXT;
-	ALTER TABLE call_records ADD COLUMN emergency_route TEXT;
-	ALTER TABLE call_records ADD COLUMN location_method TEXT;
-	ALTER TABLE call_records ADD COLUMN location_uncertainty_m REAL CHECK (location_uncertainty_m > 0);
-	CREATE INDEX call_records_emergency ON call_records (requested_at, id) WHERE service_urn IS NOT NULL;`,
-	`CREATE TABLE sip_message_settings (
+	CREATE TABLE sip_message_settings (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
 		retention_days INTEGER NOT NULL CHECK (retention_days BETWEEN 1 AND 365)
 	);
-	INSERT INTO sip_message_settings VALUES (1, 1, 1);`,
-	`CREATE TABLE mcptt_sign_in (
+	INSERT INTO sip_message_settings VALUES (1, 1, 1);
+	CREATE TABLE mcptt_sign_in (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
 		issuer TEXT NOT NULL,
@@ -498,7 +501,24 @@ var migrations = []string{
 		audience TEXT NOT NULL,
 		ca_certificate TEXT NOT NULL
 	);
-	INSERT INTO mcptt_sign_in VALUES (1, 0, '', '[]', '', '');`,
+	INSERT INTO mcptt_sign_in VALUES (1, 0, '', '[]', '', '');
+	CREATE TABLE encryption_root_wraps (
+		fingerprint TEXT PRIMARY KEY CHECK (fingerprint != ''),
+		key_type TEXT NOT NULL CHECK (key_type != ''),
+		mechanism TEXT NOT NULL CHECK (mechanism != ''),
+		wrapped_root BLOB NOT NULL CHECK (length(wrapped_root) > 0)
+	) WITHOUT ROWID;
+	CREATE TABLE encryption_keyring (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		keyring_id BLOB NOT NULL CHECK (length(keyring_id) = 16),
+		active_term INTEGER NOT NULL CHECK (active_term BETWEEN 1 AND 4294967295),
+		sealed BLOB NOT NULL CHECK (length(sealed) > 0)
+	);
+	CREATE TABLE encryption_terms (
+		term INTEGER PRIMARY KEY CHECK (term BETWEEN 1 AND 4294967295),
+		upgrade BLOB CHECK (upgrade IS NULL OR length(upgrade) > 0),
+		created_at INTEGER NOT NULL
+	);`,
 }
 
 var localMigrations = []string{
@@ -544,10 +564,9 @@ var localMigrations = []string{
 		expires_at INTEGER NOT NULL,
 		event TEXT NOT NULL CHECK (event IN ('registered', 'refreshed')),
 		impu TEXT NOT NULL,
-		registered_at INTEGER NOT NULL
+		registered_at INTEGER NOT NULL,
+		emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1))
 	);
-	CREATE UNIQUE INDEX bindings_flow ON bindings (registration_id, instance_id, reg_id) WHERE reg_id IS NOT NULL;
-	CREATE UNIQUE INDEX bindings_uri ON bindings (registration_id, uri) WHERE reg_id IS NULL;
 	CREATE INDEX bindings_expires_at ON bindings (expires_at);
 	CREATE INDEX bindings_registration ON bindings (registration_id);
 	CREATE TABLE reg_subscriptions (
@@ -585,7 +604,10 @@ var localMigrations = []string{
 		cseq INTEGER NOT NULL,
 		icid TEXT NOT NULL,
 		orig_ioi TEXT NOT NULL,
-		charging_function_addresses TEXT NOT NULL
+		charging_function_addresses TEXT NOT NULL,
+		answer_mode TEXT NOT NULL DEFAULT '',
+		settings_etag TEXT NOT NULL DEFAULT '',
+		settings_expires_at INTEGER NOT NULL DEFAULT 0
 	);
 	CREATE TABLE mcptt_affiliation_clients (
 		user_key TEXT NOT NULL,
@@ -625,7 +647,8 @@ var localMigrations = []string{
 		spi_us INTEGER NOT NULL,
 		alg TEXT NOT NULL,
 		ealg TEXT NOT NULL,
-		expires_at INTEGER NOT NULL
+		expires_at INTEGER NOT NULL,
+		emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1))
 	);
 	CREATE INDEX security_associations_impi ON security_associations (impi);
 	CREATE TABLE pcscf_registrations (
@@ -647,11 +670,9 @@ var localMigrations = []string{
 		policy_endpoint TEXT,
 		policy_session_id TEXT,
 		policy_ref TEXT,
-		signalling_lost INTEGER NOT NULL CHECK (signalling_lost IN (0, 1))
+		signalling_lost INTEGER NOT NULL CHECK (signalling_lost IN (0, 1)),
+		emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1))
 	);
-	CREATE UNIQUE INDEX pcscf_registrations_flow ON pcscf_registrations (impi, ue_address, instance_id, reg_id)
-		WHERE reg_id IS NOT NULL;
-	CREATE UNIQUE INDEX pcscf_registrations_ue ON pcscf_registrations (impi, ue_address) WHERE reg_id IS NULL;
 	CREATE TABLE pcscf_subscriptions (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		impi TEXT NOT NULL UNIQUE,
@@ -680,8 +701,13 @@ var localMigrations = []string{
 		number TEXT NOT NULL CHECK (number != ''),
 		hss_host TEXT NOT NULL,
 		hss_realm TEXT NOT NULL
-	);`,
-	`CREATE TABLE pcscf_dialogs (
+	);
+	CREATE UNIQUE INDEX pcscf_registrations_flow ON pcscf_registrations (impi, ue_address, emergency, instance_id, reg_id)
+		WHERE reg_id IS NOT NULL;
+	CREATE UNIQUE INDEX pcscf_registrations_ue ON pcscf_registrations (impi, ue_address, emergency) WHERE reg_id IS NULL;
+	CREATE UNIQUE INDEX bindings_flow ON bindings (registration_id, emergency, instance_id, reg_id) WHERE reg_id IS NOT NULL;
+	CREATE UNIQUE INDEX bindings_uri ON bindings (registration_id, emergency, uri) WHERE reg_id IS NULL;
+	CREATE TABLE pcscf_dialogs (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		impi TEXT NOT NULL,
 		flow_token TEXT NOT NULL,
@@ -695,22 +721,7 @@ var localMigrations = []string{
 		expires_at INTEGER NOT NULL,
 		UNIQUE (call_id, ue_tag, remote_tag)
 	);
-	CREATE INDEX pcscf_dialogs_flow_token ON pcscf_dialogs (flow_token);`,
-	`ALTER TABLE pcscf_registrations ADD COLUMN emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1));
-	DROP INDEX pcscf_registrations_flow;
-	DROP INDEX pcscf_registrations_ue;
-	CREATE UNIQUE INDEX pcscf_registrations_flow ON pcscf_registrations (impi, ue_address, emergency, instance_id, reg_id)
-		WHERE reg_id IS NOT NULL;
-	CREATE UNIQUE INDEX pcscf_registrations_ue ON pcscf_registrations (impi, ue_address, emergency) WHERE reg_id IS NULL;
-	ALTER TABLE security_associations ADD COLUMN emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1));
-	ALTER TABLE bindings ADD COLUMN emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0, 1));
-	DROP INDEX bindings_flow;
-	DROP INDEX bindings_uri;
-	CREATE UNIQUE INDEX bindings_flow ON bindings (registration_id, emergency, instance_id, reg_id) WHERE reg_id IS NOT NULL;
-	CREATE UNIQUE INDEX bindings_uri ON bindings (registration_id, emergency, uri) WHERE reg_id IS NULL;`,
-	`ALTER TABLE mcptt_registrations ADD COLUMN answer_mode TEXT NOT NULL DEFAULT '';
-	ALTER TABLE mcptt_registrations ADD COLUMN settings_etag TEXT NOT NULL DEFAULT '';
-	ALTER TABLE mcptt_registrations ADD COLUMN settings_expires_at INTEGER NOT NULL DEFAULT 0;
+	CREATE INDEX pcscf_dialogs_flow_token ON pcscf_dialogs (flow_token);
 	CREATE TABLE mcptt_unauthorised_registrations (
 		impu_key TEXT PRIMARY KEY,
 		impu TEXT NOT NULL,
@@ -949,6 +960,18 @@ func (d *DB) migrate(ctx context.Context) error {
 	var version int
 	if err := d.writer.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return fmt.Errorf("read schema version: %w", err)
+	}
+
+	if version > 0 {
+		var current int
+		if err := d.writer.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type = 'table'
+			AND name = 'encryption_keyring'`).Scan(&current); err != nil {
+			return fmt.Errorf("read schema: %w", err)
+		}
+
+		if current == 0 {
+			return ErrPreRelease
+		}
 	}
 
 	if version > len(migrations) {

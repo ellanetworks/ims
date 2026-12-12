@@ -37,20 +37,21 @@ const maxASTimeout = 32 * time.Second
 type Config struct {
 	warnings []string
 
-	Logging   Logging   `yaml:"logging"`
-	DB        DB        `yaml:"db"`
-	API       API       `yaml:"api"`
-	SIP       SIP       `yaml:"sip"`
-	PCSCF     PCSCF     `yaml:"pcscf"`
-	ICSCF     ICSCF     `yaml:"icscf"`
-	ECSCF     ECSCF     `yaml:"ecscf"`
-	SCSCF     SCSCF     `yaml:"scscf"`
-	Diameter  Diameter  `yaml:"diameter"`
-	N5        *N5       `yaml:"n5"`
-	MCPTT     *MCPTT    `yaml:"mcptt"`
-	IBCF      *IBCF     `yaml:"ibcf"`
-	Cluster   *Cluster  `yaml:"cluster"`
-	Telemetry Telemetry `yaml:"telemetry"`
+	Logging    Logging    `yaml:"logging"`
+	DB         DB         `yaml:"db"`
+	API        API        `yaml:"api"`
+	SIP        SIP        `yaml:"sip"`
+	PCSCF      PCSCF      `yaml:"pcscf"`
+	ICSCF      ICSCF      `yaml:"icscf"`
+	ECSCF      ECSCF      `yaml:"ecscf"`
+	SCSCF      SCSCF      `yaml:"scscf"`
+	Diameter   Diameter   `yaml:"diameter"`
+	N5         *N5        `yaml:"n5"`
+	MCPTT      *MCPTT     `yaml:"mcptt"`
+	IBCF       *IBCF      `yaml:"ibcf"`
+	Cluster    *Cluster   `yaml:"cluster"`
+	Encryption Encryption `yaml:"encryption"`
+	Telemetry  Telemetry  `yaml:"telemetry"`
 }
 
 type Telemetry struct {
@@ -235,6 +236,8 @@ func Load(path string) (Config, error) {
 		cfg.IBCF.applyDefaults()
 	}
 
+	cfg.Encryption.applyDefaults(cfg.DB.Path)
+
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
@@ -300,11 +303,17 @@ func (c Config) validate() error {
 		}
 	}
 
-	if c.N5 == nil {
-		return nil
+	if c.N5 != nil {
+		if err := c.validateN5(*c.N5); err != nil {
+			return err
+		}
 	}
 
-	return c.validateN5(*c.N5)
+	if err := c.Encryption.validate(); err != nil {
+		return err
+	}
+
+	return c.validatePrivateFiles()
 }
 
 func (c Config) validateN5(n N5) error {

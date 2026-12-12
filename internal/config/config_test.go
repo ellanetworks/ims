@@ -35,6 +35,17 @@ const (
 `
 )
 
+func withN5Key(t *testing.T, content string) (string, string) {
+	t.Helper()
+
+	key := filepath.Join(t.TempDir(), "ims.key")
+	if err := os.WriteFile(key, []byte("pem"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return strings.ReplaceAll(content, "/etc/ims/tls/ims.key", key), key
+}
+
 func writeConfig(t *testing.T, content string) string {
 	t.Helper()
 
@@ -47,13 +58,15 @@ func writeConfig(t *testing.T, content string) string {
 }
 
 func TestLoad(t *testing.T) {
+	tls, key := withN5Key(t, n5TLS)
+
 	cfg, err := Load(writeConfig(t, "logging:\n  level: DEBUG\n"+
 		validDB+"api:\n  address: 127.0.0.1\n  port: 8080\n"+
 		"sip:\n  addresses: [10.0.0.5, \"2001:db8::5\"]\n  trusted_networks: [10.0.1.0/24]\n"+
 		"pcscf:\n  port: 5062\n  ipsec:\n    server_port: 5163\n    client_ports: [5164, 5165]\n"+
 		"icscf:\n  port: 5072\n"+
 		"scscf:\n  port: 5082\n  as_timeout: 2s\n"+
-		"diameter:\n  address: 10.0.0.5\n  port: 3869\n"+n5TLS))
+		"diameter:\n  address: 10.0.0.5\n  port: 3869\n"+tls))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -73,8 +86,9 @@ func TestLoad(t *testing.T) {
 		Diameter: Diameter{Address: netip.MustParseAddr("10.0.0.5"), Port: 3869},
 		N5: &N5{
 			Notify: N5Notify{Address: netip.MustParseAddr("10.0.0.5"), Port: 7778},
-			TLS:    &TLS{CA: "/etc/ims/tls/ca.crt", Cert: "/etc/ims/tls/ims.crt", Key: "/etc/ims/tls/ims.key"},
+			TLS:    &TLS{CA: "/etc/ims/tls/ca.crt", Cert: "/etc/ims/tls/ims.crt", Key: key},
 		},
+		Encryption: Encryption{Key: EncryptionKey{Type: KeyTypeFile, File: FileKey{Path: "encryption.key"}}},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("Load = %+v, want %+v", cfg, want)
@@ -118,7 +132,9 @@ func TestN5NotifyURI(t *testing.T) {
 		{"IPv6", strings.Replace(n5, "address: 10.0.0.5", `address: "2001:db8::5"`, 1), "http://[2001:db8::5]:7778"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg, err := Load(writeConfig(t, validDB+validAPI+validSIP+validDiameter+tt.content))
+			content, _ := withN5Key(t, tt.content)
+
+			cfg, err := Load(writeConfig(t, validDB+validAPI+validSIP+validDiameter+content))
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}

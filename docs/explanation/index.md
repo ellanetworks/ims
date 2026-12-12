@@ -10,3 +10,4 @@ These explanations provide context on how Ella IMS works.
 - [SIP Trunks](sip_trunks.md)
 - [Emergency Calls](emergency_calls.md)
 - [High Availability](high_availability.md)
+- [Encryption at Rest](encryption_at_rest.md)

@@ -137,6 +137,11 @@ func (a *auth) allowAccount(ctx context.Context, w http.ResponseWriter, failures
 }
 
 func (a *auth) logIn(w http.ResponseWriter, r *http.Request, u db.User) (string, bool) {
+	if !a.signing() {
+		writeError(r.Context(), w, http.StatusServiceUnavailable, "The encryption keys are locked", errKeysLocked, a.cfg.Logger)
+		return "", false
+	}
+
 	sessionID, err := a.startSession(w, r, u)
 	if err != nil {
 		writeError(r.Context(), w, http.StatusInternalServerError, "Failed to start a session", err, a.cfg.Logger)
@@ -159,6 +164,11 @@ func Refresh(a *auth) http.Handler {
 		unauthorized := func(message string, err error) {
 			a.clearSessionCookie(w)
 			writeError(r.Context(), w, http.StatusUnauthorized, message, err, cfg.Logger)
+		}
+
+		if !a.signing() {
+			writeError(r.Context(), w, http.StatusServiceUnavailable, "The encryption keys are locked", errKeysLocked, cfg.Logger)
+			return
 		}
 
 		hash := a.sessionHash(r)

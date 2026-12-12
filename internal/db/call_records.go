@@ -86,27 +86,12 @@ type CallRecordFilter struct {
 	Emergency  bool
 }
 
-const (
-	callRecordBatch = 1000
+const callRecordBatch = 1000
 
-	codecsSchema = 2
-)
-
-func callRecordColumns(schema int) string {
-	codecs := "NULL"
-	if schema >= codecsSchema {
-		codecs = "codecs"
-	}
-
-	emergency := "NULL, NULL, NULL, NULL, NULL"
-	if schema >= emergencySchema {
-		emergency = "service_urn, cell, emergency_route, location_method, location_uncertainty_m"
-	}
-
-	return `id, icid, session_id, calling_party, caller_impi, requested_party, called_party, callee_impi,
+const callRecordColumns = `id, icid, session_id, calling_party, caller_impi, requested_party, called_party, callee_impi,
 		requested_at, delivery_start_at, delivery_end_at, sip_status, outcome, ended_by, alerted, media, incomplete, in_trunk_id,
-		in_trunk_name, out_trunk_id, out_trunk_name, node_id, ` + codecs + ", " + emergency
-}
+		in_trunk_name, out_trunk_id, out_trunk_name, node_id, codecs, service_urn, cell, emergency_route, location_method,
+		location_uncertainty_m`
 
 type saveCallRecordsCmd struct {
 	Records []CallRecord
@@ -166,7 +151,7 @@ func applySaveCallRecords(a *applyCtx, p saveCallRecordsCmd) ([]savedCallRecord,
 	for i := range p.Records {
 		r := &p.Records[i]
 
-		switch err := saveCallRecord(a.ctx, a.tx, r, a.schema); {
+		switch err := saveCallRecord(a.ctx, a.tx, r); {
 		case err == nil:
 			saved[i].ID = r.ID
 		case isRecordError(err):
@@ -199,7 +184,7 @@ func isRecordError(err error) bool {
 		errors.As(err, &e) && e.Code == sqlite3.ErrConstraint
 }
 
-func saveCallRecord(ctx context.Context, tx *sql.Tx, r *CallRecord, schema int) error {
+func saveCallRecord(ctx context.Context, tx *sql.Tx, r *CallRecord) error {
 	calling, err := jsonList(r.CallingParty)
 	if err != nil {
 		return err
@@ -217,19 +202,15 @@ func saveCallRecord(ctx context.Context, tx *sql.Tx, r *CallRecord, schema int) 
 		nullableString(r.InTrunkName), nullableString(r.OutTrunk), nullableString(r.OutTrunkName),
 	}
 
-	set, insert := "", ""
-
-	if schema >= codecsSchema {
-		codecs, err := jsonList(r.Codecs)
-		if err != nil {
-			return err
-		}
-
-		mutable = append(mutable, codecs)
-		set, insert = ", codecs = ?", ", codecs"
+	codecs, err := jsonList(r.Codecs)
+	if err != nil {
+		return err
 	}
 
-	if e := r.Emergency; e != nil && schema >= emergencySchema {
+	mutable = append(mutable, codecs)
+	set, insert := ", codecs = ?", ", codecs"
+
+	if e := r.Emergency; e != nil {
 		mutable = append(mutable, e.ServiceURN, nullableString(e.Cell), nullableString(e.Route),
 			nullableString(e.LocationMethod), nullableFloat(e.LocationUncertainty))
 		set += ", service_urn = ?, cell = ?, emergency_route = ?, location_method = ?, location_uncertainty_m = ?"
@@ -273,7 +254,7 @@ func (d *DB) GetCallRecord(ctx context.Context, id int64) (_ CallRecord, err err
 	ctx, done := d.observe(ctx, "GetCallRecord", poolRead)
 	defer done(&err)
 
-	r, err := scanCallRecord(d.reader().QueryRowContext(ctx, `SELECT `+callRecordColumns(d.Schema())+` FROM call_records WHERE id = ?`,
+	r, err := scanCallRecord(d.reader().QueryRowContext(ctx, `SELECT `+callRecordColumns+` FROM call_records WHERE id = ?`,
 		id))
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
@@ -291,7 +272,7 @@ func (d *DB) ListCallRecords(ctx context.Context, f CallRecordFilter, page, perP
 	defer done(&err)
 
 	where, args := f.where()
-	columns := callRecordColumns(d.Schema())
+	columns := callRecordColumns
 
 	tx, err := d.reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -387,11 +368,8 @@ func applyPruneCallRecords(a *applyCtx, p pruneCallRecords) (int64, error) {
 		return n, nil
 	}
 
-	expired, args, capped := `requested_at < ?`, []any{p.Before}, `1`
-	if a.schema >= emergencySchema {
-		args = []any{p.Before, p.EmergencyBefore}
-		expired, capped = `(service_urn IS NULL AND requested_at < ?) OR (service_urn IS NOT NULL AND requested_at < ?)`, `service_urn IS NULL`
-	}
+	args := []any{p.Before, p.EmergencyBefore}
+	expired, capped := `(service_urn IS NULL AND requested_at < ?) OR (service_urn IS NOT NULL AND requested_at < ?)`, `service_urn IS NULL`
 
 	for {
 		n, err := deleteOldest(expired, callRecordBatch, args...)
