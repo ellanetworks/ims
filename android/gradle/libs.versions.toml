@@ -12,7 +12,7 @@ kotlinxSerializationJson = "1.13.0"
 lifecycle = "2.11.0"
 navigation = "2.10.2"
 robolectric = "4.18.1"
-roborazzi = "1.80.0"
+roborazzi = "1.81.0"
 spotless = "8.12.0"
 # Of Spotless's ktlint, not the build's classpath: ktlint and the Compose rules (mrmans0n/compose-rules).
 ktlint = "1.8.0"
