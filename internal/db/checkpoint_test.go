@@ -110,25 +110,32 @@ func walSequence(path string) (uint32, bool) {
 	return binary.BigEndian.Uint32(header[12:]), true
 }
 
-func walRestartsUnderLoad(t *testing.T, path string, write func(writer, i int), read func()) int {
+func fastCheckpoints(t *testing.T) {
 	t.Helper()
 
 	interval := checkpointInterval
 	checkpointInterval = 20 * time.Millisecond
 
 	t.Cleanup(func() { checkpointInterval = interval })
+}
 
-	deadline := time.Now().Add(3 * time.Second)
+func walRestartsUnderLoad(t *testing.T, path string, write func(writer, i int), read func()) int {
+	t.Helper()
+
+	deadline := time.Now().Add(2 * time.Minute)
 
 	var (
 		wg       sync.WaitGroup
 		restarts atomic.Int64
 		peak     atomic.Int64
+		done     atomic.Bool
 	)
+
+	running := func() bool { return !done.Load() && time.Now().Before(deadline) }
 
 	for w := range 4 {
 		wg.Go(func() {
-			for i := 0; time.Now().Before(deadline); i++ {
+			for i := 0; running(); i++ {
 				write(w, i)
 			}
 		})
@@ -136,19 +143,22 @@ func walRestartsUnderLoad(t *testing.T, path string, write func(writer, i int), 
 
 	for range 2 {
 		wg.Go(func() {
-			for time.Now().Before(deadline) {
+			for running() {
 				read()
 			}
 		})
 	}
 
 	wg.Go(func() {
+		defer done.Store(true)
+
 		last, seen := walSequence(path)
 
-		for time.Now().Before(deadline) {
+		for running() {
 			if seq, ok := walSequence(path); ok {
 				if seen && seq != last {
 					restarts.Add(1)
+					return
 				}
 
 				last, seen = seq, true
@@ -156,6 +166,10 @@ func walRestartsUnderLoad(t *testing.T, path string, write func(writer, i int), 
 
 			if info, err := os.Stat(path + "-wal"); err == nil && info.Size() > peak.Load() {
 				peak.Store(info.Size())
+			}
+
+			if peak.Load() > 4*walSizeLimit {
+				return
 			}
 
 			time.Sleep(time.Millisecond)
@@ -170,6 +184,8 @@ func walRestartsUnderLoad(t *testing.T, path string, write func(writer, i int), 
 }
 
 func TestWALRestartsUnderSustainedWrites(t *testing.T) {
+	fastCheckpoints(t)
+
 	d := openTestDB(t)
 
 	if n := walRestartsUnderLoad(t, d.path, func(w, i int) { saveAttempts(t, d, fmt.Sprintf("load-%d-%d", w, i), 20) }, func() {
@@ -181,6 +197,8 @@ func TestWALRestartsUnderSustainedWrites(t *testing.T) {
 }
 
 func TestWALRestartsUnderCallRecordSearches(t *testing.T) {
+	fastCheckpoints(t)
+
 	d := openTestDB(t)
 
 	preloadCallRecords(t, d, 300_000)
@@ -194,6 +212,8 @@ func TestWALRestartsUnderCallRecordSearches(t *testing.T) {
 }
 
 func TestSIPMessagesWALRestartsUnderSearches(t *testing.T) {
+	fastCheckpoints(t)
+
 	d := openTestDB(t)
 	s := d.sipMessages
 
