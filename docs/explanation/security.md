@@ -43,3 +43,12 @@ The key that signs logins, the key that joins nodes, and the single sign-on secr
 ## HTTPS
 
 Ella IMS serves the UI and the API over plain HTTP unless it is given a certificate in `api.tls` (see the [configuration file](../reference/config_file.md)). Use HTTPS whenever the UI or the API is reachable over a network you do not control.
+
+## Post-Quantum
+
+Ella IMS supports post-quantum key exchanges:
+
+- **API and UI**: TLS 1.3 uses the hybrid X25519MLKEM768 key exchange when the client supports it.
+- **SIP trunks**: TLS 1.3 uses the hybrid X25519MLKEM768 key exchange when the carrier supports it.
+- **N5**: TLS 1.3 uses the hybrid X25519MLKEM768 key exchange when the PCF supports it.
+- **High availability**: inter-node TLS always uses the hybrid X25519MLKEM768 key exchange.
