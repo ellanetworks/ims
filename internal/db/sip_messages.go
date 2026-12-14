@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -94,10 +95,11 @@ var sipMessageMigrations = []string{
 var errSIPMessagesClosed = errors.New("the SIP message store is closed")
 
 type sipMessageStore struct {
-	path   string
-	mu     sync.RWMutex
-	writer *sql.DB
-	reader *sql.DB
+	path        string
+	mu          sync.RWMutex
+	writer      *sql.DB
+	reader      *sql.DB
+	checkpoints *checkpointer
 }
 
 func openSIPMessages(ctx context.Context, dir string) (*sipMessageStore, error) {
@@ -167,7 +169,15 @@ func (s *sipMessageStore) open(ctx context.Context) error {
 		return fmt.Errorf("open the SIP message database: %w", err)
 	}
 
-	s.writer, s.reader = writer, reader
+	checkpoints, err := startCheckpointer(ctx, s.path, writer)
+	if err != nil {
+		_ = writer.Close()
+		_ = reader.Close()
+
+		return fmt.Errorf("open the SIP message database: %w", err)
+	}
+
+	s.writer, s.reader, s.checkpoints = writer, reader, checkpoints
 
 	return nil
 }
@@ -196,8 +206,8 @@ func (s *sipMessageStore) close() error {
 		return nil
 	}
 
-	err := errors.Join(s.reader.Close(), s.writer.Close())
-	s.writer, s.reader = nil, nil
+	err := errors.Join(s.checkpoints.stop(), s.reader.Close(), s.writer.Close())
+	s.writer, s.reader, s.checkpoints = nil, nil, nil
 
 	return err
 }
@@ -307,6 +317,15 @@ func (d *DB) ListSIPMessages(ctx context.Context, f SIPMessageFilter, page, perP
 		return nil, 0, err
 	}
 
+	if f.scanned() {
+		msgs, total, err := s.scan(ctx, f, page, perPage)
+		if err != nil {
+			return nil, 0, fmt.Errorf("list SIP messages: %w", err)
+		}
+
+		return msgs, total, nil
+	}
+
 	where, args := f.where()
 
 	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -321,10 +340,31 @@ func (d *DB) ListSIPMessages(ctx context.Context, f SIPMessageFilter, page, perP
 		return nil, 0, fmt.Errorf("list SIP messages: %w", err)
 	}
 
-	rows, err := tx.QueryContext(ctx, `SELECT `+sipMessageColumns+` FROM sip_messages WHERE `+where+`
+	msgs, err := querySIPMessages(ctx, tx, `SELECT `+sipMessageColumns+` FROM sip_messages WHERE `+where+`
 		ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?`, append(args, perPage, (page-1)*perPage)...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list SIP messages: %w", err)
+	}
+
+	return msgs, total, nil
+}
+
+func (s *sipMessageStore) scan(ctx context.Context, f SIPMessageFilter, page, perPage int) ([]SIPMessage, int, error) {
+	ids, total, err := f.newest().page(ctx, s.reader, (page-1)*perPage, perPage, true)
+	if err != nil || len(ids) == 0 {
+		return nil, total, err
+	}
+
+	msgs, err := querySIPMessages(ctx, s.reader, `SELECT `+sipMessageColumns+` FROM sip_messages WHERE id IN (`+
+		placeholders(len(ids))+`) ORDER BY timestamp DESC, id DESC`, ids...)
+
+	return msgs, total, err
+}
+
+func querySIPMessages(ctx context.Context, q querier, query string, args ...any) ([]SIPMessage, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
 	}
 
 	defer func() { _ = rows.Close() }()
@@ -334,17 +374,13 @@ func (d *DB) ListSIPMessages(ctx context.Context, f SIPMessageFilter, page, perP
 	for rows.Next() {
 		m, err := scanSIPMessage(rows.Scan)
 		if err != nil {
-			return nil, 0, fmt.Errorf("list SIP messages: %w", err)
+			return nil, err
 		}
 
 		msgs = append(msgs, m)
 	}
 
-	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("list SIP messages: %w", err)
-	}
-
-	return msgs, total, nil
+	return msgs, rows.Err()
 }
 
 func (d *DB) GetSIPMessage(ctx context.Context, id int64) (_ SIPMessage, err error) {
@@ -690,6 +726,29 @@ func (f SIPMessageFilter) where() (string, []any) {
 	}
 
 	return strings.Join(conds, " AND "), args
+}
+
+func (f SIPMessageFilter) scanned() bool {
+	return f.CallID == "" && (f.Search != "" || f.Method != "" || f.StatusMin > 0 || f.StatusMax > 0 || f.Role != "" ||
+		f.Direction != "")
+}
+
+func (f SIPMessageFilter) newest() newestFirst {
+	where, args := f.where()
+	n := newestFirst{
+		table: "sip_messages", index: "sip_messages_timestamp", at: "timestamp", partial: "1",
+		before: math.MaxInt64, match: where, matchArgs: args,
+	}
+
+	if !f.Start.IsZero() {
+		n.after = sql.NullInt64{Int64: f.Start.UTC().UnixNano(), Valid: true}
+	}
+
+	if !f.End.IsZero() {
+		n.before = f.End.UTC().UnixNano()
+	}
+
+	return n
 }
 
 func nullString(s string) any {

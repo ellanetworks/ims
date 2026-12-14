@@ -809,6 +809,8 @@ func Open(ctx context.Context, path string, opts ...Option) (*DB, error) {
 
 const dsnParams = "_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000&_stmt_cache_size=64"
 
+const walSizeLimit = 32 << 20
+
 func dsn(path string) string {
 	return "file:" + (&url.URL{Path: path}).EscapedPath()
 }
@@ -822,7 +824,9 @@ func (d *DB) openConns(ctx context.Context) error {
 	writer.SetMaxOpenConns(1)
 	writer.SetMaxIdleConns(1)
 
-	for _, pragma := range []string{"PRAGMA wal_autocheckpoint = 0", "PRAGMA temp_store = MEMORY"} {
+	for _, pragma := range []string{
+		"PRAGMA wal_autocheckpoint = 0", "PRAGMA temp_store = MEMORY", fmt.Sprintf("PRAGMA journal_size_limit = %d", walSizeLimit),
+	} {
 		if _, err := writer.ExecContext(ctx, pragma); err != nil {
 			_ = writer.Close()
 			return fmt.Errorf("open database: %w", err)
