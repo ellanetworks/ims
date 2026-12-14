@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -271,6 +272,15 @@ func (d *DB) ListCallRecords(ctx context.Context, f CallRecordFilter, page, perP
 	ctx, done := d.observe(ctx, "ListCallRecords", poolRead)
 	defer done(&err)
 
+	if f.Search != "" || len(f.Outcomes) > 0 {
+		records, total, err := d.scanCallRecords(ctx, f, page, perPage)
+		if err != nil {
+			return nil, 0, fmt.Errorf("list call records: %w", err)
+		}
+
+		return records, total, nil
+	}
+
 	where, args := f.where()
 	columns := callRecordColumns
 
@@ -296,21 +306,75 @@ func (d *DB) ListCallRecords(ctx context.Context, f CallRecordFilter, page, perP
 	return records, total, nil
 }
 
+func (d *DB) scanCallRecords(ctx context.Context, f CallRecordFilter, page, perPage int) ([]CallRecord, int, error) {
+	total := -1
+
+	if f.Search == "" {
+		where, args := f.where()
+		if err := d.reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM call_records WHERE `+where, args...).Scan(
+			&total); err != nil {
+			return nil, 0, err
+		}
+	}
+
+	ids, seen, err := f.newest().page(ctx, d.reader(), (page-1)*perPage, perPage, total < 0)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	if total < 0 {
+		total = seen
+	}
+
+	if len(ids) == 0 {
+		return []CallRecord{}, total, nil
+	}
+
+	records, err := queryCallRecords(ctx, d.reader(), `SELECT `+callRecordColumns+` FROM call_records WHERE id IN (`+
+		placeholders(len(ids))+`) ORDER BY requested_at DESC, id DESC`, ids...)
+
+	return records, total, err
+}
+
 func (d *DB) CountCallRecords(ctx context.Context, f CallRecordFilter) (_ map[CallOutcome]int, err error) {
 	ctx, done := d.observe(ctx, "CountCallRecords", poolRead)
 	defer done(&err)
 
+	counts := map[CallOutcome]int{}
+
+	if f.Search != "" {
+		if err := f.newest().chunks(ctx, d.reader(), func(from string, args []any) (bool, error) {
+			return true, countOutcomes(ctx, d.reader(), counts, `SELECT outcome, COUNT(*) FROM `+from+
+				` AND outcome IS NOT NULL GROUP BY outcome`, args...)
+		}); err != nil {
+			return nil, fmt.Errorf("count call records: %w", err)
+		}
+
+		return counts, nil
+	}
+
 	where, args := f.where()
 
-	rows, err := d.reader().QueryContext(ctx, `SELECT outcome, COUNT(*) FROM call_records WHERE `+where+
-		` AND outcome IS NOT NULL GROUP BY outcome`, args...)
-	if err != nil {
+	from := "call_records"
+	if f.Emergency {
+		from += " INDEXED BY call_records_emergency"
+	}
+
+	if err := countOutcomes(ctx, d.reader(), counts, `SELECT outcome, COUNT(*) FROM `+from+` WHERE `+where+
+		` AND outcome IS NOT NULL GROUP BY outcome`, args...); err != nil {
 		return nil, fmt.Errorf("count call records: %w", err)
 	}
 
-	defer func() { _ = rows.Close() }()
+	return counts, nil
+}
 
-	counts := map[CallOutcome]int{}
+func countOutcomes(ctx context.Context, q querier, counts map[CallOutcome]int, query string, args ...any) error {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var (
@@ -319,17 +383,13 @@ func (d *DB) CountCallRecords(ctx context.Context, f CallRecordFilter) (_ map[Ca
 		)
 
 		if err := rows.Scan(&outcome, &n); err != nil {
-			return nil, fmt.Errorf("count call records: %w", err)
+			return err
 		}
 
-		counts[outcome] = n
+		counts[outcome] += n
 	}
 
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("count call records: %w", err)
-	}
-
-	return counts, nil
+	return rows.Err()
 }
 
 type pruneCallRecords struct {
@@ -480,8 +540,30 @@ func (f CallRecordFilter) where() (string, []any) {
 	return strings.Join(conds, " AND "), args
 }
 
-func queryCallRecords(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]CallRecord, error) {
-	rows, err := tx.QueryContext(ctx, query, args...)
+func (f CallRecordFilter) newest() newestFirst {
+	where, args := f.where()
+	n := newestFirst{
+		table: "call_records", index: "call_records_requested_at", at: "requested_at", partial: "1",
+		before: math.MaxInt64, match: where, matchArgs: args,
+	}
+
+	if f.Emergency {
+		n.index, n.partial = "call_records_emergency", "service_urn IS NOT NULL"
+	}
+
+	if !f.Start.IsZero() {
+		n.after = sql.NullInt64{Int64: f.Start.UTC().UnixNano(), Valid: true}
+	}
+
+	if !f.End.IsZero() {
+		n.before = f.End.UTC().UnixNano()
+	}
+
+	return n
+}
+
+func queryCallRecords(ctx context.Context, q querier, query string, args ...any) ([]CallRecord, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
