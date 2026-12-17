@@ -20,6 +20,7 @@ const operator: OperatorSettings = {
     international_prefix: "",
     min_national_digits: 7,
   },
+  echo: { enabled: false, number: "" },
 };
 
 const serve = (put: (body: OperatorSettings) => Response) => {
@@ -77,6 +78,7 @@ describe("Operator", () => {
       "001 / 01",
       "Domainims.mnc001.mcc001.3gppnetwork.orgAlso Accepted—",
       "Country Code1National Prefix—International Prefix—Minimum National Digits7",
+      "Off",
     ]);
   });
 
@@ -235,6 +237,7 @@ describe("Operator", () => {
         international_prefix: "00",
         min_national_digits: 7,
       },
+      echo: { enabled: false, number: "" },
     });
   });
 
@@ -282,5 +285,91 @@ describe("Operator", () => {
     expect(screen.getByRole("textbox", { name: "Country Code" })).toHaveValue(
       "33",
     );
+  });
+
+  it("turns on the echo test number", async () => {
+    const bodies = serve((body) => json(200, { result: body }));
+
+    renderWithClient(<Operator />);
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Echo Test" }));
+
+    fireEvent.click(screen.getByRole("switch", { name: "Enabled" }));
+    expect(screen.getByRole("textbox", { name: "Number" })).toHaveAttribute(
+      "aria-invalid",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
+    fill("Number", "1");
+    expect(screen.getByRole("textbox", { name: "Number" })).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
+    fill("Number", " 1234 ");
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(bodies).toEqual([
+      { ...operator, echo: { enabled: true, number: "1234" } },
+    ]);
+    expect(rows()[3]).toBe("1234");
+  });
+
+  it("keeps the echo number when turning it off", async () => {
+    const on = { ...operator, echo: { enabled: true, number: "+15550001234" } };
+    const bodies: OperatorSettings[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        stubApi({
+          "/api/v1/operator": (_url, init) => {
+            if (init?.method !== "PUT") return json(200, { result: on });
+            const body = JSON.parse(String(init.body)) as OperatorSettings;
+            bodies.push(body);
+            return json(200, { result: body });
+          },
+        }),
+      ),
+    );
+
+    renderWithClient(<Operator />);
+    expect(await screen.findByText("+15550001234")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Echo Test" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Enabled" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].echo).toEqual({ enabled: false, number: "+15550001234" });
+    expect(await screen.findByText("Off")).toBeInTheDocument();
+  });
+
+  it("keeps the echo test when updating the numbering plan", async () => {
+    const on = { ...operator, echo: { enabled: true, number: "1234" } };
+    const bodies: OperatorSettings[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        stubApi({
+          "/api/v1/operator": (_url, init) => {
+            if (init?.method !== "PUT") return json(200, { result: on });
+            const body = JSON.parse(String(init.body)) as OperatorSettings;
+            bodies.push(body);
+            return json(200, { result: body });
+          },
+        }),
+      ),
+    );
+
+    renderWithClient(<Operator />);
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Numbering" }));
+    fill("Country Code", "33");
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].echo).toEqual({ enabled: true, number: "1234" });
   });
 });

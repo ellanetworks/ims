@@ -20,6 +20,7 @@ export const operator: Operator = {
     international_prefix: "",
     min_national_digits: 7,
   },
+  echo: { enabled: false, number: "" },
 };
 
 export const identity = {
