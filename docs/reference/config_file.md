@@ -21,6 +21,7 @@ Ella IMS is configured using a YAML file. Start Ella IMS with the `--config` fla
 - `sip` (object): SIP, for every CSCF.
     - `name` (string): The network interface whose addresses the CSCFs listen on and phones reach. Either `name` or `addresses` must be set.
     - `addresses` (list of strings): The IP addresses the CSCFs listen on and phones reach. Specific addresses, not `0.0.0.0` or `::`. Either `name` or `addresses` must be set.
+    - Ports `5110` and `22000`–`22999` of these addresses are reserved for the echo number: no other port of this file may use them on these addresses.
     - `trusted_networks` (list of strings, optional): The networks, in CIDR notation, of the other nodes of the trust domain, such as Application Servers. The S-CSCF accepts requests only from them, the I-CSCF accepts their asserted identities, and Application Servers are sent requests only in them. Must not cover every address of a family. See [Security](../explanation/security.md#the-trust-domain).
 - `pcscf` (object, optional): The P-CSCF.
     - `port` (int, optional): The SIP port, UDP and TCP. Default `5060`.
@@ -56,6 +57,7 @@ Ella IMS is configured using a YAML file. Start Ella IMS with the `--config` fla
         - `min_port` (int, optional): The first port of the voice legs. Even. Default `20000`.
         - `max_port` (int, optional): The last port of the voice legs. Default `20999`.
         - `control_port` (int, optional): The port of the floor control channels, outside the voice legs' range. Default `21000`.
+        - On an address of `sip.addresses`, the ports stay outside `22000`–`22999` and differ from `5110`.
 - `ibcf` (object, optional): The IBCF, the border towards [SIP trunks](../explanation/sip_trunks.md). When absent, the IBCF doesn't run and opens no ports.
     - `port` (int, optional): The SIP port of the IBCF on each of `sip.addresses`, towards the I-CSCF and the S-CSCF. Default `5085`.
     - `external` (object): Where carriers reach Ella IMS, on SIP port `5060`, UDP and TCP, and TLS port `5061`.
@@ -67,7 +69,7 @@ Ella IMS is configured using a YAML file. Start Ella IMS with the `--config` fla
             - `key` (string): The path to the PEM private key.
     - `media` (object, optional): The UDP ports of the voice of calls over SIP trunks, on `sip.addresses` and on `ibcf.external.addresses`. Two ports per call on each.
         - `min_port` (int, optional): The first port. Even, from `1024`. Default `10000`.
-        - `max_port` (int, optional): The last port. Default `19999`.
+        - `max_port` (int, optional): The last port. Default `19999`. The range stays outside `22000`–`22999` and does not include `5110`.
 - `cluster` (object, optional): The cluster port. Required to create or join a [cluster](../explanation/high_availability.md).
     - `address` (string): The IP address to listen on. `0.0.0.0` or `::` for all addresses, with `advertise` set.
     - `port` (int, optional): The TCP port to listen on. Default `7000`.

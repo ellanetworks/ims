@@ -4064,6 +4064,24 @@ components:
           pattern: "^[0-9]{2,3}$"
         numbering:
           $ref: "#/components/schemas/Numbering"
+        echo:
+          $ref: "#/components/schemas/Echo"
+
+    Echo:
+      type: object
+      additionalProperties: false
+      description: >-
+        The echo test number. A call from a subscriber to it is answered at once, and its audio and video are sent back
+        to the caller.
+      properties:
+        enabled:
+          type: boolean
+          default: false
+        number:
+          type: string
+          pattern: '^\+?[0-9]{2,15}$|^$'
+          default: ""
+          description: 2 to 15 digits, optionally after a +. Required when enabled. Not an emergency number, nor the number of the IP-SM-GW.
 
     Numbering:
       type: object

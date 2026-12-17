@@ -255,3 +255,59 @@ func TestUpdateOperatorStoreFailure(t *testing.T) {
 		t.Fatalf("error = %q", got)
 	}
 }
+
+func TestUpdateOperatorEcho(t *testing.T) {
+	s := newFakeSettings()
+
+	code, body := serve(t, Config{Settings: s}, http.MethodPut, "/api/v1/operator",
+		strings.Replace(validOperator, `"mnc": "10"`, `"mnc": "10", "echo": {"enabled": true, "number": "+15550001234"}`, 1))
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", code, body)
+	}
+
+	want := Echo{Enabled: true, Number: "+15550001234"}
+	if got := decodeResult[Operator](t, body).Echo; got != want {
+		t.Fatalf("echo = %+v, want %+v", got, want)
+	}
+
+	if got := s.Get().Operator.Echo; got != (settings.Echo{Enabled: true, Number: "+15550001234"}) {
+		t.Fatalf("stored echo = %+v", got)
+	}
+
+	code, body = serve(t, Config{Settings: s}, http.MethodPut, "/api/v1/operator", validOperator)
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", code, body)
+	}
+
+	if got := s.Get().Operator.Echo; got != (settings.Echo{}) {
+		t.Fatalf("echo = %+v after a PUT without it, want off", got)
+	}
+}
+
+func TestUpdateOperatorEchoRejected(t *testing.T) {
+	tests := []struct {
+		name, echo string
+		code       int
+		want       string
+	}{
+		{"no number", `{"enabled": true}`, http.StatusBadRequest, "echo.number is required when echo is enabled"},
+		{"short number", `{"enabled": true, "number": "1"}`, http.StatusBadRequest, "echo.number must be 2 to 15 digits, optionally after a +"},
+		{"emergency number", `{"enabled": true, "number": "112"}`, http.StatusConflict, "echo.number 112 is an emergency number"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newFakeSettings()
+
+			code, body := serve(t, Config{Settings: s}, http.MethodPut, "/api/v1/operator",
+				strings.Replace(validOperator, `"mnc": "10"`, `"mnc": "10", "echo": `+tt.echo, 1))
+			if code != tt.code {
+				t.Fatalf("status = %d, want %d: %s", code, tt.code, body)
+			}
+
+			if got := decodeError(t, body); got != tt.want {
+				t.Fatalf("error = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

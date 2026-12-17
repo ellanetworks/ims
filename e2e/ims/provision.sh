@@ -1,7 +1,8 @@
 #!/bin/bash
 # Provisions the IMS of the e2e setup through its API: the Diameter peers of Open5GS, their realm, and its policy
 # function, the PCRF over Rx in 4G, the PCF over N5 in 5G. The operator settings are the database's defaults: MCC 001,
-# MNC 01. Each step is skipped when already done, so that a rerun completes a partial provisioning.
+# MNC 01, with the echo number 1234. Each step is skipped when already done, so that a rerun completes a partial
+# provisioning.
 #
 # An MCPTT call has two media components: the audio, and the application one of the floor control channel
 # (m=application, TS 24.380 §4.3.3.1), of Media-Type APPLICATION as its m-line (TS 29.213 Table 6.2.1, TS 29.513
@@ -38,5 +39,8 @@ case "$E2E_RAT" in
 	call PUT /policy '{"interface": "n5", "n5": {"pcf_uri": "https://pcf.5gc.mnc001.mcc001.3gppnetwork.org:7777"}}'
 	;;
 esac
+
+operator=$(curl -fsS -H "$auth" "$api/operator" | jq -c '.result | .echo = {"enabled": true, "number": "1234"}')
+call PUT /operator "$operator"
 
 echo "IMS provisioned"

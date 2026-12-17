@@ -99,7 +99,7 @@ func (p *portPool) bind(port uint16) (*net.UDPConn, *net.UDPConn, error) {
 // TS 29.162 clause 10.2.7
 // TS 29.235 clause A.7.1.2.2.4
 func (p *portPool) listen(port uint16) (*net.UDPConn, error) {
-	lc := net.ListenConfig{Control: markEF}
+	lc := net.ListenConfig{Control: MarkEF}
 
 	c, err := lc.ListenPacket(context.Background(), p.network, netip.AddrPortFrom(p.addr, port).String())
 	if err != nil {

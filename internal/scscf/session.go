@@ -47,6 +47,8 @@ type SessionConfig struct {
 
 	Numbering func() Numbering
 
+	Echo func() Echo
+
 	GroupNoAnswer time.Duration
 }
 
@@ -358,11 +360,18 @@ func (s *Sessions) routeOnward(ctx context.Context, tx *transaction.ServerTransa
 	out.Header.Del("P-Served-User")
 	withoutRegistrationToken(&out.Header)
 
+	dialled := out.URI
+
 	u, onNet, ok := s.numbering().normalise(out.URI, s.r.cfg.Home)
 	if ok {
 		s.log.DebugContext(ctx, "home-local number normalised", slog.String("dialled", out.URI.String()), slog.String("number", u.String()),
 			slog.Bool("on-net", onNet))
 		out.URI = u
+	}
+
+	if e := s.echo(); c.originating() && e.dialled(dialled, out.URI, s.numbering(), s.r.cfg.Home) {
+		s.toEcho(ctx, tx, out, c, e, first)
+		return
 	}
 
 	if localNumber(out.URI, s.r.cfg.Home) {
@@ -399,6 +408,12 @@ func (s *Sessions) routeOnward(ctx context.Context, tx *transaction.ServerTransa
 	r := out.Clone()
 	r.Header.Prepend("Route", "<"+route.String()+">")
 
+	s.forwardOnward(ctx, tx, r, to, c, first)
+}
+
+func (s *Sessions) forwardOnward(ctx context.Context, tx *transaction.ServerTransaction, r *sip.Request, to proxy.Target, c *chain,
+	first bool,
+) {
 	rr := rrOriginating
 	if !c.originating() {
 		rr = rrTerminating

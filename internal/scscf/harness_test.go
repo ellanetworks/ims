@@ -380,6 +380,7 @@ type harness struct {
 	icscf      *siptest.Socket
 	dns        *fakeDNS
 	numbering  Numbering
+	echo       Echo
 	sessions   *Sessions
 	sipProxy   *proxy.Proxy
 	scscfLayer *transaction.Layer
@@ -512,6 +513,7 @@ func (h *harness) start() {
 	h.sipProxy = proxy.New(proxy.Config{Layer: h.scscfLayer, Logger: h.cfg.Logger, Listeners: []netip.AddrPort{h.scscf}, Clock: h.sipClock})
 	h.sessions = h.reg.Sessions(SessionConfig{
 		Proxy: h.sipProxy, ICSCF: []netip.AddrPort{h.icscf.Addr()}, Numbering: func() Numbering { return h.numbering },
+		Echo: func() Echo { return h.echo },
 	})
 	h.pcscf.sessions.Store(h.sessions)
 

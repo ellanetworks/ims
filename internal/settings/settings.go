@@ -39,6 +39,7 @@ type Operator struct {
 	MNC       string
 	Domain    string
 	Numbering Numbering
+	Echo      Echo
 }
 
 type Numbering struct {
@@ -248,6 +249,10 @@ func (s Settings) Validate() error {
 		return err
 	}
 
+	if err := s.validateEcho(); err != nil {
+		return err
+	}
+
 	return s.validateEmergencyRoutes()
 }
 
@@ -277,7 +282,11 @@ func (o Operator) Validate() error {
 		}
 	}
 
-	return o.Numbering.Validate()
+	if err := o.Numbering.Validate(); err != nil {
+		return err
+	}
+
+	return o.Echo.Validate()
 }
 
 func (n Numbering) Validate() error {

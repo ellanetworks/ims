@@ -55,6 +55,7 @@ type DB struct {
 const (
 	tracerName          = "github.com/ellanetworks/ims/internal/db"
 	baselineSchema      = 1
+	echoSchema          = 2
 	readConns           = 8
 	localReadConns      = 4
 	localFile           = "node.db"
@@ -519,6 +520,8 @@ var migrations = []string{
 		upgrade BLOB CHECK (upgrade IS NULL OR length(upgrade) > 0),
 		created_at INTEGER NOT NULL
 	);`,
+	`ALTER TABLE operator ADD COLUMN echo_enabled INTEGER NOT NULL DEFAULT 0 CHECK (echo_enabled IN (0, 1));
+	ALTER TABLE operator ADD COLUMN echo_number TEXT NOT NULL DEFAULT '';`,
 }
 
 var localMigrations = []string{
