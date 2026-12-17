@@ -190,6 +190,10 @@ func keptAttr(v string, pts []uint8, f format) (string, bool) {
 			return "fmtp:" + target + " " + f.fmtp, true
 		}
 	case "extmap":
+		if _, ok := extmapID(value); !ok {
+			return "", false
+		}
+
 		return name + ":" + reverseExtmap(value), true
 	}
 
@@ -201,20 +205,31 @@ func sendable(om *sdp.Media) []uint8 {
 	var out []uint8
 
 	for _, v := range om.Attrs("extmap") {
-		id, _, _ := strings.Cut(v, " ")
-		n, dir, hasDir := strings.Cut(id, "/")
-
-		ext, err := strconv.ParseUint(n, 10, 8)
-		if err != nil || ext == 0 {
+		ext, ok := extmapID(v)
+		if !ok {
 			continue
 		}
 
-		if !hasDir || sdp.Direction(dir).Reverse().Sends() {
-			out = append(out, uint8(ext))
+		id, _, _ := strings.Cut(v, " ")
+		if _, dir, hasDir := strings.Cut(id, "/"); !hasDir || sdp.Direction(dir).Reverse().Sends() {
+			out = append(out, ext)
 		}
 	}
 
 	return out
+}
+
+// RFC 8285 section 7
+func extmapID(v string) (uint8, bool) {
+	id, _, _ := strings.Cut(v, " ")
+	n, _, _ := strings.Cut(id, "/")
+
+	ext, err := strconv.ParseUint(n, 10, 8)
+	if err != nil || ext == 0 {
+		return 0, false
+	}
+
+	return uint8(ext), true
 }
 
 func reverseExtmap(v string) string {

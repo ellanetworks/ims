@@ -430,3 +430,22 @@ func TestAnswerFailedReinviteKeepsMedia(t *testing.T) {
 		t.Fatal("the audio of the call was lost to a failed re-INVITE")
 	}
 }
+
+func TestAnswerExtendedRangeExtmap(t *testing.T) {
+	m := newTestSession(t, false)
+
+	answer, err := m.negotiate(offerOf(t,
+		"m=audio 4000 RTP/AVP 0",
+		"a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+		"a=extmap:4096 urn:example:gps-string",
+		"a=extmap:4096 urn:example:gps-binary",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body := string(answer.Bytes())
+	if strings.Contains(body, "a=extmap:4096") || !strings.Contains(body, "a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\n") {
+		t.Fatalf("want only the extmap with a valid ID in:\n%s", body)
+	}
+}

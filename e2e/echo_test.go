@@ -152,6 +152,10 @@ func TestEchoCall(t *testing.T) {
 
 // RFC 4585 section 6.3.1
 func TestEchoVideoCall(t *testing.T) {
+	if os.Getenv("E2E_RAT") != "5g" {
+		t.Skip("video: run with E2E_RAT=5g")
+	}
+
 	c, ns := dialEcho(t, testue.Config{MMTel: testue.MMTelConfig{Video: true}}, testue.CallOptions{Video: true})
 
 	s, ok := c.Stream(sdp.Video)
