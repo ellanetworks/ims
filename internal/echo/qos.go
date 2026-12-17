@@ -1,6 +1,8 @@
 package echo
 
 import (
+	"slices"
+
 	"github.com/ellanetworks/ims/sip/sdp"
 )
 
@@ -10,6 +12,7 @@ type qos struct {
 	desired   []sdp.Precondition
 }
 
+// RFC 3312 section 5.2
 func (m *session) offeredQoS(om *sdp.Media) *qos {
 	if !m.qos {
 		return nil
@@ -29,9 +32,9 @@ func (m *session) offeredQoS(om *sdp.Media) *qos {
 
 		switch {
 		case p.Kind == sdp.Current && p.Status == sdp.StatusLocal:
-			q.segmented, q.peer = true, p.Direction
+			q.segmented, q.peer = true, p.Invert().Direction
 		case p.Kind == sdp.Current && p.Status == sdp.StatusE2E:
-			q.peer = p.Direction
+			q.peer = p.Invert().Direction
 		case p.Kind == sdp.Current:
 			q.segmented = true
 		case p.Kind == sdp.Desired:
@@ -89,4 +92,33 @@ func (q *qos) lines() []string {
 // RFC 3312 section 6
 func (q *qos) met() bool {
 	return sdp.PreconditionsMet(q.preconditions())
+}
+
+// RFC 3312 section 8
+func (q *qos) failed() []sdp.Precondition {
+	pres := q.preconditions()
+
+	var current []sdp.Precondition
+
+	for _, p := range pres {
+		if p.Kind == sdp.Current {
+			current = append(current, p)
+		}
+	}
+
+	out := make([]sdp.Precondition, 0, len(pres))
+
+	for _, p := range pres {
+		if p.Kind == sdp.Confirmed {
+			continue
+		}
+
+		if p.Kind == sdp.Desired && !sdp.PreconditionsMet(append(slices.Clone(current), p)) {
+			p.Strength = sdp.StrengthFailure
+		}
+
+		out = append(out, p)
+	}
+
+	return out
 }

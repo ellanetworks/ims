@@ -17,7 +17,8 @@ type received struct {
 	expectedPrior uint32
 	countPrior    uint32
 
-	transit int64
+	epoch   time.Time
+	transit int32
 	jitter  float64
 
 	sr   uint32
@@ -28,7 +29,7 @@ type received struct {
 // RFC 3550 section A.8
 func (r *received) update(ssrc uint32, seq uint16, ts uint32, now time.Time, clockRate uint32) {
 	if !r.started {
-		*r = received{started: true, ssrc: ssrc, baseSeq: seq, maxSeq: seq}
+		*r = received{started: true, ssrc: ssrc, baseSeq: seq, maxSeq: seq, epoch: now, sr: r.sr, srAt: r.srAt}
 	} else {
 		delta := seq - r.maxSeq
 
@@ -49,8 +50,9 @@ func (r *received) update(ssrc uint32, seq uint16, ts uint32, now time.Time, clo
 		return
 	}
 
-	arrival := now.UnixNano() * int64(clockRate) / int64(time.Second)
-	transit := arrival - int64(ts)
+	elapsed := now.Sub(r.epoch)
+	arrival := uint32(elapsed/time.Second)*clockRate + uint32(uint64(elapsed%time.Second)*uint64(clockRate)/uint64(time.Second))
+	transit := int32(arrival - ts)
 
 	if r.count > 1 {
 		d := float64(transit - r.transit)
@@ -64,11 +66,8 @@ func (r *received) update(ssrc uint32, seq uint16, ts uint32, now time.Time, clo
 	r.transit = transit
 }
 
-func (r *received) lastSR(ssrc, middle uint32, now time.Time) {
-	if r.started && ssrc != r.ssrc {
-		return
-	}
-
+// RFC 3550 section 6.4.1
+func (r *received) lastSR(middle uint32, now time.Time) {
 	r.sr, r.srAt = middle, now
 }
 

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -82,7 +83,11 @@ func newFakeSettings() *settings.Live {
 	return settings.NewLive(&memStore{}, defaultSettings(), nil)
 }
 
-const validOperator = `{"mcc": "208", "mnc": "10", "numbering": {"country_code": "33", "national_prefix": "0", "international_prefix": "00"}}`
+func operatorWithEcho(echo string) string {
+	return `{"mcc": "208", "mnc": "10", "numbering": {"country_code": "33", "national_prefix": "0", "international_prefix": "00"}, "echo": ` + echo + `}`
+}
+
+var validOperator = operatorWithEcho(`{"enabled": false, "number": ""}`)
 
 func serve(t *testing.T, cfg Config, method, path, body string) (int, []byte) {
 	t.Helper()
@@ -133,8 +138,8 @@ func TestGetOperator(t *testing.T) {
 		t.Fatalf("status = %d, want 200", code)
 	}
 
-	want := Operator{MCC: "001", MNC: "01", Numbering: Numbering{CountryCode: "1", NationalPrefix: "1", InternationalPrefix: "011", MinNationalDigits: 7}}
-	if got := decodeResult[Operator](t, body); got != want {
+	want := Operator{MCC: "001", MNC: "01", Numbering: Numbering{CountryCode: "1", NationalPrefix: "1", InternationalPrefix: "011", MinNationalDigits: 7}, Echo: &Echo{}}
+	if got := decodeResult[Operator](t, body); !reflect.DeepEqual(got, want) {
 		t.Fatalf("operator = %+v, want %+v", got, want)
 	}
 }
@@ -147,12 +152,12 @@ func TestUpdateOperator(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", code, body)
 	}
 
-	want := Operator{MCC: "208", MNC: "10", Numbering: Numbering{CountryCode: "33", NationalPrefix: "0", InternationalPrefix: "00", MinNationalDigits: 7}}
-	if got := decodeResult[Operator](t, body); got != want {
+	want := Operator{MCC: "208", MNC: "10", Numbering: Numbering{CountryCode: "33", NationalPrefix: "0", InternationalPrefix: "00", MinNationalDigits: 7}, Echo: &Echo{}}
+	if got := decodeResult[Operator](t, body); !reflect.DeepEqual(got, want) {
 		t.Fatalf("response = %+v, want %+v", got, want)
 	}
 
-	if got := operatorResponse(s.Get().Operator); got != want {
+	if got := operatorResponse(s.Get().Operator); !reflect.DeepEqual(got, want) {
 		t.Fatalf("stored = %+v, want %+v", got, want)
 	}
 }
@@ -196,7 +201,7 @@ func TestUpdateOperatorDomain(t *testing.T) {
 
 func TestUpdateOperatorWithoutPrefixes(t *testing.T) {
 	code, body := serve(t, Config{Settings: newFakeSettings()}, http.MethodPut, "/api/v1/operator",
-		`{"mcc": "208", "mnc": "10", "numbering": {"country_code": "33", "national_prefix": "", "international_prefix": ""}}`)
+		`{"mcc": "208", "mnc": "10", "numbering": {"country_code": "33", "national_prefix": "", "international_prefix": ""}, "echo": {"enabled": false, "number": ""}}`)
 	if code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", code, body)
 	}
@@ -210,7 +215,8 @@ func TestUpdateOperatorRejected(t *testing.T) {
 		{"unknown field", `{"mcc": "001", "mnc": "01", "home_domain": "example.org", "numbering": {"country_code": "1"}}`, "Invalid request data"},
 		{"short mcc", strings.Replace(validOperator, `"208"`, `"20"`, 1), "mcc must be 3 digits"},
 		{"long mnc", strings.Replace(validOperator, `"10"`, `"1000"`, 1), "mnc must be 2 or 3 digits"},
-		{"no numbering", `{"mcc": "208", "mnc": "10"}`, "numbering.country_code must be 1 to 3 digits, not starting with 0"},
+		{"no numbering", `{"mcc": "208", "mnc": "10", "echo": {"enabled": false, "number": ""}}`, "numbering.country_code must be 1 to 3 digits, not starting with 0"},
+		{"no echo", `{"mcc": "208", "mnc": "10", "numbering": {"country_code": "33"}}`, "echo is required"},
 		{"long prefix", strings.Replace(validOperator, `"national_prefix": "0"`, `"national_prefix": "00000"`, 1), "numbering.national_prefix must be up to 4 digits"},
 		{
 			"min_national_digits too large",
@@ -260,13 +266,13 @@ func TestUpdateOperatorEcho(t *testing.T) {
 	s := newFakeSettings()
 
 	code, body := serve(t, Config{Settings: s}, http.MethodPut, "/api/v1/operator",
-		strings.Replace(validOperator, `"mnc": "10"`, `"mnc": "10", "echo": {"enabled": true, "number": "+15550001234"}`, 1))
+		operatorWithEcho(`{"enabled": true, "number": "+15550001234"}`))
 	if code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", code, body)
 	}
 
 	want := Echo{Enabled: true, Number: "+15550001234"}
-	if got := decodeResult[Operator](t, body).Echo; got != want {
+	if got := decodeResult[Operator](t, body).Echo; got == nil || *got != want {
 		t.Fatalf("echo = %+v, want %+v", got, want)
 	}
 
@@ -274,13 +280,19 @@ func TestUpdateOperatorEcho(t *testing.T) {
 		t.Fatalf("stored echo = %+v", got)
 	}
 
-	code, body = serve(t, Config{Settings: s}, http.MethodPut, "/api/v1/operator", validOperator)
-	if code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", code, body)
+	without := `{"mcc": "208", "mnc": "10", "numbering": {"country_code": "33", "national_prefix": "0", "international_prefix": "00"}}`
+
+	code, body = serve(t, Config{Settings: s}, http.MethodPut, "/api/v1/operator", without)
+	if code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 for a PUT without echo: %s", code, body)
 	}
 
-	if got := s.Get().Operator.Echo; got != (settings.Echo{}) {
-		t.Fatalf("echo = %+v after a PUT without it, want off", got)
+	if got := decodeError(t, body); got != "echo is required" {
+		t.Fatalf("error = %q", got)
+	}
+
+	if got := s.Get().Operator.Echo; got != (settings.Echo{Enabled: true, Number: "+15550001234"}) {
+		t.Fatalf("echo = %+v after a rejected PUT, want it kept", got)
 	}
 }
 
@@ -300,7 +312,7 @@ func TestUpdateOperatorEchoRejected(t *testing.T) {
 			s := newFakeSettings()
 
 			code, body := serve(t, Config{Settings: s}, http.MethodPut, "/api/v1/operator",
-				strings.Replace(validOperator, `"mnc": "10"`, `"mnc": "10", "echo": `+tt.echo, 1))
+				operatorWithEcho(tt.echo))
 			if code != tt.code {
 				t.Fatalf("status = %d, want %d: %s", code, tt.code, body)
 			}

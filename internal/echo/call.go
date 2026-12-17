@@ -15,7 +15,6 @@ import (
 )
 
 const (
-	// RFC 3312 section 8
 	preconditionTimeout = 30 * time.Second
 
 	idleTimeout = 20 * time.Second
@@ -130,7 +129,6 @@ func offerAddr(offer *sdp.Session) netip.Addr {
 	return netip.Addr{}
 }
 
-// RFC 3264 section 6
 func rejection(err error) int {
 	if errors.Is(err, ErrNoPorts) {
 		return 503
@@ -149,6 +147,7 @@ func (c *call) reply(code int, answer *sdp.Session) ua.Reply {
 	return rp
 }
 
+// RFC 3312 section 6
 func (c *call) answer(rp ua.Reply) {
 	c.mu.Lock()
 
@@ -165,6 +164,8 @@ func (c *call) answer(rp ua.Reply) {
 	}
 
 	c.mu.Unlock()
+
+	c.media.activate()
 
 	if err := c.in.Respond(rp); err != nil {
 		c.a.log.Warn("answer the echo call", slog.Any("error", err))
@@ -186,7 +187,12 @@ func (c *call) unmet() {
 	c.timer = nil
 	c.mu.Unlock()
 
-	_ = c.in.Reject(580)
+	rp := ua.Reply{Code: 580}
+	if body := c.media.failure(); body != nil {
+		rp.Bodies = []sip.BodyPart{ua.SDP(body)}
+	}
+
+	_ = c.in.Respond(rp)
 }
 
 // RFC 3264 section 8
@@ -243,7 +249,7 @@ func (c *call) watch() {
 		last = c.since
 	}
 
-	if !c.media.expectsMedia() {
+	if !c.media.twoWay() {
 		last = now
 		c.since = now
 	}

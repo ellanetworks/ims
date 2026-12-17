@@ -23,6 +23,8 @@ type session struct {
 	streams  []*stream
 	answered []answered
 	last     []string
+	offer    *sdp.Session
+	live     bool
 }
 
 func newSession(addr netip.Addr, pool *portPool, now func() time.Time) *session {
@@ -59,7 +61,8 @@ func (m *session) negotiate(offer *sdp.Session) (*sdp.Session, error) {
 		return nil, errNoAudio
 	}
 
-	if err := m.reconcile(accepted, ok); err != nil {
+	next, err := m.reconcile(accepted, ok)
+	if err != nil {
 		return nil, err
 	}
 
@@ -71,64 +74,121 @@ func (m *session) negotiate(offer *sdp.Session) (*sdp.Session, error) {
 			continue
 		}
 
-		body = append(body, m.mline(om, descs[i], accepted[i], i)...)
+		body = append(body, m.mline(om, descs[i], accepted[i], next[i].port)...)
 	}
 
+	version := m.version
 	if m.last == nil || !slices.Equal(m.last, body) {
 		m.version++
 	}
 
-	m.last, m.answered = body, accepted
+	answer, err := build(append(m.header(offer), body...))
+	if err != nil {
+		m.version = version
 
-	return build(append(m.header(), body...))
+		for _, s := range next {
+			if s != nil && !slices.Contains(m.streams, s) {
+				s.close()
+			}
+		}
+
+		return nil, err
+	}
+
+	for _, s := range m.streams {
+		if s != nil && !slices.Contains(next, s) {
+			s.close()
+		}
+	}
+
+	for i, s := range next {
+		if s != nil {
+			s.configure(accepted[i], m.live)
+		}
+	}
+
+	m.streams, m.last, m.answered, m.offer = next, body, accepted, offer
+
+	return answer, nil
 }
 
-func (m *session) reconcile(accepted []answered, ok []bool) error {
-	for i := len(accepted); i < len(m.streams); i++ {
-		if m.streams[i] != nil {
-			m.streams[i].close()
-		}
-	}
+func (m *session) reconcile(accepted []answered, ok []bool) ([]*stream, error) {
+	next := make([]*stream, len(accepted))
 
-	if len(m.streams) > len(accepted) {
-		m.streams = m.streams[:len(accepted)]
-	}
-
-	for len(m.streams) < len(accepted) {
-		m.streams = append(m.streams, nil)
-	}
-
-	for i, s := range m.streams {
-		if s != nil && (!ok[i] || s.kind != accepted[i].kind) {
-			s.close()
-			m.streams[i] = nil
-		}
-	}
+	var opened []*stream
 
 	for i := range accepted {
-		if !ok[i] || m.streams[i] != nil {
+		if !ok[i] {
+			continue
+		}
+
+		if i < len(m.streams) && m.streams[i] != nil && m.streams[i].kind == accepted[i].kind {
+			next[i] = m.streams[i]
 			continue
 		}
 
 		s, err := openStream(m.pool, accepted[i].kind, m.cname, m.now)
 		if err != nil {
-			return err
+			for _, o := range opened {
+				o.close()
+			}
+
+			return nil, err
 		}
 
-		m.streams[i] = s
+		opened = append(opened, s)
+		next[i] = s
 	}
+
+	return next, nil
+}
+
+// RFC 3312 section 6
+func (m *session) activate() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.live = true
 
 	for i, s := range m.streams {
 		if s != nil {
-			s.configure(accepted[i])
+			s.configure(m.answered[i], true)
+		}
+	}
+}
+
+// RFC 3312 section 8
+func (m *session) failure() []byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.offer == nil {
+		return nil
+	}
+
+	lines := m.header(m.offer)
+
+	for i, om := range m.offer.Media {
+		desc, err := om.Desc()
+		if err != nil {
+			return nil
+		}
+
+		lines = append(lines, "m="+disabled(desc).String())
+
+		if i < len(m.answered) && m.answered[i].qos != nil {
+			for _, p := range m.answered[i].qos.failed() {
+				lines = append(lines, "a="+p.Kind+":"+p.String())
+			}
 		}
 	}
 
-	return nil
-}
+	s, err := build(lines)
+	if err != nil {
+		return nil
+	}
 
-func (m *session) portOf(i int) uint16 {
-	return m.streams[i].port
+	return s.Bytes()
 }
 
 // RFC 3312 section 6
@@ -145,12 +205,12 @@ func (m *session) met() bool {
 	return true
 }
 
-func (m *session) expectsMedia() bool {
+func (m *session) twoWay() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for i, a := range m.answered {
-		if m.streams[i] != nil && a.direction.Receives() {
+		if m.streams[i] != nil && a.direction == sdp.SendRecv {
 			return true
 		}
 	}

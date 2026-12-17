@@ -55,7 +55,7 @@ func openTestStream(t *testing.T, p *phone, a answered) *stream {
 	t.Cleanup(s.close)
 
 	a.remote, a.rtcp = endpoint(p.rtp), endpoint(p.rtcp)
-	s.configure(a)
+	s.configure(a, true)
 
 	return s
 }
@@ -286,7 +286,7 @@ func TestReport(t *testing.T) {
 
 	s.mu.Lock()
 	b := s.reportLocked(time.Now())
-	ours := s.self
+	ours := s.sources[0x11111111].ours
 	s.mu.Unlock()
 
 	sr := packets(b)[typeSR]
@@ -342,12 +342,50 @@ func TestByeOnClose(t *testing.T) {
 
 	a := audio(sdp.SendRecv)
 	a.remote, a.rtcp = endpoint(p.rtp), endpoint(p.rtcp)
-	s.configure(a)
+	s.configure(a, true)
+
+	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 1, "x"))
+	got, _ := p.recv(p.rtp, time.Second)
+	ours := binary.BigEndian.Uint32(got[8:])
+
+	s.mu.Lock()
+	_ = s.reportLocked(time.Now())
+	s.mu.Unlock()
+
 	s.close()
 
 	got, ok := p.recv(p.rtcp, time.Second)
 	if !ok || packets(got)[typeBYE] == nil {
 		t.Fatalf("no RTCP BYE on close: %x", got)
+	}
+
+	if first := got[1]; first != typeSR && first != typeRR {
+		t.Fatalf("BYE compound packet starts with %d, want a report", first)
+	}
+
+	if !containsSSRC(packets(got)[typeBYE][4:], ours) {
+		t.Fatalf("BYE %x does not list the echo SSRC %08x", packets(got)[typeBYE], ours)
+	}
+}
+
+func containsSSRC(b []byte, ssrc uint32) bool {
+	for ; len(b) >= 4; b = b[4:] {
+		if binary.BigEndian.Uint32(b) == ssrc {
+			return true
+		}
+	}
+
+	return false
+}
+
+func TestNoByeWithoutSending(t *testing.T) {
+	p := newPhone(t)
+	s := openTestStream(t, p, audio(sdp.SendRecv))
+
+	s.close()
+
+	if got, ok := p.recv(p.rtcp, 200*time.Millisecond); ok {
+		t.Fatalf("BYE from a stream that never sent: %x", got)
 	}
 }
 
@@ -364,7 +402,7 @@ func TestNoRTCPWhenOff(t *testing.T) {
 	a := audio(sdp.SendRecv)
 	a.rtcpOff = true
 	a.remote, a.rtcp = endpoint(p.rtp), endpoint(p.rtcp)
-	s.configure(a)
+	s.configure(a, true)
 
 	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 1, "x"))
 	got, _ := p.recv(p.rtp, time.Second)
@@ -399,4 +437,185 @@ func TestPoolExhausted(t *testing.T) {
 	}
 
 	s.close()
+}
+
+func TestStreamSilentWhileSuspended(t *testing.T) {
+	p := newPhone(t)
+	s := openTestStream(t, p, audio(sdp.SendRecv))
+	s.configure(s.cfg, false)
+
+	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 1, "x"))
+
+	if got, ok := p.recv(p.rtp, 200*time.Millisecond); ok {
+		t.Fatalf("RTP reflected before the preconditions were met: %x", got)
+	}
+
+	if s.lastHeard().IsZero() {
+		t.Fatal("RTP before the answer not recorded as heard")
+	}
+
+	s.mu.Lock()
+	sources := len(s.sources)
+	s.mu.Unlock()
+
+	if sources != 0 {
+		t.Fatal("a source was recorded while suspended")
+	}
+}
+
+func TestStreamDemuxOnlyWithMux(t *testing.T) {
+	p := newPhone(t)
+	s := openTestStream(t, p, audio(sdp.SendRecv))
+
+	b := rtpPacket(0x11111111, 1, "marked")
+	b[1] = 0x80 | 72
+
+	p.send(p.rtp, s, s.port, b)
+
+	got, ok := p.recv(p.rtp, time.Second)
+	if !ok || string(got[12:]) != "marked" {
+		t.Fatalf("RTP with the marker bit and payload type 72 not reflected without rtcp-mux: %x", got)
+	}
+}
+
+func TestStreamSourceLeaves(t *testing.T) {
+	p := newPhone(t)
+	s := openTestStream(t, p, audio(sdp.SendRecv))
+
+	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 1, "x"))
+	got, _ := p.recv(p.rtp, time.Second)
+	ours := binary.BigEndian.Uint32(got[8:])
+
+	s.mu.Lock()
+	_ = s.reportLocked(time.Now())
+	s.mu.Unlock()
+
+	rr := []byte{2 << 6, typeRR, 0, 1}
+	rr = binary.BigEndian.AppendUint32(rr, 0x11111111)
+	bye := []byte{2<<6 | 1, typeBYE, 0, 1}
+	bye = binary.BigEndian.AppendUint32(bye, 0x11111111)
+
+	p.send(p.rtcp, s, s.port+1, append(rr, bye...))
+
+	got, ok := p.recv(p.rtcp, time.Second)
+	if !ok || !containsSSRC(packets(got)[typeBYE][4:], ours) {
+		t.Fatalf("no BYE for the echo of the source that left: %x", got)
+	}
+
+	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 2, "back"))
+
+	if got, _ := p.recv(p.rtp, time.Second); binary.BigEndian.Uint32(got[8:]) == ours {
+		t.Fatal("an SSRC was reused after its BYE")
+	}
+}
+
+func TestStreamSourcesTimeOut(t *testing.T) {
+	p := newPhone(t)
+	s := openTestStream(t, p, audio(sdp.SendRecv))
+
+	for i := range uint32(maxSources) {
+		p.send(p.rtp, s, s.port, rtpPacket(0x100+i, 1, "x"))
+		_, _ = p.recv(p.rtp, time.Second)
+	}
+
+	p.send(p.rtp, s, s.port, rtpPacket(0x999, 1, "full"))
+
+	if _, ok := p.recv(p.rtp, 200*time.Millisecond); ok {
+		t.Fatal("more sources than maxSources were reflected")
+	}
+
+	s.mu.Lock()
+	gone := s.timeOut(time.Now().Add(sourceTimeout))
+	s.mu.Unlock()
+
+	if len(gone) != maxSources {
+		t.Fatalf("%d sources timed out, want %d", len(gone), maxSources)
+	}
+
+	p.send(p.rtp, s, s.port, rtpPacket(0x999, 1, "room"))
+
+	if _, ok := p.recv(p.rtp, time.Second); !ok {
+		t.Fatal("no room for a new source after the others timed out")
+	}
+}
+
+func TestStreamRTCPKeepsAlive(t *testing.T) {
+	p := newPhone(t)
+	s := openTestStream(t, p, audio(sdp.SendOnly))
+
+	rr := []byte{2 << 6, typeRR, 0, 1}
+	rr = binary.BigEndian.AppendUint32(rr, 0x11111111)
+	p.send(p.rtcp, s, s.port+1, rr)
+
+	deadline := time.Now().Add(time.Second)
+	for s.lastHeard().IsZero() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	if s.lastHeard().IsZero() {
+		t.Fatal("RTCP from the phone not recorded as heard")
+	}
+}
+
+func extension(profile uint16, elements ...byte) []byte {
+	for len(elements)%4 != 0 {
+		elements = append(elements, 0)
+	}
+
+	b := rtpPacket(0x11111111, 1, "")
+	b[0] |= 0x10
+	b = binary.BigEndian.AppendUint16(b, profile)
+	b = binary.BigEndian.AppendUint16(b, uint16(len(elements)/4))
+	b = append(b, elements...)
+
+	return append(b, "payload"...)
+}
+
+func TestStripExtensions(t *testing.T) {
+	oneByte := extension(0xbede, 0x10, 0xaa, 0x31, 0xbb, 0xcc, 0x00, 0x50, 0xdd)
+
+	got := stripExtensions(append([]byte(nil), oneByte...), []uint8{3, 5})
+	want := extension(0xbede, 0x31, 0xbb, 0xcc, 0x50, 0xdd)
+
+	if string(got) != string(want) {
+		t.Fatalf("one-byte:\n got %x\nwant %x", got, want)
+	}
+
+	if got := stripExtensions(append([]byte(nil), oneByte...), nil); got[0]&0x10 != 0 || string(got[12:]) != "payload" {
+		t.Fatalf("all extensions removed: %x", got)
+	}
+
+	twoByte := extension(0x1000, 1, 1, 0xaa, 2, 2, 0xbb, 0xcc)
+	want = extension(0x1000, 2, 2, 0xbb, 0xcc)
+
+	if got := stripExtensions(append([]byte(nil), twoByte...), []uint8{2}); string(got) != string(want) {
+		t.Fatalf("two-byte:\n got %x\nwant %x", got, want)
+	}
+}
+
+func TestJitterAcrossTimestampWrap(t *testing.T) {
+	var r received
+
+	start := time.Now()
+
+	for i := range uint32(50) {
+		ts := uint32(1<<32-160*25) + 160*i
+		r.update(1, uint16(i), ts, start.Add(time.Duration(i)*20*time.Millisecond), 8000)
+	}
+
+	if r.jitter > 1 {
+		t.Fatalf("jitter %f across a timestamp wrap, want about 0", r.jitter)
+	}
+}
+
+func TestSRBeforeFirstRTP(t *testing.T) {
+	var r received
+
+	now := time.Now()
+	r.lastSR(0x12345678, now)
+	r.update(1, 1, 160, now, 8000)
+
+	if r.sr != 0x12345678 || r.srAt.IsZero() {
+		t.Fatal("an SR before the first RTP packet was forgotten")
+	}
 }

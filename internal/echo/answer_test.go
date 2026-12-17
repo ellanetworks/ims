@@ -3,6 +3,7 @@ package echo
 import (
 	"errors"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -126,7 +127,6 @@ func TestAnswerVideo(t *testing.T) {
 		"a=rtcp-fb:* nack",
 		"a=rtcp-fb:100 nack pli",
 		"a=extmap:7/recvonly urn:3gpp:video-orientation",
-		"a=imageattr:100 recv [x=640,y=480] send [x=320,y=240]",
 		"a=sendrecv",
 	}
 
@@ -293,4 +293,140 @@ func TestAnswerPreconditionsOff(t *testing.T) {
 
 func itoa(p uint16) string {
 	return strconv.Itoa(int(p))
+}
+
+func TestAnswerPreconditionsAsymmetric(t *testing.T) {
+	for name, tc := range map[string]struct {
+		curr, des, wantCurr, wantDes string
+		met                          bool
+	}{
+		"downlink only, uplink wanted": {"local recv", "mandatory local send", "remote send", "mandatory remote recv", false},
+		"uplink reserved":              {"local send", "mandatory local send", "remote recv", "mandatory remote recv", true},
+		"e2e uplink reserved":          {"e2e send", "mandatory e2e send", "e2e recv", "mandatory e2e recv", true},
+		"e2e downlink only":            {"e2e recv", "mandatory e2e send", "e2e send", "mandatory e2e recv", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestSession(t, true)
+
+			answer, err := m.negotiate(offerOf(t, "m=audio 4000 RTP/AVP 0", "a=curr:qos "+tc.curr, "a=des:qos "+tc.des))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			body := string(answer.Bytes())
+			if !strings.Contains(body, "a=curr:qos "+tc.wantCurr+"\r\n") || !strings.Contains(body, "a=des:qos "+tc.wantDes+"\r\n") {
+				t.Fatalf("want curr %q and des %q in:\n%s", tc.wantCurr, tc.wantDes, body)
+			}
+
+			if m.met() != tc.met {
+				t.Fatalf("met = %t, want %t", m.met(), tc.met)
+			}
+		})
+	}
+}
+
+func TestAnswerTiming(t *testing.T) {
+	m := newTestSession(t, false)
+
+	offer, err := sdp.Parse([]byte("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=3034423619 3042462419\r\n" +
+		"r=604800 3600 0 90000\r\nm=audio 4000 RTP/AVP 0\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	answer, err := m.negotiate(offer)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if body := string(answer.Bytes()); !strings.Contains(body, "\r\nt=3034423619 3042462419\r\nr=604800 3600 0 90000\r\n") {
+		t.Fatalf("t= and r= of the offer not in the answer:\n%s", body)
+	}
+}
+
+func TestAnswerEVS(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fmtp, want string
+	}{
+		"symmetric":       {"br=5.9-24.4;bw=nb-swb", "br=5.9-24.4;bw=nb-swb"},
+		"asymmetric":      {"br-send=9.6-24.4;br-recv=5.9-13.2", "br-recv=9.6-13.2;br-send=9.6-13.2"},
+		"send only given": {"br-send=13.2;bw-send=swb", "br-recv=13.2;bw-recv=swb"},
+		"bandwidths":      {"bw-send=wb-fb;bw-recv=nb-swb", "bw-recv=wb-swb;bw-send=wb-swb"},
+		"channels":        {"ch-send=1;ch-recv=1", "ch-recv=1;ch-send=1"},
+		"dtx-recv kept":   {"dtx-recv=0;cmr=1", "cmr=1;dtx-recv=0"},
+		"others kept":     {"hf-only=1;max-red=220", "hf-only=1;max-red=220"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestSession(t, false)
+
+			answer, err := m.negotiate(offerOf(t, "m=audio 4000 RTP/AVP 96", "a=rtpmap:96 EVS/16000", "a=fmtp:96 "+tc.fmtp))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if body := string(answer.Bytes()); !strings.Contains(body, "a=fmtp:96 "+tc.want+"\r\n") {
+				t.Fatalf("want a=fmtp:96 %s in:\n%s", tc.want, body)
+			}
+		})
+	}
+}
+
+func TestAnswerEVSNoMirror(t *testing.T) {
+	m := newTestSession(t, false)
+
+	answer, err := m.negotiate(offerOf(t,
+		"m=audio 4000 RTP/AVP 96 97 98",
+		"a=rtpmap:96 EVS/16000",
+		"a=fmtp:96 br-send=24.4;br-recv=13.2",
+		"a=rtpmap:97 EVS/16000",
+		"a=fmtp:97 ch-send=2;ch-recv=1",
+		"a=rtpmap:98 AMR-WB/16000",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	codecs, _ := answer.Media[0].Codecs()
+	if len(codecs) != 1 || codecs[0].Encoding != "AMR-WB" {
+		t.Fatalf("codecs %+v, want AMR-WB when no EVS payload type can be mirrored", codecs)
+	}
+}
+
+func TestAnswerHeaderExtensions(t *testing.T) {
+	m := newTestSession(t, false)
+
+	if _, err := m.negotiate(offerOf(t,
+		"m=audio 4000 RTP/AVP 0",
+		"a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+		"a=extmap:2/sendonly urn:3gpp:video-orientation",
+		"a=extmap:3/recvonly urn:ietf:params:rtp-hdrext:toffset",
+		"a=extmap:4/inactive urn:example",
+	)); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := m.answered[0].sendExt; !slices.Equal(got, []uint8{1, 3}) {
+		t.Fatalf("extensions the echo may send: %v, want [1 3]", got)
+	}
+}
+
+func TestAnswerFailedReinviteKeepsMedia(t *testing.T) {
+	addr := netip.MustParseAddr(loopback)
+	m := newSession(addr, newPortPool(addr, 42500, 42501), time.Now)
+	t.Cleanup(m.close)
+
+	if _, err := m.negotiate(offerOf(t, "m=audio 4000 RTP/AVP 0")); err != nil {
+		t.Fatal(err)
+	}
+
+	audio := m.streams[0]
+
+	_, err := m.negotiate(offerOf(t, "m=audio 4000 RTP/AVP 0", "m=video 4002 RTP/AVP 100", "a=rtpmap:100 H264/90000"))
+	if !errors.Is(err, ErrNoPorts) {
+		t.Fatalf("got %v, want %v", err, ErrNoPorts)
+	}
+
+	if len(m.streams) != 1 || m.streams[0] != audio || audio.stopped {
+		t.Fatal("the audio of the call was lost to a failed re-INVITE")
+	}
 }

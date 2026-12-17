@@ -561,7 +561,7 @@ func TestTrunkProbedAfterCoreRestart(t *testing.T) {
 	_, since := s.trunkStatus(id)
 	probes := c.probes.Load()
 
-	s.putOperator(`{"mcc": "001", "mnc": "02", "numbering": {"country_code": "1", "national_prefix": "0", "international_prefix": ""}}`)
+	s.putOperator(`{"mcc": "001", "mnc": "02", "numbering": {"country_code": "1", "national_prefix": "0", "international_prefix": ""}, "echo": {"enabled": false, "number": ""}}`)
 	eventually(t, "a probe after the restart", func() bool { return c.probes.Load() > probes })
 
 	if state, after := s.trunkStatus(id); state != "up" || after != since {

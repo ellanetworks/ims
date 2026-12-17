@@ -18,14 +18,14 @@ const telephoneEvent = "telephone-event"
 var videoRepair = []string{"rtx", "red", "ulpfec", "flexfec"}
 
 var kept = []string{
-	"rtpmap", "fmtp", "ptime", "maxptime", "rtcp-fb", "rtcp-mux", "rtcp-rsize", "extmap", "imageattr", "framesize",
-	"framerate", "mid", "label",
+	"rtpmap", "fmtp", "ptime", "maxptime", "rtcp-fb", "rtcp-mux", "rtcp-rsize", "extmap", "framerate", "mid", "label",
 }
 
 type format struct {
 	sdp.RTPMap
 	events    uint8
 	hasEvents bool
+	fmtp      string
 }
 
 type answered struct {
@@ -37,6 +37,7 @@ type answered struct {
 	mux       bool
 	rtcpOff   bool
 	qos       *qos
+	sendExt   []uint8
 }
 
 // RFC 3264 section 6
@@ -79,7 +80,7 @@ func (m *session) accept(offer *sdp.Session, i int, desc sdp.MediaDesc, taken ma
 
 	return answered{
 		kind: desc.Type, format: f, direction: offer.MediaDirection(i).Reverse(), remote: remote, rtcp: rtcp,
-		mux: om.RTCPMux(), rtcpOff: hasRS && hasRR && rs == 0 && rr == 0, qos: m.offeredQoS(om),
+		mux: om.RTCPMux(), rtcpOff: hasRS && hasRR && rs == 0 && rr == 0, qos: m.offeredQoS(om), sendExt: sendable(om),
 	}, true
 }
 
@@ -95,6 +96,16 @@ func choose(om *sdp.Media, kind string) (format, bool) {
 		}
 
 		f := format{RTPMap: c}
+
+		if params, ok := om.Fmtp(strconv.Itoa(int(c.Payload))); ok {
+			f.fmtp = params
+
+			if strings.EqualFold(c.Encoding, evs) {
+				if f.fmtp, ok = mirrorEVS(params); !ok {
+					continue
+				}
+			}
+		}
 
 		if kind == sdp.Audio {
 			for _, e := range codecs {
@@ -121,7 +132,7 @@ func (f format) payloads() []uint8 {
 
 // RFC 3264 section 6.1
 // RFC 3312 section 5.2
-func (m *session) mline(om *sdp.Media, desc sdp.MediaDesc, a answered, i int) []string {
+func (m *session) mline(om *sdp.Media, desc sdp.MediaDesc, a answered, port uint16) []string {
 	pts := a.format.payloads()
 
 	formats := make([]string, len(pts))
@@ -129,7 +140,7 @@ func (m *session) mline(om *sdp.Media, desc sdp.MediaDesc, a answered, i int) []
 		formats[j] = strconv.Itoa(int(pt))
 	}
 
-	desc.Port, desc.NumPorts, desc.Formats = m.portOf(i), 0, formats
+	desc.Port, desc.NumPorts, desc.Formats = port, 0, formats
 
 	out := []string{"m=" + desc.String()}
 
@@ -138,7 +149,7 @@ func (m *session) mline(om *sdp.Media, desc sdp.MediaDesc, a answered, i int) []
 		case l.Type == 'b':
 			out = append(out, "b="+l.Value)
 		case l.Type == 'a':
-			if v, ok := keptAttr(l.Value, pts); ok {
+			if v, ok := keptAttr(l.Value, pts, a.format); ok {
 				out = append(out, "a="+v)
 			}
 		}
@@ -151,7 +162,7 @@ func (m *session) mline(om *sdp.Media, desc sdp.MediaDesc, a answered, i int) []
 	return append(out, "a="+string(a.direction))
 }
 
-func keptAttr(v string, pts []uint8) (string, bool) {
+func keptAttr(v string, pts []uint8, f format) (string, bool) {
 	name, value, _ := strings.Cut(v, ":")
 	name = strings.ToLower(name)
 
@@ -170,13 +181,40 @@ func keptAttr(v string, pts []uint8) (string, bool) {
 		if err != nil || !slices.Contains(pts, uint8(n)) {
 			return "", false
 		}
+
+		if name == "fmtp" && uint8(n) == f.Payload {
+			if f.fmtp == "" {
+				return "", false
+			}
+
+			return "fmtp:" + target + " " + f.fmtp, true
+		}
 	case "extmap":
 		return name + ":" + reverseExtmap(value), true
-	case "imageattr":
-		return name + ":" + swapImageattr(value), true
 	}
 
 	return v, true
+}
+
+// RFC 8285 section 7
+func sendable(om *sdp.Media) []uint8 {
+	var out []uint8
+
+	for _, v := range om.Attrs("extmap") {
+		id, _, _ := strings.Cut(v, " ")
+		n, dir, hasDir := strings.Cut(id, "/")
+
+		ext, err := strconv.ParseUint(n, 10, 8)
+		if err != nil || ext == 0 {
+			continue
+		}
+
+		if !hasDir || sdp.Direction(dir).Reverse().Sends() {
+			out = append(out, uint8(ext))
+		}
+	}
+
+	return out
 }
 
 func reverseExtmap(v string) string {
@@ -193,34 +231,33 @@ func reverseExtmap(v string) string {
 	return n + "/" + string(sdp.Direction(dir).Reverse()) + " " + rest
 }
 
-func swapImageattr(v string) string {
-	f := strings.Fields(v)
-
-	for i, w := range f {
-		switch strings.ToLower(w) {
-		case "send":
-			f[i] = "recv"
-		case "recv":
-			f[i] = "send"
-		}
-	}
-
-	return strings.Join(f, " ")
-}
-
-func (m *session) header() []string {
+// RFC 3264 section 6
+func (m *session) header(offer *sdp.Session) []string {
 	ip := sdp.IP4
 	if m.addr.Is6() {
 		ip = sdp.IP6
 	}
 
-	return []string{
+	out := []string{
 		"v=0",
 		"o=- " + strconv.FormatUint(m.id, 10) + " " + strconv.FormatUint(m.version, 10) + " IN " + ip + " " + m.addr.String(),
 		"s=-",
 		"c=IN " + ip + " " + m.addr.String(),
-		"t=0 0",
 	}
+
+	timing := len(out)
+
+	for _, l := range offer.Lines {
+		if l.Type == 't' || l.Type == 'r' {
+			out = append(out, string(l.Type)+"="+l.Value)
+		}
+	}
+
+	if len(out) == timing {
+		out = append(out, "t=0 0")
+	}
+
+	return out
 }
 
 func build(lines []string) (*sdp.Session, error) {

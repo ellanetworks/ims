@@ -54,7 +54,6 @@ func (e Echo) dialled(dialled, normalised sip.URI, n Numbering, homeDomains home
 	return number == e.Number && isDigits(strings.TrimPrefix(number, "+"))
 }
 
-// TS 23.228 clause 5.4.12.1
 // TS 24.229 clause 5.4.3.2
 func (s *Sessions) toEcho(ctx context.Context, tx *transaction.ServerTransaction, out *sip.Request, c *chain, e Echo, first bool) {
 	req := tx.Request()

@@ -4054,7 +4054,7 @@ components:
     Operator:
       type: object
       additionalProperties: false
-      required: [mcc, mnc, numbering]
+      required: [mcc, mnc, numbering, echo]
       properties:
         mcc:
           type: string
@@ -4070,9 +4070,7 @@ components:
     Echo:
       type: object
       additionalProperties: false
-      description: >-
-        The echo test number. A call from a subscriber to it is answered at once, and its audio and video are sent back
-        to the caller.
+      description: Echo test number. Subscribers who call it hear and see themselves.
       properties:
         enabled:
           type: boolean
@@ -4081,7 +4079,7 @@ components:
           type: string
           pattern: '^\+?[0-9]{2,15}$|^$'
           default: ""
-          description: 2 to 15 digits, optionally after a +. Required when enabled. Not an emergency number, nor the number of the IP-SM-GW.
+          description: 2 to 15 digits, optionally after a +. Required when enabled.
 
     Numbering:
       type: object

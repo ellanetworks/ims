@@ -26,7 +26,7 @@ This path returns the operator settings.
 | `numbering.national_prefix`      | string | National prefix. |
 | `numbering.international_prefix` | string | International prefix. |
 | `numbering.min_national_digits`  | integer | Fewest digits a number dialled without a prefix needs to be routed to a SIP trunk. `0`: never. |
-| `echo`                           | object | The echo number: a call from a subscriber to it is answered by Ella IMS, which sends the caller's audio and video back. |
+| `echo`                           | object | Echo test number: subscribers who call it hear and see themselves. |
 | `echo.enabled`                   | boolean | Whether calls to the echo number are answered. |
 | `echo.number`                    | string | The number subscribers dial. |
 
@@ -74,9 +74,9 @@ The domain derived from the MCC and MNC stays a home domain when `domain` is set
 | `numbering.national_prefix`      | string | Yes      | Up to 4 digits. Differs from `international_prefix` unless empty. |
 | `numbering.international_prefix` | string | Yes      | Up to 4 digits. |
 | `numbering.min_national_digits`  | integer | No      | 0 to 15. Default `7`. Fewest digits a number dialled without a prefix needs to be routed to a SIP trunk. `0`: never. |
-| `echo`                           | object | No       | Default: disabled, without a number. |
+| `echo`                           | object | Yes      | |
 | `echo.enabled`                   | boolean | No      | Default `false`. |
-| `echo.number`                    | string | When `echo.enabled` | 2 to 15 digits, optionally after a `+`. With a `+`, an E.164 number, also reached when dialled with a national or international prefix; without one, a number reached as dialled. Neither an emergency number nor the IP-SM-GW number. |
+| `echo.number`                    | string | When `echo.enabled` | 2 to 15 digits, optionally after a `+`. |
 
 ### Sample Request
 

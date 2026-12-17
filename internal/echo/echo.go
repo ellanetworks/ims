@@ -122,9 +122,13 @@ func (a *AS) Shutdown(ctx context.Context) error {
 	}
 	a.mu.Unlock()
 
+	var wg sync.WaitGroup
+
 	for _, c := range calls {
-		c.hangUp(ctx)
+		wg.Go(func() { c.hangUp(ctx) })
 	}
+
+	wg.Wait()
 
 	return a.agent.Shutdown(ctx)
 }

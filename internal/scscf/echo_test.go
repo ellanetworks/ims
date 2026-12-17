@@ -78,7 +78,6 @@ func newEchoHarness(t *testing.T, number string) (*sessionHarness, *siptest.Sock
 	return sh, echo
 }
 
-// TS 23.228 clause 5.4.12.1
 func TestOriginatingEchoNumber(t *testing.T) {
 	tests := []struct {
 		name, number, uri, want string

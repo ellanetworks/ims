@@ -12,7 +12,7 @@ type Operator struct {
 	MNC       string    `json:"mnc"`
 	Domain    string    `json:"domain"`
 	Numbering Numbering `json:"numbering"`
-	Echo      Echo      `json:"echo"`
+	Echo      *Echo     `json:"echo"`
 }
 
 type Echo struct {
@@ -37,6 +37,11 @@ func UpdateOperator(cfg Config) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := Operator{Numbering: Numbering{MinNationalDigits: settings.DefaultMinNationalDigits}}
 		if !decodeStrictly(w, r, &p, cfg.Logger) {
+			return
+		}
+
+		if p.Echo == nil {
+			writeError(r.Context(), w, http.StatusBadRequest, "echo is required", nil, cfg.Logger)
 			return
 		}
 
@@ -73,6 +78,6 @@ func operatorResponse(o settings.Operator) Operator {
 			InternationalPrefix: o.Numbering.InternationalPrefix,
 			MinNationalDigits:   o.Numbering.MinNationalDigits,
 		},
-		Echo: Echo{Enabled: o.Echo.Enabled, Number: o.Echo.Number},
+		Echo: &Echo{Enabled: o.Echo.Enabled, Number: o.Echo.Number},
 	}
 }

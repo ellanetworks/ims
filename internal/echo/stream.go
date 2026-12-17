@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,6 +23,9 @@ const (
 
 	// RFC 3550 section 6.2
 	reportInterval = 5 * time.Second
+
+	// RFC 3550 section 6.3.5
+	sourceTimeout = 5 * reportInterval
 )
 
 // RFC 3550 section 12.1
@@ -55,16 +59,23 @@ type stream struct {
 
 	heard atomic.Int64
 
-	mu      sync.Mutex
-	cfg     answered
-	self    uint32
-	ours    map[uint32]uint32
-	sent    sent
-	recv    received
-	stopped bool
+	mu       sync.Mutex
+	cfg      answered
+	live     bool
+	self     uint32
+	sources  map[uint32]*source
+	reported bool
+	stopped  bool
 
 	done chan struct{}
 	wg   sync.WaitGroup
+}
+
+type source struct {
+	ours  uint32
+	recv  received
+	sent  sent
+	heard time.Time
 }
 
 type sent struct {
@@ -82,7 +93,7 @@ func openStream(pool *portPool, kind, cname string, now func() time.Time) (*stre
 
 	s := &stream{
 		kind: kind, port: port, rtp: rtpConn, rtcp: rtcpConn, pool: pool, cname: cname, now: now,
-		self: randomSSRC(), ours: map[uint32]uint32{}, done: make(chan struct{}),
+		self: randomSSRC(), sources: map[uint32]*source{}, done: make(chan struct{}),
 	}
 
 	s.wg.Add(3)
@@ -94,11 +105,12 @@ func openStream(pool *portPool, kind, cname string, now func() time.Time) (*stre
 	return s, nil
 }
 
-func (s *stream) configure(a answered) {
+// RFC 3312 section 6
+func (s *stream) configure(a answered, live bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.cfg = a
+	s.cfg, s.live = a, live
 }
 
 func (s *stream) close() {
@@ -109,7 +121,12 @@ func (s *stream) close() {
 	}
 
 	s.stopped = true
-	bye := s.byeLocked()
+
+	var bye []byte
+	if b := s.byeLocked(s.ownSSRCs()); b != nil {
+		bye = append(s.reportLocked(s.now()), b...)
+	}
+
 	s.mu.Unlock()
 
 	if bye != nil {
@@ -136,7 +153,7 @@ func (s *stream) readRTP() {
 			return
 		}
 
-		if isRTCP(buf[:n]) {
+		if s.muxed() && isRTCP(buf[:n]) {
 			s.onRTCP(buf[:n], from, true)
 			continue
 		}
@@ -160,6 +177,13 @@ func (s *stream) readRTCP() {
 	}
 }
 
+func (s *stream) muxed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.cfg.mux
+}
+
 // RFC 5761 section 4
 func isRTCP(b []byte) bool {
 	return len(b) >= 2 && b[1] >= 192 && b[1] <= 223
@@ -169,8 +193,9 @@ func same(a netip.AddrPort, e sdp.Endpoint) bool {
 	return a.Addr().Unmap() == e.Addr.Unmap() && a.Port() == e.Port
 }
 
-// RFC 3550 section 8.2
 // RFC 3550 section 5.1
+// RFC 3550 section 8.2
+// RFC 3312 section 6
 func (s *stream) onRTP(b []byte, from netip.AddrPort) {
 	if len(b) < 12 || b[0]>>6 != rtpVersion {
 		return
@@ -186,27 +211,37 @@ func (s *stream) onRTP(b []byte, from netip.AddrPort) {
 	now := s.now()
 	s.heard.Store(now.UnixNano())
 
-	phone := binary.BigEndian.Uint32(b[8:])
-	seq := binary.BigEndian.Uint16(b[2:])
-	ts := binary.BigEndian.Uint32(b[4:])
-
-	if !s.recv.started || s.recv.ssrc == phone {
-		s.recv.update(phone, seq, ts, now, s.cfg.format.ClockRate)
-	}
-
-	ours, ok := s.ssrcFor(phone)
-	if !ok || !s.cfg.direction.Sends() {
+	if !s.live {
 		s.mu.Unlock()
 		return
 	}
 
-	binary.BigEndian.PutUint32(b[8:], ours)
+	phone := binary.BigEndian.Uint32(b[8:])
+	ts := binary.BigEndian.Uint32(b[4:])
 
-	if ours == s.self {
-		s.sent.packets++
-		s.sent.octets += uint32(len(b) - headerLen(b))
-		s.sent.timestamp, s.sent.at = ts, now
+	src, ok := s.sourceFor(phone, now)
+	if !ok {
+		s.mu.Unlock()
+		return
 	}
+
+	src.recv.update(phone, binary.BigEndian.Uint16(b[2:]), ts, now, s.cfg.format.ClockRate)
+
+	if !s.cfg.direction.Sends() {
+		s.mu.Unlock()
+		return
+	}
+
+	if src.ours == 0 {
+		src.ours = s.newSSRC(phone)
+	}
+
+	b = stripExtensions(b, s.cfg.sendExt)
+	binary.BigEndian.PutUint32(b[8:], src.ours)
+
+	src.sent.packets++
+	src.sent.octets += uint32(len(b) - headerLen(b))
+	src.sent.timestamp, src.sent.at = ts, now
 
 	to := netip.AddrPortFrom(s.cfg.remote.Addr, s.cfg.remote.Port)
 	s.mu.Unlock()
@@ -230,52 +265,70 @@ func headerLen(b []byte) int {
 	return min(n, len(b))
 }
 
-// RFC 3550 section 8.1
-// RFC 3550 section 8.2
-func (s *stream) ssrcFor(phone uint32) (uint32, bool) {
-	if ours, ok := s.ours[phone]; ok {
-		return ours, true
-	}
-
-	if len(s.ours) >= maxSources {
-		return 0, false
-	}
-
-	if len(s.ours) == 0 {
-		for s.self == phone {
-			s.self = randomSSRC()
+// RFC 3550 section 6.3.3
+// RFC 3550 section 6.3.5
+func (s *stream) sourceFor(phone uint32, now time.Time) (*source, bool) {
+	src, ok := s.sources[phone]
+	if !ok {
+		if len(s.sources) >= maxSources {
+			return nil, false
 		}
 
-		s.ours[phone] = s.self
+		src = &source{}
+		s.sources[phone] = src
+	}
 
-		return s.self, true
+	src.heard = now
+
+	return src, true
+}
+
+// RFC 3550 section 8.1
+// RFC 3550 section 8.2
+func (s *stream) newSSRC(phone uint32) uint32 {
+	if !s.inUse(s.self) && s.self != phone {
+		return s.self
 	}
 
 	for {
 		ours := randomSSRC()
-		if _, taken := s.ours[ours]; taken || ours == phone || ours == s.self || s.mapped(ours) {
-			continue
+		if ours != 0 && ours != phone && ours != s.self && !s.inUse(ours) {
+			if _, clash := s.sources[ours]; !clash {
+				return ours
+			}
 		}
-
-		s.ours[phone] = ours
-
-		return ours, true
 	}
 }
 
-func (s *stream) mapped(ours uint32) bool {
+func (s *stream) inUse(ours uint32) bool {
 	_, ok := s.phoneOf(ours)
 	return ok
 }
 
 func (s *stream) phoneOf(ours uint32) (uint32, bool) {
-	for phone, o := range s.ours {
-		if o == ours {
+	if ours == 0 {
+		return 0, false
+	}
+
+	for phone, src := range s.sources {
+		if src.ours == ours {
 			return phone, true
 		}
 	}
 
 	return 0, false
+}
+
+func (s *stream) ownSSRCs() []uint32 {
+	out := []uint32{s.self}
+
+	for _, src := range s.sources {
+		if src.ours != 0 && src.ours != s.self {
+			out = append(out, src.ours)
+		}
+	}
+
+	return out
 }
 
 func randomSSRC() uint32 {
@@ -286,14 +339,95 @@ func randomSSRC() uint32 {
 	return binary.BigEndian.Uint32(b[:])
 }
 
+// RFC 8285 section 4.2
+// RFC 8285 section 4.3
+func stripExtensions(b []byte, allowed []uint8) []byte {
+	if b[0]&0x10 == 0 {
+		return b
+	}
+
+	start := 12 + 4*int(b[0]&0x0f)
+	if len(b) < start+4 {
+		return b
+	}
+
+	profile := binary.BigEndian.Uint16(b[start:])
+	words := int(binary.BigEndian.Uint16(b[start+2:]))
+	end := start + 4 + 4*words
+
+	if len(b) < end {
+		return b
+	}
+
+	oneByte := profile == 0xbede
+	if !oneByte && profile&0xfff0 != 0x1000 {
+		return b
+	}
+
+	var kept []byte
+
+	for data := b[start+4 : end]; len(data) > 0; {
+		if data[0] == 0 {
+			data = data[1:]
+			continue
+		}
+
+		var id uint8
+
+		var size int
+
+		if oneByte {
+			id, size = data[0]>>4, 1+int(data[0]&0x0f)+1
+
+			if id == 15 {
+				break
+			}
+		} else {
+			if len(data) < 2 {
+				break
+			}
+
+			id, size = data[0], 2+int(data[1])
+		}
+
+		if size > len(data) {
+			break
+		}
+
+		if slices.Contains(allowed, id) {
+			kept = append(kept, data[:size]...)
+		}
+
+		data = data[size:]
+	}
+
+	out := append([]byte(nil), b[:start]...)
+
+	if len(kept) > 0 {
+		for len(kept)%4 != 0 {
+			kept = append(kept, 0)
+		}
+
+		out = binary.BigEndian.AppendUint16(out, profile)
+		out = binary.BigEndian.AppendUint16(out, uint16(len(kept)/4))
+		out = append(out, kept...)
+	} else {
+		out[0] &^= 0x10
+	}
+
+	return append(out, b[end:]...)
+}
+
 // RFC 3550 section 6.1
+// RFC 3550 section 6.3.3
+// RFC 3550 section 6.3.4
 // RFC 4585 section 3.1
 // RFC 5761 section 4
 func (s *stream) onRTCP(b []byte, from netip.AddrPort, muxed bool) {
 	s.mu.Lock()
 
 	switch {
-	case muxed && (!s.cfg.mux || !same(from, s.cfg.remote)):
+	case muxed && !same(from, s.cfg.remote):
 		s.mu.Unlock()
 		return
 	case !muxed && !same(from, s.cfg.rtcp):
@@ -302,8 +436,12 @@ func (s *stream) onRTCP(b []byte, from netip.AddrPort, muxed bool) {
 	}
 
 	now := s.now()
+	s.heard.Store(now.UnixNano())
 
-	var feedback []byte
+	var (
+		feedback []byte
+		left     []uint32
+	)
 
 	for len(b) >= 4 {
 		size := 4 * (int(binary.BigEndian.Uint16(b[2:])) + 1)
@@ -316,23 +454,65 @@ func (s *stream) onRTCP(b []byte, from netip.AddrPort, muxed bool) {
 
 		switch pt := p[1]; {
 		case pt == typeSR && len(p) >= 20:
-			s.recv.lastSR(binary.BigEndian.Uint32(p[4:]), binary.BigEndian.Uint32(p[10:]), now)
-		case (pt == typeRTPFB || pt == typePSFB) && len(p) >= 12:
+			if src, ok := s.sourceFor(binary.BigEndian.Uint32(p[4:]), now); ok {
+				src.recv.lastSR(binary.BigEndian.Uint32(p[10:]), now)
+			}
+		case pt == typeBYE:
+			left = append(left, s.leave(p)...)
+		case (pt == typeRTPFB || pt == typePSFB) && len(p) >= 12 && s.live:
 			if out, ok := s.reflectFeedback(p); ok {
 				feedback = append(feedback, out...)
 			}
 		}
 	}
 
-	if feedback == nil || s.cfg.rtcpOff {
-		s.mu.Unlock()
-		return
+	var packet []byte
+
+	switch {
+	case s.cfg.rtcpOff || !s.live:
+	case len(left) > 0 && s.reported:
+		packet = append(s.reportLocked(now), feedback...)
+		packet = append(packet, s.byeLocked(left)...)
+	case feedback != nil:
+		packet = append(s.reportLocked(now), feedback...)
 	}
 
-	packet := append(s.reportLocked(now), feedback...)
 	s.mu.Unlock()
 
-	s.sendRTCP(packet)
+	if packet != nil {
+		s.sendRTCP(packet)
+	}
+}
+
+// RFC 3550 section 6.3.4
+// RFC 3550 section 6.6
+func (s *stream) leave(p []byte) []uint32 {
+	var ours []uint32
+
+	for i, n := 0, int(p[0]&0x1f); i < n && len(p) >= 8+4*i; i++ {
+		phone := binary.BigEndian.Uint32(p[4+4*i:])
+
+		src, ok := s.sources[phone]
+		if !ok {
+			continue
+		}
+
+		delete(s.sources, phone)
+
+		if src.ours != 0 {
+			ours = append(ours, src.ours)
+		}
+	}
+
+	return s.retire(ours)
+}
+
+func (s *stream) retire(ours []uint32) []uint32 {
+	if slices.Contains(ours, s.self) {
+		s.self = randomSSRC()
+	}
+
+	return ours
 }
 
 // RFC 4585 section 6.1
@@ -400,7 +580,9 @@ func (s *stream) sendRTCP(b []byte) {
 
 // RFC 3550 section 6.2
 // RFC 3550 section 6.3.1
+// RFC 3550 section 6.3.5
 // RFC 3556 section 2
+// RFC 3312 section 6
 func (s *stream) report() {
 	defer s.wg.Done()
 
@@ -416,9 +598,16 @@ func (s *stream) report() {
 
 		s.mu.Lock()
 
+		now := s.now()
+		gone := s.timeOut(now)
+
 		var packet []byte
-		if !s.cfg.rtcpOff && s.cfg.remote.Port != 0 {
-			packet = s.reportLocked(s.now())
+		if !s.cfg.rtcpOff && s.cfg.remote.Port != 0 && s.live {
+			packet = s.reportLocked(now)
+
+			if len(gone) > 0 {
+				packet = append(packet, s.byeLocked(gone)...)
+			}
 		}
 
 		s.mu.Unlock()
@@ -429,61 +618,106 @@ func (s *stream) report() {
 	}
 }
 
+// RFC 3550 section 6.3.5
+func (s *stream) timeOut(now time.Time) []uint32 {
+	var ours []uint32
+
+	for phone, src := range s.sources {
+		if now.Sub(src.heard) < sourceTimeout {
+			continue
+		}
+
+		delete(s.sources, phone)
+
+		if src.ours != 0 {
+			ours = append(ours, src.ours)
+		}
+	}
+
+	return s.retire(ours)
+}
+
 // RFC 3550 section 6.1
 // RFC 3550 section 6.4.1
 // RFC 3550 section 6.4.2
 // RFC 3550 section 6.5.1
 func (s *stream) reportLocked(now time.Time) []byte {
-	ours := s.self
+	s.reported = true
+
+	var out []byte
+
+	senders := false
+
+	for _, src := range s.sources {
+		if src.ours == 0 || src.sent.packets == 0 {
+			continue
+		}
+
+		senders = true
+
+		var block []byte
+		if src.recv.started {
+			block = src.recv.block(now)
+		}
+
+		out = append(out, s.senderReport(src, block, now)...)
+		out = append(out, sdes(src.ours, s.cname)...)
+	}
+
+	if senders {
+		return out
+	}
 
 	var blocks []byte
-	if s.recv.started {
-		blocks = s.recv.block(now)
+
+	for _, src := range s.sources {
+		if src.recv.started && len(blocks) < 31*24 {
+			blocks = append(blocks, src.recv.block(now)...)
+		}
 	}
 
 	count := byte(len(blocks) / 24)
 
-	var b []byte
-
-	if s.sent.packets > 0 {
-		b = binary.BigEndian.AppendUint16(b, uint16(rtpVersion)<<14|uint16(count)<<8|typeSR)
-		b = binary.BigEndian.AppendUint16(b, uint16(6+6*int(count)))
-		b = binary.BigEndian.AppendUint32(b, ours)
-		b = binary.BigEndian.AppendUint64(b, ntp(now))
-		b = binary.BigEndian.AppendUint32(b, s.rtpTime(now))
-		b = binary.BigEndian.AppendUint32(b, s.sent.packets)
-		b = binary.BigEndian.AppendUint32(b, s.sent.octets)
-	} else {
-		b = binary.BigEndian.AppendUint16(b, uint16(rtpVersion)<<14|uint16(count)<<8|typeRR)
-		b = binary.BigEndian.AppendUint16(b, uint16(1+6*int(count)))
-		b = binary.BigEndian.AppendUint32(b, ours)
-	}
-
+	b := binary.BigEndian.AppendUint16(nil, uint16(rtpVersion)<<14|uint16(count)<<8|typeRR)
+	b = binary.BigEndian.AppendUint16(b, uint16(1+6*int(count)))
+	b = binary.BigEndian.AppendUint32(b, s.self)
 	b = append(b, blocks...)
 
-	return append(b, sdes(ours, s.cname)...)
+	return append(b, sdes(s.self, s.cname)...)
 }
 
 // RFC 3550 section 6.4.1
-func (s *stream) rtpTime(now time.Time) uint32 {
-	elapsed := now.Sub(s.sent.at)
+func (s *stream) senderReport(src *source, block []byte, now time.Time) []byte {
+	count := len(block) / 24
 
-	return s.sent.timestamp + uint32(elapsed.Seconds()*float64(s.cfg.format.ClockRate))
+	b := binary.BigEndian.AppendUint16(nil, uint16(rtpVersion)<<14|uint16(count)<<8|typeSR)
+	b = binary.BigEndian.AppendUint16(b, uint16(6+6*count))
+	b = binary.BigEndian.AppendUint32(b, src.ours)
+	b = binary.BigEndian.AppendUint64(b, ntp(now))
+	b = binary.BigEndian.AppendUint32(b, src.sent.timestamp+uint32(now.Sub(src.sent.at).Seconds()*float64(s.cfg.format.ClockRate)))
+	b = binary.BigEndian.AppendUint32(b, src.sent.packets)
+	b = binary.BigEndian.AppendUint32(b, src.sent.octets)
+
+	return append(b, block...)
 }
 
+// RFC 3550 section 6.3.7
 // RFC 3550 section 6.6
-func (s *stream) byeLocked() []byte {
-	if s.cfg.rtcpOff || s.cfg.remote.Port == 0 {
+func (s *stream) byeLocked(ours []uint32) []byte {
+	if s.cfg.rtcpOff || s.cfg.remote.Port == 0 || !s.reported || len(ours) == 0 {
 		return nil
 	}
 
-	b := s.reportLocked(s.now())
-	ours := s.self
+	ours = ours[:min(len(ours), 31)]
 
-	b = binary.BigEndian.AppendUint16(b, uint16(rtpVersion)<<14|1<<8|typeBYE)
-	b = binary.BigEndian.AppendUint16(b, 1)
+	b := binary.BigEndian.AppendUint16(nil, uint16(rtpVersion)<<14|uint16(len(ours))<<8|typeBYE)
+	b = binary.BigEndian.AppendUint16(b, uint16(len(ours)))
 
-	return binary.BigEndian.AppendUint32(b, ours)
+	for _, o := range ours {
+		b = binary.BigEndian.AppendUint32(b, o)
+	}
+
+	return b
 }
 
 // RFC 3550 section 6.5

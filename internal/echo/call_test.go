@@ -82,7 +82,7 @@ func (c *caller) request(method, uri, header, body string) {
 	c.t.Helper()
 
 	c.cseq++
-	if method == "INVITE" && c.invite == 0 {
+	if method == "INVITE" {
 		c.invite = c.cseq
 	}
 
@@ -290,9 +290,68 @@ func TestCallPreconditionsUnmet(t *testing.T) {
 
 	c.n.Advance(preconditionTimeout)
 
-	if res := c.response("INVITE"); res.StatusCode != 580 {
+	res = c.response("INVITE")
+	if res.StatusCode != 580 {
 		t.Fatalf("got %d, want 580", res.StatusCode)
 	}
+
+	failure, err := sdp.Parse(res.Body)
+	if err != nil {
+		t.Fatalf("580 without a failure description: %v", err)
+	}
+
+	if len(failure.Media) != 1 || failure.Media[0].Port() != 0 {
+		t.Fatalf("failure description:\n%s\nwant one m= line with port 0", res.Body)
+	}
+
+	if body := string(res.Body); !strings.Contains(body, "a=des:qos failure remote sendrecv") {
+		t.Fatalf("failure description does not name the unmet precondition:\n%s", body)
+	}
+}
+
+func TestCallSilentUntilAnswered(t *testing.T) {
+	c := newCaller(t)
+
+	c.request("INVITE", "sip:echo.ims.test", preconditions, c.offer("none"))
+
+	res := c.response("INVITE")
+	answer := c.answer(res)
+
+	e, err := answer.RTPEndpoint(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b := rtpPacket(0x11111111, 1, "early")
+	if _, err := c.media.rtp.WriteToUDPAddrPort(b, netip.AddrPortFrom(e.Addr, e.Port)); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, ok := c.media.recv(c.media.rtp, 200*time.Millisecond); ok {
+		t.Fatalf("media echoed while the preconditions were not met: %x", got)
+	}
+}
+
+func TestCallHeldNotHungUp(t *testing.T) {
+	c := newCaller(t)
+
+	c.request("INVITE", "sip:echo.ims.test", plain, c.offer(""))
+
+	res := c.response("INVITE")
+	c.inDialog("ACK", "", "")
+	c.echoes(c.answer(res))
+
+	c.inDialog("INVITE", plain, c.offer("", "a=sendonly"))
+
+	res = c.response("INVITE")
+	if res.StatusCode != 200 || !strings.Contains(string(res.Body), "a=recvonly") {
+		t.Fatalf("hold got %d:\n%s", res.StatusCode, res.Body)
+	}
+
+	c.inDialog("ACK", "", "")
+
+	c.n.Advance(3 * idleTimeout)
+	c.peer.RecvNone(50 * time.Millisecond)
 }
 
 func TestCallIdle(t *testing.T) {
