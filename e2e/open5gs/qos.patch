@@ -1,5 +1,5 @@
 diff --git a/lib/diameter/rx/message.h b/lib/diameter/rx/message.h
-index ea7c91e..90de0f8 100644
+index 2eccc400e..7f4b27333 100644
 --- a/lib/diameter/rx/message.h
 +++ b/lib/diameter/rx/message.h
 @@ -31,6 +31,7 @@ extern "C" {
@@ -10,8 +10,8 @@ index ea7c91e..90de0f8 100644
  #define OGS_DIAM_RX_AVP_CODE_SPECIFIC_ACTION                (513)
  
  #define OGS_DIAM_RX_AVP_CODE_MEDIA_COMPONENT_DESCRIPTION    (517)
-@@ -139,6 +140,9 @@ typedef struct ogs_diam_rx_message_s {
-     uint32_t          result_code;
+@@ -140,6 +141,9 @@ typedef struct ogs_diam_rx_message_s {
+     uint32_t          experimental_result_code;
  
      ogs_ims_data_t    ims_data;
 +
@@ -21,7 +21,7 @@ index ea7c91e..90de0f8 100644
  
  int ogs_diam_rx_init(void);
 diff --git a/src/pcf/context.h b/src/pcf/context.h
-index 8655c8f..22eaf70 100644
+index 8655c8fcd..22eaf7060 100644
 --- a/src/pcf/context.h
 +++ b/src/pcf/context.h
 @@ -208,6 +208,8 @@ typedef struct pcf_app_s {
@@ -34,10 +34,10 @@ index 8655c8f..22eaf70 100644
  } pcf_app_t;
  
 diff --git a/src/pcf/npcf-handler.c b/src/pcf/npcf-handler.c
-index 84b9115..c00a925 100644
+index 1d7e297b2..991626e6c 100644
 --- a/src/pcf/npcf-handler.c
 +++ b/src/pcf/npcf-handler.c
-@@ -21,9 +21,55 @@
+@@ -21,6 +21,52 @@
  
  #include "npcf-handler.h"
  
@@ -52,7 +52,8 @@ index 84b9115..c00a925 100644
 +/*
 + * Whether an AF application identifier is the MCPTT ICSI, which the P-CSCF
 + * provides (TS 29.214 Annex A.13.1 NOTE 3, TS 29.514 Annex B.10.1 NOTE 3) as
-+ * received in SIP: quoted, percent-encoded or not (TS 29.214 Annex A.1 NOTE 3).
++ * received in SIP: quoted, percent-encoded or not (TS 29.214 Annex A.1 NOTE 3),
++ * or specialised (TS 24.229 clause 7.2A.8.2).
 + */
 +static bool af_app_id_is_mcptt(const char *id, size_t len)
 +{
@@ -83,37 +84,42 @@ index 84b9115..c00a925 100644
 +        j++;
 +    }
 +
-+    return i == len && !icsi[j];
++    return !icsi[j] && (i == len || id[i] == '.');
 +}
 +
- static uint8_t pcf_qos_index_from_media(
+ /*
+  * 5QI candidates for a media component, most preferred first: the
+  * configured qosReference profile, or the example derivation from the
+@@ -33,6 +79,7 @@
+ static int pcf_qos_candidates_from_media(
          const char *qos_reference,
          OpenAPI_media_type_e media_type,
 +        bool mcptt,
+         uint8_t *qos_index,
          const char **err_out)
  {
-     int i;
-@@ -41,11 +87,18 @@ static uint8_t pcf_qos_index_from_media(
-         return 0;
-     }
+@@ -57,7 +104,7 @@ static int pcf_qos_candidates_from_media(
  
-+    /*
-+     * TS 29.513 Table 7.3.3-1: the 5QI of an application whose afAppId
-+     * demands it (MCPTT, TS 29.514 Annex B.10.1 NOTE 3), else that of the
-+     * medType; "application": 1 OR 2, 2 as 1 is the audio's PCC rule.
-+     */
      switch (media_type) {
      case OpenAPI_media_type_AUDIO:
--        return OGS_QOS_INDEX_1;
-+        return mcptt ? QOS_INDEX_MCPTT_VOICE : OGS_QOS_INDEX_1;
+-        qos_index[0] = OGS_QOS_INDEX_1;
++        qos_index[0] = mcptt ? QOS_INDEX_MCPTT_VOICE : OGS_QOS_INDEX_1;
+         return 1;
      case OpenAPI_media_type_VIDEO:
-         return OGS_QOS_INDEX_2;
-+    case OpenAPI_media_type_APPLICATION:
-+        return mcptt ? QOS_INDEX_MCPTT_SIGNALLING : OGS_QOS_INDEX_2;
-     case OpenAPI_media_type_CONTROL:
-         return OGS_QOS_INDEX_5;
-     case OpenAPI_media_type_NULL:
-@@ -945,6 +998,10 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
+         qos_index[0] = OGS_QOS_INDEX_2;
+@@ -66,6 +113,11 @@ static int pcf_qos_candidates_from_media(
+         qos_index[0] = OGS_QOS_INDEX_5;
+         return 1;
+     case OpenAPI_media_type_APPLICATION:
++        /* MCPTT: TS 29.514 Annex B.10.1 NOTE 3 */
++        if (mcptt) {
++            qos_index[0] = QOS_INDEX_MCPTT_SIGNALLING;
++            return 1;
++        }
+         /* 5QI 1 or 2; 2 first, as on Rx (TS 29.213 Table 6.3.1 NOTE 6) */
+         qos_index[0] = OGS_QOS_INDEX_2;
+         qos_index[1] = OGS_QOS_INDEX_1;
+@@ -1008,6 +1060,10 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
      app_session->notif_uri = ogs_strdup(AscReqData->notif_uri);
      ogs_assert(app_session->notif_uri);
  
@@ -124,19 +130,18 @@ index 84b9115..c00a925 100644
      client = ogs_sbi_client_find(scheme, fqdn, fqdn_port, addr, addr6);
      if (!client) {
          ogs_debug("%s: ogs_sbi_client_add()", OGS_FUNC);
-@@ -993,7 +1050,8 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
-         const char *err_str = NULL;
+@@ -1065,7 +1121,7 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
  
-         qos_index = pcf_qos_index_from_media(
--                reference, media_component->media_type, &err_str);
-+                reference, media_component->media_type,
-+                app_session->mcptt, &err_str);
-         if (qos_index == 0) {
+         num_of_qos_candidate = pcf_qos_candidates_from_media(
+                 reference, media_component->media_type,
+-                qos_candidate, &err_str);
++                app_session->mcptt, qos_candidate, &err_str);
+         if (num_of_qos_candidate == 0) {
              strerror = ogs_msprintf("[%s:%d] %s",
                      pcf_ue_sm->supi, sess->psi, err_str);
-@@ -1010,6 +1068,14 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
-             }
-         }
+@@ -1079,6 +1135,14 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
+                 &session_data, qos_candidate, num_of_qos_candidate);
+         qos_index = db_pcc_rule ? db_pcc_rule->qos.index : qos_candidate[0];
  
 +        /*
 +         * No PCC rule of the subscriber for the 5QI of an application
@@ -149,20 +154,7 @@ index 84b9115..c00a925 100644
          if (!db_pcc_rule && !reference &&
              (media_component->media_type == OpenAPI_media_type_CONTROL)) {
              /*
-@@ -1126,6 +1192,12 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
-         if (pcc_rule->qos.gbr.uplink == 0)
-             pcc_rule->qos.gbr.uplink = db_pcc_rule->qos.gbr.uplink;
- 
-+        /* Non-GBR: no flow bitrates (TS 23.501 clause 5.7.2.5) */
-+        if (qos_index == QOS_INDEX_MCPTT_SIGNALLING) {
-+            memset(&pcc_rule->qos.mbr, 0, sizeof(pcc_rule->qos.mbr));
-+            memset(&pcc_rule->qos.gbr, 0, sizeof(pcc_rule->qos.gbr));
-+        }
-+
-         /* Update ARP */
-         if (ogs_pcc_rule_update_arp_from_media(pcc_rule, media_component))
-             ogs_info("[%s:%d] PCC Rule[%s] ARP[%d:%d:%d] updated by AF",
-@@ -1351,6 +1423,10 @@ bool pcf_npcf_policyauthorization_handle_update(
+@@ -1447,6 +1511,10 @@ bool pcf_npcf_policyauthorization_handle_update(
          goto cleanup;
      }
  
@@ -173,19 +165,18 @@ index 84b9115..c00a925 100644
      MediaComponentList = AscUpdateData->med_components;
      OpenAPI_list_for_each(MediaComponentList, node) {
          MediaComponentMap = node->data;
-@@ -1479,7 +1555,8 @@ bool pcf_npcf_policyauthorization_handle_update(
-         const char *err_str = NULL;
+@@ -1596,7 +1664,7 @@ bool pcf_npcf_policyauthorization_handle_update(
  
-         qos_index = pcf_qos_index_from_media(
--                reference, media_component->media_type, &err_str);
-+                reference, media_component->media_type,
-+                app_session->mcptt, &err_str);
-         if (qos_index == 0) {
+         num_of_qos_candidate = pcf_qos_candidates_from_media(
+                 reference, media_component->media_type,
+-                qos_candidate, &err_str);
++                app_session->mcptt, qos_candidate, &err_str);
+         if (num_of_qos_candidate == 0) {
              strerror = ogs_msprintf("[%s:%d] %s",
                      pcf_ue_sm->supi, sess->psi, err_str);
-@@ -1496,6 +1573,14 @@ bool pcf_npcf_policyauthorization_handle_update(
-             }
-         }
+@@ -1610,6 +1678,14 @@ bool pcf_npcf_policyauthorization_handle_update(
+                 &session_data, qos_candidate, num_of_qos_candidate);
+         qos_index = db_pcc_rule ? db_pcc_rule->qos.index : qos_candidate[0];
  
 +        /*
 +         * No PCC rule of the subscriber for the 5QI of an application
@@ -198,21 +189,8 @@ index 84b9115..c00a925 100644
          if (!db_pcc_rule && !reference &&
              (media_component->media_type == OpenAPI_media_type_CONTROL)) {
              /*
-@@ -1616,6 +1701,12 @@ bool pcf_npcf_policyauthorization_handle_update(
-                 pcc_rule->qos.gbr.downlink = db_pcc_rule->qos.gbr.downlink;
-             if (pcc_rule->qos.gbr.uplink == 0)
-                 pcc_rule->qos.gbr.uplink = db_pcc_rule->qos.gbr.uplink;
-+
-+            /* Non-GBR: no flow bitrates (TS 23.501 clause 5.7.2.5) */
-+            if (qos_index == QOS_INDEX_MCPTT_SIGNALLING) {
-+                memset(&pcc_rule->qos.mbr, 0, sizeof(pcc_rule->qos.mbr));
-+                memset(&pcc_rule->qos.gbr, 0, sizeof(pcc_rule->qos.gbr));
-+            }
-         }
- 
-         /* Update ARP */
 diff --git a/src/pcrf/pcrf-gx-path.c b/src/pcrf/pcrf-gx-path.c
-index 9f4638d..7cef396 100644
+index e287f71ee..38e73458d 100644
 --- a/src/pcrf/pcrf-gx-path.c
 +++ b/src/pcrf/pcrf-gx-path.c
 @@ -20,6 +20,14 @@
@@ -230,34 +208,45 @@ index 9f4638d..7cef396 100644
  struct rx_sess_state {
      ogs_lnode_t         node;
  
-@@ -1230,12 +1238,23 @@ int pcrf_gx_send_rar(
-                 &rx_message->ims_data.media_component[i];
- 
-             switch(media_component->media_type) {
-+            /*
-+             * TS 29.213 Table 6.3.1: the QCI of an application whose
-+             * AF-Application-Identifier demands it (MCPTT, TS 29.214
-+             * Annex A.13.1 NOTE 3), else that of the Media-Type;
-+             * "application": 1 OR 2, 2 as 1 is the audio's PCC rule.
-+             */
-             case OGS_DIAM_RX_MEDIA_TYPE_AUDIO:
--                qos_index = OGS_QOS_INDEX_1;
-+                qos_index = rx_message->mcptt ?
-+                    QOS_INDEX_MCPTT_VOICE : OGS_QOS_INDEX_1;
-                 break;
-             case OGS_DIAM_RX_MEDIA_TYPE_VIDEO:
-                 qos_index = OGS_QOS_INDEX_2;
-                 break;
-+            case OGS_DIAM_RX_MEDIA_TYPE_APPLICATION:
-+                qos_index = rx_message->mcptt ?
-+                    QOS_INDEX_MCPTT_SIGNALLING : OGS_QOS_INDEX_2;
-+                break;
-             case OGS_DIAM_RX_MEDIA_TYPE_CONTROL:
-                 qos_index = OGS_QOS_INDEX_5;
-                 break;
-@@ -1254,6 +1273,14 @@ int pcrf_gx_send_rar(
-                 }
+@@ -74,11 +82,11 @@ static int encode_pcc_rule_definition(
+  */
+ #define MAX_NUM_OF_QOS_CANDIDATE 2
+ static int qos_candidates_from_media_type(
+-        uint32_t media_type, uint8_t *qos_index)
++        uint32_t media_type, bool mcptt, uint8_t *qos_index)
+ {
+     switch (media_type) {
+     case OGS_DIAM_RX_MEDIA_TYPE_AUDIO:
+-        qos_index[0] = OGS_QOS_INDEX_1;
++        qos_index[0] = mcptt ? QOS_INDEX_MCPTT_VOICE : OGS_QOS_INDEX_1;
+         return 1;
+     case OGS_DIAM_RX_MEDIA_TYPE_VIDEO:
+         qos_index[0] = OGS_QOS_INDEX_2;
+@@ -87,6 +95,11 @@ static int qos_candidates_from_media_type(
+         qos_index[0] = OGS_QOS_INDEX_5;
+         return 1;
+     case OGS_DIAM_RX_MEDIA_TYPE_APPLICATION:
++        /* MCPTT: TS 29.214 Annex A.13.1 NOTE 3 */
++        if (mcptt) {
++            qos_index[0] = QOS_INDEX_MCPTT_SIGNALLING;
++            return 1;
++        }
+         /* QCI 1 or 2; 2 when the SSD is unknown (NOTE 6) */
+         qos_index[0] = OGS_QOS_INDEX_2;
+         qos_index[1] = OGS_QOS_INDEX_1;
+@@ -1256,7 +1269,8 @@ int pcrf_gx_send_rar(
              }
+ 
+             num_of_qos_candidate = qos_candidates_from_media_type(
+-                    media_component->media_type, qos_candidate);
++                    media_component->media_type, rx_message->mcptt,
++                    qos_candidate);
+             if (num_of_qos_candidate == 0) {
+                 ogs_error("Not implemented : [Media-Type:%d]",
+                         media_component->media_type);
+@@ -1277,6 +1291,14 @@ int pcrf_gx_send_rar(
+             qos_index = db_pcc_rule ?
+                 db_pcc_rule->qos.index : qos_candidate[0];
  
 +            /*
 +             * No PCC rule of the subscriber for the QCI of an application
@@ -270,21 +259,19 @@ index 9f4638d..7cef396 100644
              if (!db_pcc_rule && (media_component->media_type
                      == OGS_DIAM_RX_MEDIA_TYPE_CONTROL)) {
                  /*
-@@ -1365,6 +1392,12 @@ int pcrf_gx_send_rar(
+@@ -1390,6 +1412,10 @@ int pcrf_gx_send_rar(
              if (pcc_rule->qos.gbr.uplink == 0)
                  pcc_rule->qos.gbr.uplink = db_pcc_rule->qos.gbr.uplink;
  
-+            /* Non-GBR: no bitrates of its own in EPS (TS 29.212 clause 4.5.5.3) */
-+            if (qos_index == QOS_INDEX_MCPTT_SIGNALLING) {
-+                memset(&pcc_rule->qos.mbr, 0, sizeof(pcc_rule->qos.mbr));
++            /* Non-GBR: no GBR (TS 23.203 Table 6.1.7-A) */
++            if (qos_index == QOS_INDEX_MCPTT_SIGNALLING)
 +                memset(&pcc_rule->qos.gbr, 0, sizeof(pcc_rule->qos.gbr));
-+            }
 +
              if (charging_rule == 0) {
                  ret = fd_msg_avp_new(
                          ogs_diam_gx_charging_rule_install, 0, &avp);
 diff --git a/src/pcrf/pcrf-rx-path.c b/src/pcrf/pcrf-rx-path.c
-index f5fd2f3..f5b98eb 100644
+index 726ce7182..18076eec9 100644
 --- a/src/pcrf/pcrf-rx-path.c
 +++ b/src/pcrf/pcrf-rx-path.c
 @@ -32,6 +32,8 @@ struct sess_state {
@@ -296,14 +283,15 @@ index f5fd2f3..f5b98eb 100644
      struct timespec ts;         /* Time of sending the message */
  };
  
-@@ -45,6 +47,43 @@ static struct disp_hdl *hdl_rx_str = NULL;
+@@ -45,6 +47,44 @@ static struct disp_hdl *hdl_rx_str = NULL;
  
  static void pcrf_rx_asa_cb(void *data, struct msg **msg);
  
 +/*
 + * Whether an AF application identifier is the MCPTT ICSI, which the P-CSCF
 + * provides (TS 29.214 Annex A.13.1 NOTE 3, TS 29.514 Annex B.10.1 NOTE 3) as
-+ * received in SIP: quoted, percent-encoded or not (TS 29.214 Annex A.1 NOTE 3).
++ * received in SIP: quoted, percent-encoded or not (TS 29.214 Annex A.1 NOTE 3),
++ * or specialised (TS 24.229 clause 7.2A.8.2).
 + */
 +static bool af_app_id_is_mcptt(const char *id, size_t len)
 +{
@@ -334,13 +322,13 @@ index f5fd2f3..f5b98eb 100644
 +        j++;
 +    }
 +
-+    return i == len && !icsi[j];
++    return !icsi[j] && (i == len || id[i] == '.');
 +}
 +
  static __inline__ struct sess_state *new_state(os0_t sid)
  {
      struct sess_state *new = NULL;
-@@ -307,6 +346,12 @@ static int pcrf_rx_aar_cb(struct msg **msg, struct avp *avp,
+@@ -314,6 +354,12 @@ static int pcrf_rx_aar_cb(struct msg **msg, struct avp *avp,
              }
              break;
  
@@ -353,11 +341,11 @@ index f5fd2f3..f5b98eb 100644
          case OGS_DIAM_RX_AVP_CODE_MEDIA_COMPONENT_DESCRIPTION:
              if (rx_message.ims_data.num_of_media_component >=
                      OGS_ARRAY_SIZE(rx_message.ims_data.media_component)) {
-@@ -471,6 +516,7 @@ static int pcrf_rx_aar_cb(struct msg **msg, struct avp *avp,
+@@ -488,6 +534,7 @@ static int pcrf_rx_aar_cb(struct msg **msg, struct avp *avp,
  
      if (!error_occurred) {
          /* Send Re-Auth Request */
 +        rx_message.mcptt = sess_data->mcptt;
          rv = pcrf_gx_send_rar(gx_sid, sess_data->rx_sid, &rx_message);
          if (rv != OGS_OK) {
-             result_code = rx_message.result_code;
+             ogs_error("pcrf_gx_send_rar() failed");
