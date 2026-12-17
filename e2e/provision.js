@@ -11,7 +11,7 @@ const subscribers = [
 // The MCPTT AS of Ella IMS, its name of the home domain, which the IMS resolves to it in memory.
 const mcpttServer = "sip:mcptt.ims.mnc001.mcc001.3gppnetwork.org";
 
-// The iFCs of the MCPTT server (TS 29.228 Annex B.2.2; the fields of Open5GS, lib/dbi/ims.c and open5gs/ifc.patch),
+// The iFCs of the MCPTT server (TS 29.228 Annex B.2.2; the fields of Open5GS, lib/dbi/ims.c),
 // which the originating S-CSCF evaluates (TS 24.229 §5.4.1.7, §5.4.3.2 step 5):
 // - every REGISTER of the user, of any registration type, gets a third-party REGISTER with the UE's REGISTER in its
 //   body, from which the server takes the mcptt-info of the service authorisation (TS 24.379 §7.3.2, TS 24.229
