@@ -38,6 +38,7 @@ func newCaller(t *testing.T) *caller {
 	addr := netip.MustParseAddr(loopback)
 
 	l := transaction.New(n.Config(transaction.Config{Handler: nopHandler{}}))
+
 	t.Cleanup(func() { _ = l.Close() })
 
 	a, err := Start(context.Background(), Config{

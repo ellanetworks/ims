@@ -73,7 +73,7 @@ func rtpPacket(ssrc uint32, seq uint16, payload string) []byte {
 	return append(b, payload...)
 }
 
-func (p *phone) send(c *net.UDPConn, s *stream, port uint16, b []byte) {
+func (p *phone) send(c *net.UDPConn, port uint16, b []byte) {
 	p.t.Helper()
 
 	if _, err := c.WriteToUDPAddrPort(b, netip.AddrPortFrom(netip.MustParseAddr(loopback), port)); err != nil {
@@ -100,7 +100,7 @@ func TestStreamReflectsRTP(t *testing.T) {
 	p := newPhone(t)
 	s := openTestStream(t, p, audio(sdp.SendRecv))
 
-	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 1, "hello"))
+	p.send(p.rtp, s.port, rtpPacket(0x11111111, 1, "hello"))
 
 	got, ok := p.recv(p.rtp, time.Second)
 	if !ok {
@@ -116,13 +116,13 @@ func TestStreamReflectsRTP(t *testing.T) {
 		t.Fatalf("payload or sequence changed: %x", got)
 	}
 
-	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 2, "again"))
+	p.send(p.rtp, s.port, rtpPacket(0x11111111, 2, "again"))
 
 	if got, _ := p.recv(p.rtp, time.Second); binary.BigEndian.Uint32(got[8:]) != ssrc {
 		t.Fatal("the echo SSRC changed between packets")
 	}
 
-	p.send(p.rtp, s, s.port, rtpPacket(0x22222222, 1, "other"))
+	p.send(p.rtp, s.port, rtpPacket(0x22222222, 1, "other"))
 
 	if got, _ := p.recv(p.rtp, time.Second); binary.BigEndian.Uint32(got[8:]) == ssrc {
 		t.Fatal("two phone sources share an echo SSRC")
@@ -138,7 +138,7 @@ func TestStreamDropsStrangers(t *testing.T) {
 	s := openTestStream(t, p, audio(sdp.SendRecv))
 
 	stranger := listen(t)
-	p.send(stranger, s, s.port, rtpPacket(0x11111111, 1, "x"))
+	p.send(stranger, s.port, rtpPacket(0x11111111, 1, "x"))
 
 	if _, ok := p.recv(stranger, 200*time.Millisecond); ok {
 		t.Fatal("RTP from a stranger was answered")
@@ -157,7 +157,7 @@ func TestStreamRespectsDirection(t *testing.T) {
 	p := newPhone(t)
 	s := openTestStream(t, p, audio(sdp.RecvOnly))
 
-	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 1, "x"))
+	p.send(p.rtp, s.port, rtpPacket(0x11111111, 1, "x"))
 
 	if _, ok := p.recv(p.rtp, 200*time.Millisecond); ok {
 		t.Fatal("RTP sent back on a recvonly stream")
@@ -168,10 +168,10 @@ func TestStreamRespectsDirection(t *testing.T) {
 	}
 }
 
-func feedback(pt, fmtType byte, sender, media uint32, fci ...uint32) []byte {
+func feedback(pt, fmtType byte, media uint32, fci ...uint32) []byte {
 	b := []byte{2<<6 | fmtType, pt}
 	b = binary.BigEndian.AppendUint16(b, uint16(2+len(fci)*2))
-	b = binary.BigEndian.AppendUint32(b, sender)
+	b = binary.BigEndian.AppendUint32(b, 0x11111111)
 	b = binary.BigEndian.AppendUint32(b, media)
 
 	for _, f := range fci {
@@ -205,12 +205,12 @@ func TestStreamReflectsFeedback(t *testing.T) {
 	a.kind = sdp.Video
 	s := openTestStream(t, p, a)
 
-	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 1, "frame"))
+	p.send(p.rtp, s.port, rtpPacket(0x11111111, 1, "frame"))
 
 	got, _ := p.recv(p.rtp, time.Second)
 	ours := binary.BigEndian.Uint32(got[8:])
 
-	p.send(p.rtcp, s, s.port+1, feedback(typePSFB, 1, 0x11111111, ours))
+	p.send(p.rtcp, s.port+1, feedback(typePSFB, 1, ours))
 
 	got, ok := p.recv(p.rtcp, time.Second)
 	if !ok {
@@ -230,7 +230,7 @@ func TestStreamReflectsFeedback(t *testing.T) {
 		t.Fatalf("feedback not in a compound packet led by a report: %x", got)
 	}
 
-	p.send(p.rtcp, s, s.port+1, feedback(typePSFB, fmtFIR, 0x11111111, 0, ours))
+	p.send(p.rtcp, s.port+1, feedback(typePSFB, fmtFIR, 0, ours))
 
 	got, _ = p.recv(p.rtcp, time.Second)
 
@@ -244,7 +244,7 @@ func TestStreamDropsFeedbackForStrangers(t *testing.T) {
 	p := newPhone(t)
 	s := openTestStream(t, p, audio(sdp.SendRecv))
 
-	p.send(p.rtcp, s, s.port+1, feedback(typePSFB, 1, 0x11111111, 0x33333333))
+	p.send(p.rtcp, s.port+1, feedback(typePSFB, 1, 0x33333333))
 
 	if _, ok := p.recv(p.rtcp, 200*time.Millisecond); ok {
 		t.Fatal("feedback about an unknown source answered")
@@ -258,12 +258,12 @@ func TestStreamMuxedRTCP(t *testing.T) {
 	a.mux = true
 	s := openTestStream(t, p, a)
 
-	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 1, "x"))
+	p.send(p.rtp, s.port, rtpPacket(0x11111111, 1, "x"))
 
 	got, _ := p.recv(p.rtp, time.Second)
 	ours := binary.BigEndian.Uint32(got[8:])
 
-	p.send(p.rtp, s, s.port, feedback(typeRTPFB, 1, 0x11111111, ours, 5))
+	p.send(p.rtp, s.port, feedback(typeRTPFB, 1, ours, 5))
 
 	got, ok := p.recv(p.rtp, time.Second)
 	if !ok || packets(got)[typeRTPFB] == nil {
@@ -280,7 +280,7 @@ func TestReport(t *testing.T) {
 			continue
 		}
 
-		p.send(p.rtp, s, s.port, rtpPacket(0x11111111, seq, "x"))
+		p.send(p.rtp, s.port, rtpPacket(0x11111111, seq, "x"))
 		_, _ = p.recv(p.rtp, time.Second)
 	}
 
@@ -344,7 +344,7 @@ func TestByeOnClose(t *testing.T) {
 	a.remote, a.rtcp = endpoint(p.rtp), endpoint(p.rtcp)
 	s.configure(a, true)
 
-	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 1, "x"))
+	p.send(p.rtp, s.port, rtpPacket(0x11111111, 1, "x"))
 	got, _ := p.recv(p.rtp, time.Second)
 	ours := binary.BigEndian.Uint32(got[8:])
 
@@ -404,10 +404,10 @@ func TestNoRTCPWhenOff(t *testing.T) {
 	a.remote, a.rtcp = endpoint(p.rtp), endpoint(p.rtcp)
 	s.configure(a, true)
 
-	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 1, "x"))
+	p.send(p.rtp, s.port, rtpPacket(0x11111111, 1, "x"))
 	got, _ := p.recv(p.rtp, time.Second)
 
-	p.send(p.rtcp, s, s.port+1, feedback(typePSFB, 1, 0x11111111, binary.BigEndian.Uint32(got[8:])))
+	p.send(p.rtcp, s.port+1, feedback(typePSFB, 1, binary.BigEndian.Uint32(got[8:])))
 
 	s.close()
 
@@ -444,7 +444,7 @@ func TestStreamSilentWhileSuspended(t *testing.T) {
 	s := openTestStream(t, p, audio(sdp.SendRecv))
 	s.configure(s.cfg, false)
 
-	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 1, "x"))
+	p.send(p.rtp, s.port, rtpPacket(0x11111111, 1, "x"))
 
 	if got, ok := p.recv(p.rtp, 200*time.Millisecond); ok {
 		t.Fatalf("RTP reflected before the preconditions were met: %x", got)
@@ -470,7 +470,7 @@ func TestStreamDemuxOnlyWithMux(t *testing.T) {
 	b := rtpPacket(0x11111111, 1, "marked")
 	b[1] = 0x80 | 72
 
-	p.send(p.rtp, s, s.port, b)
+	p.send(p.rtp, s.port, b)
 
 	got, ok := p.recv(p.rtp, time.Second)
 	if !ok || string(got[12:]) != "marked" {
@@ -482,7 +482,7 @@ func TestStreamSourceLeaves(t *testing.T) {
 	p := newPhone(t)
 	s := openTestStream(t, p, audio(sdp.SendRecv))
 
-	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 1, "x"))
+	p.send(p.rtp, s.port, rtpPacket(0x11111111, 1, "x"))
 	got, _ := p.recv(p.rtp, time.Second)
 	ours := binary.BigEndian.Uint32(got[8:])
 
@@ -495,14 +495,14 @@ func TestStreamSourceLeaves(t *testing.T) {
 	bye := []byte{2<<6 | 1, typeBYE, 0, 1}
 	bye = binary.BigEndian.AppendUint32(bye, 0x11111111)
 
-	p.send(p.rtcp, s, s.port+1, append(rr, bye...))
+	p.send(p.rtcp, s.port+1, append(rr, bye...))
 
 	got, ok := p.recv(p.rtcp, time.Second)
 	if !ok || !containsSSRC(packets(got)[typeBYE][4:], ours) {
 		t.Fatalf("no BYE for the echo of the source that left: %x", got)
 	}
 
-	p.send(p.rtp, s, s.port, rtpPacket(0x11111111, 2, "back"))
+	p.send(p.rtp, s.port, rtpPacket(0x11111111, 2, "back"))
 
 	if got, _ := p.recv(p.rtp, time.Second); binary.BigEndian.Uint32(got[8:]) == ours {
 		t.Fatal("an SSRC was reused after its BYE")
@@ -514,11 +514,11 @@ func TestStreamSourcesTimeOut(t *testing.T) {
 	s := openTestStream(t, p, audio(sdp.SendRecv))
 
 	for i := range uint32(maxSources) {
-		p.send(p.rtp, s, s.port, rtpPacket(0x100+i, 1, "x"))
+		p.send(p.rtp, s.port, rtpPacket(0x100+i, 1, "x"))
 		_, _ = p.recv(p.rtp, time.Second)
 	}
 
-	p.send(p.rtp, s, s.port, rtpPacket(0x999, 1, "full"))
+	p.send(p.rtp, s.port, rtpPacket(0x999, 1, "full"))
 
 	if _, ok := p.recv(p.rtp, 200*time.Millisecond); ok {
 		t.Fatal("more sources than maxSources were reflected")
@@ -532,7 +532,7 @@ func TestStreamSourcesTimeOut(t *testing.T) {
 		t.Fatalf("%d sources timed out, want %d", len(gone), maxSources)
 	}
 
-	p.send(p.rtp, s, s.port, rtpPacket(0x999, 1, "room"))
+	p.send(p.rtp, s.port, rtpPacket(0x999, 1, "room"))
 
 	if _, ok := p.recv(p.rtp, time.Second); !ok {
 		t.Fatal("no room for a new source after the others timed out")
@@ -545,7 +545,7 @@ func TestStreamRTCPKeepsAlive(t *testing.T) {
 
 	rr := []byte{2 << 6, typeRR, 0, 1}
 	rr = binary.BigEndian.AppendUint32(rr, 0x11111111)
-	p.send(p.rtcp, s, s.port+1, rr)
+	p.send(p.rtcp, s.port+1, rr)
 
 	deadline := time.Now().Add(time.Second)
 	for s.lastHeard().IsZero() && time.Now().Before(deadline) {

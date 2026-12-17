@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"context"
 	"encoding/binary"
 	"net"
 	"net/netip"
@@ -33,7 +34,10 @@ func dialEcho(t *testing.T, cfg testue.Config, opts testue.CallOptions) (*testue
 	}
 
 	t.Cleanup(func() {
-		if err := c.Bye(ctx(t)); err != nil {
+		bye, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		if err := c.Bye(bye); err != nil {
 			t.Errorf("Bye: %v", err)
 		}
 	})

@@ -145,10 +145,10 @@ func (m *session) mline(om *sdp.Media, desc sdp.MediaDesc, a answered, port uint
 	out := []string{"m=" + desc.String()}
 
 	for _, l := range om.Lines[1:] {
-		switch {
-		case l.Type == 'b':
+		switch l.Type {
+		case 'b':
 			out = append(out, "b="+l.Value)
-		case l.Type == 'a':
+		case 'a':
 			if v, ok := keptAttr(l.Value, pts, a.format); ok {
 				out = append(out, "a="+v)
 			}
