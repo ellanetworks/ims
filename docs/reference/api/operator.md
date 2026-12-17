@@ -4,7 +4,7 @@ description: RESTful API reference for managing the operator settings.
 
 # Operator
 
-The operator is the PLMN of the IMS, from which its Diameter identity derives, its home network domain, and the numbering plan that converts dial strings to E.164 numbers.
+The operator is the PLMN of the IMS, from which its Diameter identity derives, its home network domain, the numbering plan that converts dial strings to E.164 numbers, and the echo number.
 
 ## Get the Operator
 
@@ -26,6 +26,9 @@ This path returns the operator settings.
 | `numbering.national_prefix`      | string | National prefix. |
 | `numbering.international_prefix` | string | International prefix. |
 | `numbering.min_national_digits`  | integer | Fewest digits a number dialled without a prefix needs to be routed to a SIP trunk. `0`: never. |
+| `echo`                           | object | Echo test number: subscribers who call it hear and see themselves. |
+| `echo.enabled`                   | boolean | Whether calls to the echo number are answered. |
+| `echo.number`                    | string | The number subscribers dial. |
 
 ### Sample Response
 
@@ -40,6 +43,10 @@ This path returns the operator settings.
             "national_prefix": "1",
             "international_prefix": "011",
             "min_national_digits": 7
+        },
+        "echo": {
+            "enabled": true,
+            "number": "1234"
         }
     }
 }
@@ -67,6 +74,9 @@ The domain derived from the MCC and MNC stays a home domain when `domain` is set
 | `numbering.national_prefix`      | string | Yes      | Up to 4 digits. Differs from `international_prefix` unless empty. |
 | `numbering.international_prefix` | string | Yes      | Up to 4 digits. |
 | `numbering.min_national_digits`  | integer | No      | 0 to 15. Default `7`. Fewest digits a number dialled without a prefix needs to be routed to a SIP trunk. `0`: never. |
+| `echo`                           | object | Yes      | |
+| `echo.enabled`                   | boolean | No      | Default `false`. |
+| `echo.number`                    | string | When `echo.enabled` | 2 to 15 digits, optionally after a `+`. |
 
 ### Sample Request
 
@@ -80,6 +90,10 @@ The domain derived from the MCC and MNC stays a home domain when `domain` is set
         "national_prefix": "1",
         "international_prefix": "011",
         "min_national_digits": 7
+    },
+    "echo": {
+        "enabled": true,
+        "number": "1234"
     }
 }
 ```
@@ -97,6 +111,10 @@ The domain derived from the MCC and MNC stays a home domain when `domain` is set
             "national_prefix": "1",
             "international_prefix": "011",
             "min_national_digits": 7
+        },
+        "echo": {
+            "enabled": true,
+            "number": "1234"
         }
     }
 }

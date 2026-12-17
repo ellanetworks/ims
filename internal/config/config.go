@@ -297,6 +297,10 @@ func (c Config) validate() error {
 		}
 	}
 
+	if err := c.validateEcho(); err != nil {
+		return err
+	}
+
 	if c.Cluster != nil {
 		if err := c.Cluster.validate(); err != nil {
 			return err

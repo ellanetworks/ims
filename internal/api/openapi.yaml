@@ -4054,7 +4054,7 @@ components:
     Operator:
       type: object
       additionalProperties: false
-      required: [mcc, mnc, numbering]
+      required: [mcc, mnc, numbering, echo]
       properties:
         mcc:
           type: string
@@ -4064,6 +4064,22 @@ components:
           pattern: "^[0-9]{2,3}$"
         numbering:
           $ref: "#/components/schemas/Numbering"
+        echo:
+          $ref: "#/components/schemas/Echo"
+
+    Echo:
+      type: object
+      additionalProperties: false
+      description: Echo test number. Subscribers who call it hear and see themselves.
+      properties:
+        enabled:
+          type: boolean
+          default: false
+        number:
+          type: string
+          pattern: '^\+?[0-9]{2,15}$|^$'
+          default: ""
+          description: 2 to 15 digits, optionally after a +. Required when enabled.
 
     Numbering:
       type: object

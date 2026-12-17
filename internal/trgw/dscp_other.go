@@ -4,6 +4,6 @@ package trgw
 
 import "syscall"
 
-func markEF(string, string, syscall.RawConn) error {
+func MarkEF(string, string, syscall.RawConn) error {
 	return nil
 }

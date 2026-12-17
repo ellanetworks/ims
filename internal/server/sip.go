@@ -348,6 +348,7 @@ func startSIP(ctx context.Context, cfg config.Config, st settings.Settings, live
 			Proxy:     scscfProxy,
 			ICSCF:     s.bound(roleICSCF),
 			Numbering: numbering,
+			Echo:      func() scscf.Echo { return echoNumber(live().Operator) },
 
 			GroupNoAnswer: tm.groupNoAnswer,
 		}),

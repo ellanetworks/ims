@@ -405,6 +405,10 @@ func TestLoadInvalid(t *testing.T) {
 		},
 		{"n5 notify port on the ibcf", valid + validDiameter + ibcf + strings.Replace(n5, "port: 7778", "port: 5085", 1), "n5.notify.port and ibcf.port are both 5085"},
 		{"n5 notify port on mcptt", valid + validDiameter + mcptt + strings.Replace(n5, "port: 7778", "port: 5090", 1), "n5.notify.port and mcptt.port are both 5090"},
+		{"sip port on the echo port", valid + "pcscf:\n  port: 5110\n" + validDiameter, "pcscf.port 5110 is the port of the echo server on 10.0.0.5"},
+		{"api port in the echo media ports", validDB + "api:\n  address: 0.0.0.0\n  port: 22000\n" + validSIP + validDiameter, "api.port 22000 is in the range of the echo media ports 22000-22999 on 10.0.0.5"},
+		{"mcptt media over the echo media", valid + validDiameter + mcptt + "    min_port: 21000\n    max_port: 22001\n    control_port: 23000\n", "the ranges of mcptt.media ports and the echo media ports 22000-22999 overlap on 10.0.0.5"},
+		{"ibcf media over the echo port", valid + validDiameter + ibcf + "  media:\n    min_port: 5102\n    max_port: 5200\n", "the echo port 5110 is in the range of ibcf.media ports on 10.0.0.5"},
 		{
 			"n5 notify port on the API",
 			validDB + "api:\n  address: 0.0.0.0\n  port: 7778\n" + validSIP + validDiameter + n5,

@@ -22,6 +22,7 @@ import (
 	"github.com/ellanetworks/ims/internal/cluster"
 	"github.com/ellanetworks/ims/internal/config"
 	"github.com/ellanetworks/ims/internal/db"
+	"github.com/ellanetworks/ims/internal/echo"
 	"github.com/ellanetworks/ims/internal/ibcf"
 	"github.com/ellanetworks/ims/internal/ipsmgw"
 	"github.com/ellanetworks/ims/internal/mcptt"
@@ -133,6 +134,9 @@ type Server struct {
 	ipsmgwHomeDomain string
 	ipsmgwPLMN       string
 	ipsmgwHosts      []string
+
+	echo      atomic.Pointer[echo.AS]
+	echoHosts []string
 
 	trunks *trunkmon.Monitor
 
@@ -476,7 +480,16 @@ func (s *Server) finish(ctx context.Context) error {
 		return err
 	}
 
+	if err := s.startEcho(ctx, initial.Operator.HomeDomains()); err != nil {
+		s.stopIPSMGW(ctx)
+		s.stopMCPTT(ctx)
+		s.stopTrunks(ctx)
+
+		return err
+	}
+
 	if err := s.waitForLabel(ctx); err != nil {
+		s.stopEcho(ctx)
 		s.stopIPSMGW(ctx)
 		s.stopMCPTT(ctx)
 		s.stopTrunks(ctx)
@@ -486,6 +499,7 @@ func (s *Server) finish(ctx context.Context) error {
 
 	c, err := s.startCore(ctx, initial)
 	if err != nil {
+		s.stopEcho(ctx)
 		s.stopIPSMGW(ctx)
 		s.stopMCPTT(ctx)
 		s.stopTrunks(ctx)
@@ -834,6 +848,7 @@ func (s *Server) restartCore(ctx context.Context, st settings.Settings, why stri
 	s.core.Store(c)
 	s.routeMCPTT(st.Operator.HomeDomains())
 	s.routeIPSMGW(st.Operator.HomeDomains())
+	s.routeEcho(st.Operator.HomeDomains())
 	s.resubscribeMCPTT(ctx)
 	s.resubscribeIPSMGW(ctx)
 	s.reprobeTrunks()
@@ -952,6 +967,7 @@ func (s *Server) stopRunning(ctx context.Context) {
 	mcpttCtx, cancel := before(ctx, ShutdownTimeout-mcpttStopTime)
 	s.stopMCPTT(mcpttCtx)
 	s.stopIPSMGWAs(mcpttCtx, leaving)
+	s.stopEcho(mcpttCtx)
 	cancel()
 
 	if c := s.core.Swap(nil); c != nil {

@@ -7,11 +7,17 @@ export interface Numbering {
   min_national_digits: number;
 }
 
+export interface Echo {
+  enabled: boolean;
+  number: string;
+}
+
 export interface Operator {
   mcc: string;
   mnc: string;
   domain: string;
   numbering: Numbering;
+  echo: Echo;
 }
 
 export const getOperator = (): Promise<Operator> =>
