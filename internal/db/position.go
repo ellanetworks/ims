@@ -532,7 +532,7 @@ func (d *DB) Wipe(ctx context.Context, scratch string) (err error) {
 }
 
 func createEmpty(ctx context.Context, path string) error {
-	conn, err := sql.Open("sqlite3", dsn(path)+"?"+dsnParams)
+	conn, err := sql.Open(driverName, dsn(path)+"?"+dsnParams)
 	if err != nil {
 		return err
 	}
