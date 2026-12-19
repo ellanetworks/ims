@@ -130,10 +130,7 @@ func (s *sipMessageStore) open(ctx context.Context) error {
 		return fmt.Errorf("open the SIP message database: %w", err)
 	}
 
-	writer, err := sql.Open("sqlite3", dsn(s.path)+"?"+dsnParams+"&_txlock=immediate")
-	if err != nil {
-		return fmt.Errorf("open the SIP message database: %w", err)
-	}
+	writer := sql.OpenDB(writerConnector{dsn: dsn(s.path) + "?" + dsnParams + "&_txlock=immediate"})
 
 	writer.SetMaxOpenConns(1)
 	writer.SetMaxIdleConns(1)
@@ -153,7 +150,7 @@ func (s *sipMessageStore) open(ctx context.Context) error {
 		return fmt.Errorf("open the SIP message database: %w", err)
 	}
 
-	reader, err := sql.Open("sqlite3", dsn(s.path)+"?"+dsnParams+"&_query_only=1")
+	reader, err := sql.Open(driverName, dsn(s.path)+"?"+dsnParams+stmtCacheParam+"&_query_only=1")
 	if err != nil {
 		_ = writer.Close()
 		return fmt.Errorf("open the SIP message database: %w", err)
