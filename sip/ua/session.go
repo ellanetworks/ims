@@ -546,12 +546,14 @@ func (s *Session) transmit(ctx context.Context, req *sip.Request, h transaction.
 }
 
 func (s *Session) queueAck(ctx context.Context, ack *sip.Request) {
+	log := s.logger()
+
 	if err := s.a.layer.QueueAck(ctx, ack, func(err error) {
 		if err != nil {
-			s.logger().Debug("ACK failed", slog.Any("error", err))
+			log.Debug("ACK failed", slog.Any("error", err))
 		}
 	}); err != nil {
-		s.logger().Debug("ACK not sent", slog.Any("error", err))
+		log.Debug("ACK not sent", slog.Any("error", err))
 	}
 }
 
