@@ -16,7 +16,7 @@ roborazzi = "1.82.0"
 spotless = "8.12.0"
 # Of Spotless's ktlint, not the build's classpath: ktlint and the Compose rules (mrmans0n/compose-rules).
 ktlint = "1.8.0"
-composeRules = "0.7.0"
+composeRules = "0.6.10"
 
 [libraries]
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
