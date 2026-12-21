@@ -453,6 +453,8 @@ func TestKeyChangeOnAStandaloneNode(t *testing.T) {
 
 	waitLeader(t, e.node)
 
+	var term uint32
+
 	eventually(t, "the previous key retired", func() error {
 		st, err := e.db.EncryptionKeys(timeout(t))
 		if err != nil {
@@ -463,8 +465,12 @@ func TestKeyChangeOnAStandaloneNode(t *testing.T) {
 			return errors.New("still changing")
 		}
 
+		term = st.ActiveTerm
+
 		return nil
 	})
+
+	waitTerm(t, e, term)
 
 	if got := clientSecretOf(t, e); got != "three" {
 		t.Fatalf("client secret after the key change = %q", got)

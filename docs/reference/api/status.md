@@ -33,7 +33,7 @@ This path returns the version of the IMS, whether it has been initialized, and t
 ```json
 {
     "result": {
-        "version": "v0.1.0",
+        "version": "v0.0.4",
         "revision": "",
         "initialized": true,
         "clustered": false,

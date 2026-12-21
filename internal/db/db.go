@@ -25,7 +25,7 @@ var (
 	ErrLastPasswordAdmin = errors.New("the last admin with a password")
 	ErrTooManyUsers      = errors.New("too many users")
 	ErrNoPassword        = errors.New("the user has no password")
-	ErrPreRelease        = errors.New("the database was created by Ella IMS before v0.1.0, which this version " +
+	ErrPreRelease        = errors.New("the database was created by Ella IMS before v0.0.4, which this version " +
 		"cannot open: reinstall with a new data directory (see Upgrade)")
 )
 

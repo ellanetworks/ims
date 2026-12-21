@@ -2952,7 +2952,7 @@ paths:
         of the cluster, after checking its checksums and that its schema is not newer than this version's. IDs keep
         increasing. The cluster keeps its members and secrets, and each node keeps its registrations. The backup's
         encrypted values are re-encrypted under this cluster's keys; this node must hold the cluster key the backup
-        was encrypted under, as encryption.key or encryption.previous_key. A backup taken before v0.1.0 is refused
+        was encrypted under, as encryption.key or encryption.previous_key. A backup taken before v0.0.4 is refused
         with 409. Runs on the leader only: another node answers 421 with the leader's API address. Needs a login, not
         an API token.
       requestBody:
@@ -3652,7 +3652,7 @@ components:
       properties:
         version:
           type: string
-          examples: [v0.1.0]
+          examples: [v0.0.4]
         revision:
           type: string
           description: Git commit of the build, empty in development builds.
