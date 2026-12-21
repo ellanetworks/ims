@@ -4,6 +4,7 @@ import { reasonUnless } from "@/utils/permissions";
 import { useQuery } from "@tanstack/react-query";
 import DomainName from "@/components/DomainName";
 import EditHomeDomainDialog from "@/components/EditHomeDomainDialog";
+import EditEchoDialog from "@/components/EditEchoDialog";
 import EditNumberingDialog from "@/components/EditNumberingDialog";
 import EditOperatorIdDialog from "@/components/EditOperatorIdDialog";
 import PageHeader from "@/components/PageHeader";
@@ -18,9 +19,9 @@ const orDash = (value: string) => value || "—";
 export default function Operator() {
   const auth = useAuth();
   const editable = auth.can("operator:update");
-  const [editing, setEditing] = useState<"id" | "domain" | "numbering" | null>(
-    null,
-  );
+  const [editing, setEditing] = useState<
+    "id" | "domain" | "numbering" | "echo" | null
+  >(null);
   const operator = useQuery({
     queryKey: ["operator"],
     queryFn: getOperator,
@@ -32,7 +33,7 @@ export default function Operator() {
       <PageHeader
         id="operator-title"
         title="Operator"
-        description="Your network's identity and numbering plan."
+        description="Your network's identity, numbering plan and echo test number."
       />
       <QueryAlert query={operator} subject="operator settings" />
       <SettingsTable
@@ -96,6 +97,13 @@ export default function Operator() {
             onEdit: editable ? () => setEditing("numbering") : undefined,
             editReason: reasonUnless(editable),
           },
+          {
+            label: "Echo Test",
+            help: "A number your subscribers call to hear their own voice, and see their own video, played back.",
+            value: data && (data.echo.enabled ? data.echo.number : "Off"),
+            onEdit: editable ? () => setEditing("echo") : undefined,
+            editReason: reasonUnless(editable),
+          },
         ]}
       />
       {editing === "id" && data && (
@@ -112,6 +120,9 @@ export default function Operator() {
       )}
       {editing === "numbering" && data && (
         <EditNumberingDialog operator={data} onClose={() => setEditing(null)} />
+      )}
+      {editing === "echo" && data && (
+        <EditEchoDialog operator={data} onClose={() => setEditing(null)} />
       )}
     </Box>
   );

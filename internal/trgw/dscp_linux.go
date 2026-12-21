@@ -12,7 +12,7 @@ import (
 // RFC 4594 section 4.1
 const dscpEF = 46
 
-func markEF(network, _ string, c syscall.RawConn) error {
+func MarkEF(network, _ string, c syscall.RawConn) error {
 	var err error
 
 	cerr := c.Control(func(fd uintptr) {

@@ -39,4 +39,7 @@ case "$E2E_RAT" in
 	;;
 esac
 
+operator=$(curl -fsS -H "$auth" "$api/operator" | jq -c '.result | .echo = {"enabled": true, "number": "1234"}')
+call PUT /operator "$operator"
+
 echo "IMS provisioned"

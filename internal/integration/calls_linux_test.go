@@ -694,7 +694,7 @@ func TestCallNotAnswered(t *testing.T) {
 
 func TestCallDialling(t *testing.T) {
 	sc := newScene(t)
-	sc.putOperator(`{"mcc": "001", "mnc": "01", "numbering": {"country_code": "1", "national_prefix": "0", "international_prefix": ""}}`)
+	sc.putOperator(`{"mcc": "001", "mnc": "01", "numbering": {"country_code": "1", "national_prefix": "0", "international_prefix": ""}, "echo": {"enabled": false, "number": ""}}`)
 
 	a := sc.caller(0, false, testue.Config{Transport: sip.UDP})
 	b := sc.caller(1, false, testue.Config{Transport: sip.UDP})

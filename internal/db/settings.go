@@ -35,6 +35,10 @@ func getSettings(ctx context.Context, q querier) (_ settings.Settings, err error
 		return settings.Settings{}, fmt.Errorf("get operator: %w", err)
 	}
 
+	if o.Echo, err = echo(ctx, q); err != nil {
+		return settings.Settings{}, err
+	}
+
 	if s.Peers, err = peers(ctx, q); err != nil {
 		return settings.Settings{}, err
 	}
@@ -172,6 +176,10 @@ func (d *DB) UpdateOperator(ctx context.Context, o settings.Operator) (err error
 	ctx, done := d.observe(ctx, "UpdateOperator", poolWrite)
 	defer done(&err)
 
+	if o.Echo != (settings.Echo{}) && d.Schema() < echoSchema {
+		return fmt.Errorf("update operator: %w", ErrUpgradePending)
+	}
+
 	return submitSettings(ctx, d, cmdUpdateOperator, o, "update operator")
 }
 
@@ -181,7 +189,38 @@ func applyUpdateOperator(a *applyCtx, o settings.Operator) (struct{}, error) {
 		o.Numbering.CountryCode, o.Numbering.NationalPrefix, o.Numbering.InternationalPrefix,
 		o.Numbering.MinNationalDigits)
 
+	switch {
+	case err != nil:
+	case a.schema >= echoSchema:
+		_, err = a.tx.ExecContext(a.ctx, `UPDATE operator SET echo_enabled = ?, echo_number = ? WHERE id = 1`,
+			o.Echo.Enabled, o.Echo.Number)
+	case o.Echo != settings.Echo{}:
+		err = ErrUpgradePending
+	}
+
 	return settingsChanged(a, err)
+}
+
+func echo(ctx context.Context, q querier) (settings.Echo, error) {
+	var (
+		e      settings.Echo
+		schema int
+	)
+
+	if err := q.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&schema); err != nil {
+		return e, fmt.Errorf("get schema: %w", err)
+	}
+
+	if schema < echoSchema {
+		return e, nil
+	}
+
+	if err := q.QueryRowContext(ctx, `SELECT echo_enabled, echo_number FROM operator WHERE id = 1`).Scan(&e.Enabled,
+		&e.Number); err != nil {
+		return e, fmt.Errorf("get echo: %w", err)
+	}
+
+	return e, nil
 }
 
 func (d *DB) CreatePeer(ctx context.Context, p settings.Peer) (err error) {
