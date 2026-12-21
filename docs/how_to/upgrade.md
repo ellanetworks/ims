@@ -85,13 +85,13 @@ description: Upgrade Ella IMS to the next release, on a standalone node or a hig
     - Every node's **Version** column shows the target release.
     - Every node is **Healthy** and its **Drain** column shows **Active**.
 
-## From v0.0.x to v0.1.0
+## From v0.0.3 or earlier to v0.0.4
 
-Ella IMS v0.1.0 does not start on a database of an earlier version, and does not restore its backups. Reinstall it.
+Ella IMS v0.0.4 does not start on a database of an earlier version, and does not restore its backups. Reinstall it.
 
 1. Note the settings, users, SIP trunks, MCPTT users and groups, and single sign-on settings to enter again.
 
-2. Remove the old data, and install v0.1.0:
+2. Remove the old data, and install v0.0.4:
 
     === "Snap"
 
@@ -100,7 +100,7 @@ Ella IMS v0.1.0 does not start on a database of an earlier version, and does not
         ```shell
         sudo snap stop ella-ims.imsd
         sudo rm -rf /var/snap/ella-ims/common/ims.db* /var/snap/ella-ims/common/node.db* /var/snap/ella-ims/common/sip_messages.db* /var/snap/ella-ims/common/raft
-        sudo snap refresh ella-ims --channel=0.1/stable
+        sudo snap refresh ella-ims --channel=0.0/stable
         sudo snap start ella-ims.imsd
         ```
 
@@ -119,7 +119,7 @@ Ella IMS v0.1.0 does not start on a database of an earlier version, and does not
         ```shell
         helm uninstall ella-ims --namespace ella --wait
         kubectl delete pvc -n ella -l app.kubernetes.io/name=ella-ims
-        helm install ella-ims oci://ghcr.io/ellanetworks/charts/ella-ims --version 0.1.0 --namespace ella -f values.yaml
+        helm install ella-ims oci://ghcr.io/ellanetworks/charts/ella-ims --version 0.0.4 --namespace ella -f values.yaml
         ```
 
 3. Initialize Ella IMS, and form the cluster again, as in [Deploy a High Availability Cluster](deploy_ha_cluster.md).

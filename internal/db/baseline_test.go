@@ -907,8 +907,8 @@ func TestAV003DatabaseIsRefusedUntouched(t *testing.T) {
 		t.Fatalf("Open on a v0.0.3 database = %v, want %v", err, ErrPreRelease)
 	}
 
-	if !strings.Contains(err.Error(), "before v0.1.0") || !strings.Contains(err.Error(), "new data directory") {
-		t.Fatalf("error = %q, want it to name v0.1.0 and a new data directory", err)
+	if !strings.Contains(err.Error(), "before v0.0.4") || !strings.Contains(err.Error(), "new data directory") {
+		t.Fatalf("error = %q, want it to name v0.0.4 and a new data directory", err)
 	}
 
 	after, err := os.ReadDir(dir)
